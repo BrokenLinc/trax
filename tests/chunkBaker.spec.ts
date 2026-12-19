@@ -70,10 +70,10 @@ function logicalCorner(
   return [x, y, z];
 }
 
-/** Final mesh uses four independent corners per quad. */
+/** One shared vertex per lattice point, including both edge rows. */
 function vertsPerChunk(rowsPerChunk: number, cols: number): number {
   const oddCols = cols % 2 === 0 ? cols + 1 : cols;
-  return 4 * rowsPerChunk * (oddCols - 1);
+  return (rowsPerChunk + 1) * oddCols;
 }
 
 /** Corner vertex indices for quad `(quadRow, quadCol)`. */
@@ -289,6 +289,35 @@ describe('bakeChunk — road-aligned surface UVs', () => {
       );
     });
     expect(matched).toBe(true);
+  });
+
+  it('shares the edge vertices of adjacent row segments', () => {
+    const world = new World('weld');
+    const chunk = bakeChunk(world, 0, PARAMS);
+    const low = quadCornerIndices(chunk.geometry, 0, 1, PARAMS.cols);
+    const high = quadCornerIndices(chunk.geometry, 1, 1, PARAMS.cols);
+    const shared = low.filter((idx) => high.includes(idx));
+    expect(shared).toHaveLength(2);
+  });
+
+  it('matches normals across a chunk seam', () => {
+    const world = new World('normalSeam');
+    const chunkN = bakeChunk(world, 0, PARAMS);
+    const chunkNext = bakeChunk(world, 1, PARAMS);
+    const cols = PARAMS.cols % 2 === 0 ? PARAMS.cols + 1 : PARAMS.cols;
+    const na = chunkN.geometry.getAttribute('normal');
+    const nb = chunkNext.geometry.getAttribute('normal');
+    expect(na).toBeDefined();
+    expect(nb).toBeDefined();
+    const lastRow = PARAMS.rowsPerChunk;
+    for (let c = 0; c < cols; c++) {
+      const ia = lastRow * cols + c;
+      expect(na?.getX(ia)).toBeCloseTo(nb?.getX(c) ?? 0, 5);
+      expect(na?.getY(ia)).toBeCloseTo(nb?.getY(c) ?? 0, 5);
+      expect(na?.getZ(ia)).toBeCloseTo(nb?.getZ(c) ?? 0, 5);
+      const len = Math.hypot(na?.getX(ia) ?? 0, na?.getY(ia) ?? 0, na?.getZ(ia) ?? 0);
+      expect(len).toBeCloseTo(1, 5);
+    }
   });
 
   it('maps chunk seam rows to v=1 on chunk N and v=0 on chunk N+1', () => {

@@ -50,19 +50,6 @@ export interface BakedChunk {
   geometry: THREE.BufferGeometry;
 }
 
-interface RowVerts {
-  /** Vertex index on the left face of column `c` (toward lower `c`). */
-  left: number[];
-  /** Vertex index on the right face of column `c` (toward higher `c`). */
-  right: number[];
-}
-
-interface ScratchCorner {
-  x: number;
-  y: number;
-  z: number;
-}
-
 /**
  * Bake one chunk's geometry from the procedural world. Pure: same
  * `(world.seed, world.params, chunkIndex, params)` always produces the
@@ -91,169 +78,182 @@ export function bakeChunk(world: World, chunkIndex: number, params: ChunkParams)
   }
   const prefix = prefixSum(bends);
 
-  const scratchPositions: number[] = [];
-  const rowVtx: RowVerts[] = [];
+  const phiLocalSpan = cumulativeOffsetAt(rowEnd, rowStart, bends, prefix);
 
-  for (let r = 0; r < vertRows; r++) {
-    const absRow = rowStart + r;
-    const phiLocal = cumulativeOffsetAt(absRow, rowStart, bends, prefix);
-    const z = -r * rowSpacing;
-    const left: number[] = new Array<number>(cols).fill(-1);
-    const right: number[] = new Array<number>(cols).fill(-1);
+  // One vertex per lattice point, shared by every quad that meets there.
+  // Independent corners per quad left each row segment with a flat normal,
+  // and the headlight drew that as a hard ridge at every row.
+  // Grid row 0 and the last row are ghost samples from the neighbouring
+  // chunks so the seam vertex averages the same faces on both sides.
+  const gridRows = vertRows + 2;
+  const gridPositions = new Float32Array(gridRows * cols * 3);
+  const positions = new Float32Array(vertRows * cols * 3);
+  const uvs = new Float32Array(vertRows * cols * 2);
+  const groundUvs = new Float32Array(vertRows * cols * 2);
+  const colors = new Float32Array(vertRows * cols * 3);
 
+  for (let g = 0; g < gridRows; g++) {
+    const absRow = rowStart + (g - 1);
+    const phi = phiFromChunkStart(world, absRow, rowStart, rowEnd, bends, prefix, phiLocalSpan);
+    const z = -(absRow - rowStart) * rowSpacing;
     for (let c = 0; c < cols; c++) {
       const signedCol = c - centreCol;
-      const x = worldXForSignedCol(signedCol, roadColSpacing, landscapeColSpacing) + phiLocal;
+      const localX = worldXForSignedCol(signedCol, roadColSpacing, landscapeColSpacing);
       const y = world.depth.sample(absRow, signedCol);
-
-      if (c === centreCol - 1) {
-        left[c] = pushScratchVertex(scratchPositions, x, y, z);
-        right[c] = pushScratchVertex(scratchPositions, x, y, z);
-      } else if (c === centreCol) {
-        left[c] = pushScratchVertex(scratchPositions, x, y, z);
-        right[c] = pushScratchVertex(scratchPositions, x, y, z);
-      } else if (c === centreCol + 1) {
-        left[c] = pushScratchVertex(scratchPositions, x, y, z);
-        right[c] = pushScratchVertex(scratchPositions, x, y, z);
-      } else {
-        const idx = pushScratchVertex(scratchPositions, x, y, z);
-        left[c] = idx;
-        right[c] = idx;
-      }
+      const gp = (g * cols + c) * 3;
+      gridPositions[gp] = localX + phi;
+      gridPositions[gp + 1] = y;
+      gridPositions[gp + 2] = z;
+      if (g === 0 || g === gridRows - 1) continue;
+      const r = g - 1;
+      const p = (r * cols + c) * 3;
+      positions[p] = localX + phi;
+      positions[p + 1] = y;
+      positions[p + 2] = z;
+      const uv = (r * cols + c) * 2;
+      uvs[uv] = chunkCrossSectionU(localX, roadColSpacing, landscapeColSpacing);
+      uvs[uv + 1] = chunkLatticeV(r, 0, rowsPerChunk);
+      groundUvs[uv] = localX;
+      groundUvs[uv + 1] = -absRow * rowSpacing;
+      const tint = hillTint(y, localX, roadColSpacing);
+      colors[p] = tint[0];
+      colors[p + 1] = tint[1];
+      colors[p + 2] = tint[2];
     }
-
-    rowVtx.push({ left, right });
   }
 
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const groundUvs: number[] = [];
-  const colors: number[] = [];
   const indices: number[] = [];
-
   for (let r = 0; r < vertRows - 1; r++) {
-    const rowLo = rowVtx[r];
-    const rowHi = rowVtx[r + 1];
-    if (!rowLo || !rowHi) continue;
     for (let c = 0; c < cols - 1; c++) {
-      const ia = rowLo.right[c] ?? 0;
-      const ib = rowLo.left[c + 1] ?? 0;
-      const ic = rowHi.right[c] ?? 0;
-      const id = rowHi.left[c + 1] ?? 0;
-      const ca = readScratchCorner(scratchPositions, ia);
-      const cb = readScratchCorner(scratchPositions, ib);
-      const cc = readScratchCorner(scratchPositions, ic);
-      const cd = readScratchCorner(scratchPositions, id);
-      const phiLo = cumulativeOffsetAt(rowStart + r, rowStart, bends, prefix);
-      const phiHi = cumulativeOffsetAt(rowStart + r + 1, rowStart, bends, prefix);
-      const zAbsLo = -(rowStart + r) * rowSpacing;
-      const zAbsHi = -(rowStart + r + 1) * rowSpacing;
-      const lxA = ca.x - phiLo;
-      const lxB = cb.x - phiLo;
-      const lxC = cc.x - phiHi;
-      const lxD = cd.x - phiHi;
-      const uv2a: [number, number] = [
-        chunkCrossSectionU(lxA, roadColSpacing, landscapeColSpacing),
-        chunkLatticeV(r, 0, rowsPerChunk),
-      ];
-      const uv2b: [number, number] = [
-        chunkCrossSectionU(lxB, roadColSpacing, landscapeColSpacing),
-        chunkLatticeV(r, 0, rowsPerChunk),
-      ];
-      const uv2c: [number, number] = [
-        chunkCrossSectionU(lxC, roadColSpacing, landscapeColSpacing),
-        chunkLatticeV(r, 1, rowsPerChunk),
-      ];
-      const uv2d: [number, number] = [
-        chunkCrossSectionU(lxD, roadColSpacing, landscapeColSpacing),
-        chunkLatticeV(r, 1, rowsPerChunk),
-      ];
-      const a = emitCorner(
-        positions,
-        uvs,
-        groundUvs,
-        colors,
-        ca,
-        uv2a,
-        [lxA, zAbsLo],
-        hillTint(ca.y, lxA, roadColSpacing),
-      );
-      const b = emitCorner(
-        positions,
-        uvs,
-        groundUvs,
-        colors,
-        cb,
-        uv2b,
-        [lxB, zAbsLo],
-        hillTint(cb.y, lxB, roadColSpacing),
-      );
-      const ccIdx = emitCorner(
-        positions,
-        uvs,
-        groundUvs,
-        colors,
-        cc,
-        uv2c,
-        [lxC, zAbsHi],
-        hillTint(cc.y, lxC, roadColSpacing),
-      );
-      const d = emitCorner(
-        positions,
-        uvs,
-        groundUvs,
-        colors,
-        cd,
-        uv2d,
-        [lxD, zAbsHi],
-        hillTint(cd.y, lxD, roadColSpacing),
-      );
+      const a = r * cols + c;
+      const b = a + 1;
+      const ccIdx = (r + 1) * cols + c;
+      const d = ccIdx + 1;
       indices.push(a, ccIdx, b, b, ccIdx, d);
     }
   }
+
+  const normals = smoothGridNormals(gridPositions, gridRows, cols);
 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geometry.setAttribute('groundUv', new THREE.Float32BufferAttribute(groundUvs, 2));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
   geometry.setIndex(indices);
-  geometry.computeVertexNormals();
-
-  const phiLocalSpan = cumulativeOffsetAt(rowEnd, rowStart, bends, prefix);
 
   return { chunkIndex, rowStart, rowEnd, phiLocalSpan, bends, prefix, geometry };
 }
 
-function pushScratchVertex(positions: number[], x: number, y: number, z: number): number {
-  const idx = positions.length / 3;
-  positions.push(x, y, z);
-  return idx;
-}
-
-function readScratchCorner(positions: number[], idx: number): ScratchCorner {
-  const i = idx * 3;
-  return {
-    x: positions[i] ?? 0,
-    y: positions[i + 1] ?? 0,
-    z: positions[i + 2] ?? 0,
-  };
-}
-
-function emitCorner(
-  positions: number[],
-  uvs: number[],
-  groundUvs: number[],
-  colors: number[],
-  corner: ScratchCorner,
-  uv: [number, number],
-  groundUv: [number, number],
-  tint: [number, number, number],
+/** Bend offset of `absRow` relative to `rowStart`, including one row outside the chunk. */
+function phiFromChunkStart(
+  world: World,
+  absRow: number,
+  rowStart: number,
+  rowEnd: number,
+  bends: Float32Array,
+  prefix: Float32Array,
+  phiLocalSpan: number,
 ): number {
-  const idx = positions.length / 3;
-  positions.push(corner.x, corner.y, corner.z);
-  uvs.push(uv[0], uv[1]);
-  groundUvs.push(groundUv[0], groundUv[1]);
-  colors.push(tint[0], tint[1], tint[2]);
-  return idx;
+  if (absRow >= rowStart && absRow <= rowEnd) {
+    return cumulativeOffsetAt(absRow, rowStart, bends, prefix);
+  }
+  if (absRow < rowStart) return -world.bend.sample(rowStart);
+  return phiLocalSpan + world.bend.sample(rowEnd + 1);
+}
+
+/**
+ * Unit normal per real lattice vertex. Each quad contributes once, so a
+ * long landscape face does not outweigh the road, and the diagonal split
+ * inside a quad does not bias the corners. `positions` includes a ghost
+ * row on either side; those rows are only sampled, not written.
+ */
+function smoothGridNormals(positions: Float32Array, gridRows: number, cols: number): Float32Array {
+  const realRows = gridRows - 2;
+  const acc = new Float32Array(realRows * cols * 3);
+  for (let r = 0; r < gridRows - 1; r++) {
+    for (let c = 0; c < cols - 1; c++) {
+      const a = readGrid(positions, cols, r, c);
+      const b = readGrid(positions, cols, r, c + 1);
+      const cc = readGrid(positions, cols, r + 1, c);
+      const d = readGrid(positions, cols, r + 1, c + 1);
+      const n1 = unitCross(
+        cc[0] - a[0],
+        cc[1] - a[1],
+        cc[2] - a[2],
+        b[0] - a[0],
+        b[1] - a[1],
+        b[2] - a[2],
+      );
+      const n2 = unitCross(
+        cc[0] - b[0],
+        cc[1] - b[1],
+        cc[2] - b[2],
+        d[0] - b[0],
+        d[1] - b[1],
+        d[2] - b[2],
+      );
+      const nx = (n1?.[0] ?? 0) + (n2?.[0] ?? 0);
+      const ny = (n1?.[1] ?? 0) + (n2?.[1] ?? 0);
+      const nz = (n1?.[2] ?? 0) + (n2?.[2] ?? 0);
+      const quad = unitOf(nx, ny, nz);
+      if (!quad) continue;
+      addQuadNormal(acc, cols, realRows, r, c, quad);
+      addQuadNormal(acc, cols, realRows, r, c + 1, quad);
+      addQuadNormal(acc, cols, realRows, r + 1, c, quad);
+      addQuadNormal(acc, cols, realRows, r + 1, c + 1, quad);
+    }
+  }
+  for (let i = 0; i < acc.length; i += 3) {
+    const u = unitOf(acc[i] ?? 0, acc[i + 1] ?? 0, acc[i + 2] ?? 0);
+    // Flat-ground winding points down. DoubleSide flips it toward the camera.
+    acc[i] = u?.[0] ?? 0;
+    acc[i + 1] = u?.[1] ?? -1;
+    acc[i + 2] = u?.[2] ?? 0;
+  }
+  return acc;
+}
+
+function addQuadNormal(
+  acc: Float32Array,
+  cols: number,
+  realRows: number,
+  gridRow: number,
+  col: number,
+  n: readonly [number, number, number],
+): void {
+  const real = gridRow - 1;
+  if (real < 0 || real >= realRows || col < 0 || col >= cols) return;
+  const i = (real * cols + col) * 3;
+  acc[i] = (acc[i] ?? 0) + n[0];
+  acc[i + 1] = (acc[i + 1] ?? 0) + n[1];
+  acc[i + 2] = (acc[i + 2] ?? 0) + n[2];
+}
+
+function readGrid(
+  positions: Float32Array,
+  cols: number,
+  row: number,
+  col: number,
+): readonly [number, number, number] {
+  const i = (row * cols + col) * 3;
+  return [positions[i] ?? 0, positions[i + 1] ?? 0, positions[i + 2] ?? 0];
+}
+
+function unitCross(
+  ax: number,
+  ay: number,
+  az: number,
+  bx: number,
+  by: number,
+  bz: number,
+): readonly [number, number, number] | null {
+  return unitOf(ay * bz - az * by, az * bx - ax * bz, ax * by - ay * bx);
+}
+
+function unitOf(x: number, y: number, z: number): readonly [number, number, number] | null {
+  const len = Math.hypot(x, y, z);
+  if (len < 1e-8) return null;
+  return [x / len, y / len, z / len];
 }

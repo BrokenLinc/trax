@@ -24,7 +24,7 @@ import { PlayerController } from './player/controller.ts';
 import { DEFAULT_FLIGHT, stepFlight, type FlightParams } from './player/flight.ts';
 import { createPlayerState, type PlayerState } from './player/state.ts';
 import { createEngineState, stepEngine, type EngineState } from './audio/engine.ts';
-import { EngineSynth } from './audio/engineSynth.ts';
+import { EngineAudio } from './audio/engineAudio.ts';
 import { Hud } from './debug/hud.ts';
 import { KeyOverlay } from './debug/keyOverlay.ts';
 import { buildGui } from './debug/gui.ts';
@@ -101,7 +101,7 @@ export class App {
   private headlightOn = false;
   private engineOn = false;
   private readonly engine: EngineState = createEngineState();
-  private readonly engineSynth: EngineSynth | null;
+  private readonly engineAudio: EngineAudio | null;
   private readonly day = { timeOfDay: NOON, dayLength: DEFAULT_DAY_LENGTH_SECONDS };
   private headless: boolean;
   /** Filled inside `render()` from `gl.VIEWPORT` after each pass boundary. */
@@ -165,7 +165,8 @@ export class App {
     this.controller = new PlayerController();
     this.flightParams = { ...DEFAULT_FLIGHT };
     this.controller.headless = opts.headless;
-    this.engineSynth = opts.headless ? null : new EngineSynth();
+    this.engineAudio = opts.headless ? null : new EngineAudio();
+    this.engineOn = !opts.headless;
 
     this.hud = opts.headless ? null : new Hud(this.container);
     this.keys = opts.headless
@@ -213,6 +214,9 @@ export class App {
     if (!opts.headless) {
       this.detachInput = this.controller.attach(window);
       window.addEventListener('keydown', this.handleHotkey);
+      // Capture phase, so this runs before an M press that toggles the engine back off.
+      window.addEventListener('keydown', this.startAudioOnGesture, true);
+      window.addEventListener('pointerdown', this.startAudioOnGesture, true);
       window.addEventListener('resize', this.handleResize);
     }
 
@@ -250,10 +254,11 @@ export class App {
     this.detachInput?.();
     this.detachInput = null;
     window.removeEventListener('keydown', this.handleHotkey);
+    this.removeAudioGestureListeners();
     window.removeEventListener('resize', this.handleResize);
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
-    this.engineSynth?.dispose();
+    this.engineAudio?.dispose();
     this.hud?.destroy();
     this.keys?.destroy();
     this.gui?.destroy();
@@ -578,11 +583,12 @@ export class App {
         {
           speed: this.player.speed,
           throttle: this.controller.forward || this.controller.boost,
+          airborne: this.player.airborne,
         },
         dt,
       );
     }
-    if (this.engineOn) this.engineSynth?.setRpm(this.engine.rpm);
+    if (this.engineOn) this.engineAudio?.update(this.engine);
     const day = sampleDayNight(this.day.timeOfDay);
     this.applyDay(day);
     this.sky.update(this.camera.camera.position.y, this.roadSwing(), day);
@@ -700,6 +706,20 @@ export class App {
     this.render();
   };
 
+  /**
+   * The engine counts as on from boot, but browsers only allow audio after a
+   * user gesture, so the sound starts on the first key press or click.
+   */
+  private readonly startAudioOnGesture = (): void => {
+    this.removeAudioGestureListeners();
+    if (this.engineOn) this.engineAudio?.setEnabled(true);
+  };
+
+  private removeAudioGestureListeners(): void {
+    window.removeEventListener('keydown', this.startAudioOnGesture, true);
+    window.removeEventListener('pointerdown', this.startAudioOnGesture, true);
+  }
+
   private readonly handleHotkey = (e: KeyboardEvent): void => {
     if (e.repeat) return;
     const target = e.target;
@@ -765,9 +785,9 @@ export class App {
 
   private toggleEngine(): void {
     this.engineOn = !this.engineOn;
-    if (!this.engineSynth) return;
-    if (this.engineOn) this.engineSynth.setRpm(this.engine.rpm);
-    this.engineSynth.setEnabled(this.engineOn);
+    if (!this.engineAudio) return;
+    if (this.engineOn) this.engineAudio.update(this.engine);
+    this.engineAudio.setEnabled(this.engineOn);
     this.refreshOverlays();
   }
 
