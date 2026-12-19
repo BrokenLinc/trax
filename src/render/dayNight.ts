@@ -41,6 +41,8 @@ export interface DayNightSample {
   horizon: DayColor;
   star: number;
   moon: number;
+  /** Porch lamps and lit windows, 0–1. They come on as the sun sets, before the stars. */
+  lamps: number;
   /** Across-track position of the moon, -1 to 1, and its height 0–1. */
   moonAcross: number;
   moonUp: number;
@@ -112,6 +114,7 @@ export function sampleDayNight(time: number): DayNightSample {
     horizon,
     // Off while the sun is up. Full only once it is well below the horizon.
     star: smoothstep(0.02, -0.5, elevation),
+    lamps: smoothstep(0.14, -0.06, elevation),
     moon,
     moonAcross: -across,
     moonUp: Math.max(0, -elevation),

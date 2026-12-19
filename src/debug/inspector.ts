@@ -1,6 +1,7 @@
 import type { App } from '../app.ts';
 import type { Mode7DefaultsSnapshot } from '../mode7Defaults.ts';
 import { whenTexturesReady } from '../render/loadTexture.ts';
+import type { BuildingInstance } from '../world/buildings.ts';
 
 export interface Mode7CameraDiagnose {
   /** Guidance for interpreting the numeric block (screen-centre vs lane, A/B hints). */
@@ -121,6 +122,8 @@ export interface Mode7WorldDump {
   distance: number;
   depth: { params: Record<string, number>; centreColumn: number[] };
   bend: { params: Record<string, number>; samples: number[] };
+  /** Buildings in the render window, in road-local terms. */
+  buildings: BuildingInstance[];
 }
 
 declare global {

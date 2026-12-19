@@ -17,9 +17,18 @@ import {
   type DayNightSample,
 } from './render/dayNight.ts';
 import { SpriteLayer } from './render/spriteLayer.ts';
+import { BuildingLayer } from './render/buildingLayer.ts';
+import { getForestTuning } from './render/forestField.ts';
+import { getBuildingSpawn } from './world/buildings.ts';
+import { DEFAULT_HEADLIGHT, applyHeadlight, type HeadlightParams } from './render/headlight.ts';
 import { WaterPlane } from './render/waterPlane.ts';
 import { DebugDraw } from './render/debugDraw.ts';
-import { meshLateralBounds, signedColFromWorldX } from './render/meshLattice.ts';
+import {
+  meshLateralBounds,
+  signedColFromWorldX,
+  type MeshLateralBounds,
+} from './render/meshLattice.ts';
+import { easementBounds } from './render/roadEasement.ts';
 import { PlayerController } from './player/controller.ts';
 import { DEFAULT_FLIGHT, stepFlight, type FlightParams } from './player/flight.ts';
 import { createPlayerState, type PlayerState } from './player/state.ts';
@@ -77,6 +86,7 @@ export class App {
   private readonly terrain: TerrainMesh;
   private readonly playerMesh: PlayerMesh;
   private readonly sprites: SpriteLayer;
+  private readonly buildings: BuildingLayer;
   private readonly sky: SkyRig;
   private readonly water: WaterPlane;
   private readonly debugDraw: DebugDraw;
@@ -99,6 +109,7 @@ export class App {
   private paused = false;
   private devOverlays = false;
   private headlightOn = false;
+  private readonly headlightParams: HeadlightParams = { ...DEFAULT_HEADLIGHT };
   private engineOn = false;
   private readonly engine: EngineState = createEngineState();
   private readonly engineAudio: EngineAudio | null;
@@ -147,6 +158,7 @@ export class App {
     this.scene.add(this.terrain.mesh);
 
     this.sprites = new SpriteLayer(this.terrain.mesh, this.world, this.terrain);
+    this.buildings = new BuildingLayer(this.terrain.mesh, this.world, this.terrain);
     this.sky = new SkyRig();
     this.scene.add(this.sky.group);
 
@@ -198,6 +210,11 @@ export class App {
           topdown: this.topdown,
           sky: this.sky,
           dayClock: this.day,
+          headlight: this.headlightParams,
+          isHeadlightOn: () => this.headlightOn,
+          onHeadlight: (on) => this.setHeadlight(on),
+          onRebakeScenery: () => this.rebakeScenery(),
+          defaultsSnippet: () => this.mode7DefaultsSnippet(),
           onTimeOfDay: () => this.applyDay(sampleDayNight(this.day.timeOfDay)),
           onWireframeChange: (v) => this.terrain.setWireframe(v),
           onDebugVisible: (v) => this.debugDraw.setVisible(v),
@@ -265,6 +282,7 @@ export class App {
     this.topdown.destroy();
     this.playerMesh.dispose();
     this.sprites.dispose();
+    this.buildings.dispose();
     this.sky.dispose();
     this.water.dispose();
     this.terrain.dispose();
@@ -306,8 +324,7 @@ export class App {
   }
 
   setLateralX(lateralX: number): void {
-    const tp = this.terrain.getParams();
-    const bounds = meshLateralBounds(tp.cols, tp.roadColSpacing, tp.landscapeColSpacing);
+    const bounds = this.playerLateralBounds();
     this.player.lateralX = Math.min(bounds.maxX, Math.max(bounds.minX, lateralX));
     this.simulate(0);
     this.render();
@@ -350,10 +367,13 @@ export class App {
       water: { y: this.water.getParams().y },
       player: { ...this.controller.getParams() },
       flight: { ...this.flightParams },
+      headlight: { ...this.headlightParams },
+      buildings: getBuildingSpawn(),
+      forest: getForestTuning(),
     };
   }
 
-  /** Pasteable block for `src/mode7Defaults.ts` (procedural, camera, fog, terrain, water, player). */
+  /** Pasteable block for `src/mode7Defaults.ts`: every section the debug panel tunes. */
   mode7DefaultsSnippet(): string {
     return formatMode7DefaultsModuleSnippet(this.getMode7DefaultsSnapshot());
   }
@@ -387,6 +407,7 @@ export class App {
         params: this.world.bend.getParams() as unknown as Record<string, number>,
         samples,
       },
+      buildings: this.buildings.getInstances(),
     };
   }
 
@@ -525,9 +546,15 @@ export class App {
     };
   }
 
+  /** Asphalt and dirt shoulder only: the bike never reaches the grass. */
+  private playerLateralBounds(): MeshLateralBounds {
+    const tp = this.terrain.getParams();
+    return easementBounds(meshLateralBounds(tp.cols, tp.roadColSpacing, tp.landscapeColSpacing));
+  }
+
   private simulate(dt: number): void {
     const tp = this.terrain.getParams();
-    const bounds = meshLateralBounds(tp.cols, tp.roadColSpacing, tp.landscapeColSpacing);
+    const bounds = this.playerLateralBounds();
     if (dt > 0) {
       const bendSlopeChange = tangentSlopeChangeAtRow(this.player.distance, this.world.bend);
       this.controller.update(
@@ -548,6 +575,7 @@ export class App {
     stepFlight(this.player, groundY, dt, this.flightParams);
     this.terrain.update(this.player.distance, this.player.lateralX);
     this.sprites.update(this.player.distance);
+    this.buildings.update(this.player.distance);
     this.playerMesh.update(
       this.player.distance,
       this.world,
@@ -805,20 +833,22 @@ export class App {
     );
     this.moonLight.intensity = day.moonLight.intensity;
     this.moonLight.position.set(day.moonLight.x, day.moonLight.y, day.moonLight.z);
-    this.headlight.intensity = this.headlightOn ? 52.5 : 0;
-    this.headlight.visible = this.headlightOn;
-    this.tailLight.intensity = this.headlightOn ? 16 : 0;
-    this.tailLight.visible = this.headlightOn;
+    this.buildings.setLampLevel(day.lamps);
+    applyHeadlight(
+      this.headlight,
+      this.tailLight,
+      this.headlightParams,
+      this.headlightOn,
+      this.player.y,
+    );
     this.playerMesh.setTailLight(this.headlightOn);
-    const y = this.player.y;
-    // Ahead of the rider, aimed down the lane, so the cone is a corridor not a puddle.
-    this.headlight.position.set(0, y + 1.15, -1.6);
-    this.headlight.target.position.set(0, y + 0.2, -46);
-    // Mostly down, biased behind the tire. A level beam faces the camera and
-    // misses the frame; this still points backward and lays a wide pool on
-    // the lane around the rear wheel.
-    this.tailLight.position.set(0, y + 0.8, 0.08);
-    this.tailLight.target.position.set(0, y - 2.8, 0.55);
+  }
+
+  /** Rebake everything that places scenery around buildings: chunks (grass, forest), shrubs, buildings. */
+  private rebakeScenery(): void {
+    this.terrain.setWorld(this.world);
+    this.sprites.setWorld(this.world);
+    this.buildings.setWorld(this.world);
   }
 
   private reseed(): void {

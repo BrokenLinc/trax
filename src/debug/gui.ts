@@ -1,6 +1,5 @@
 import GUI from 'lil-gui';
 
-import { formatMode7DefaultsModuleSnippet } from '../mode7Defaults.ts';
 import type { ChaseCamera } from '../render/camera.ts';
 import type { SceneFog } from '../render/scene.ts';
 import type { TerrainMesh } from '../render/terrainMesh.ts';
@@ -11,6 +10,9 @@ import type { PlayerController } from '../player/controller.ts';
 import type { FlightParams } from '../player/flight.ts';
 import type { SkyRig } from '../render/skyRig.ts';
 import type { TopDownView } from './topdownView.ts';
+import type { HeadlightParams } from '../render/headlight.ts';
+import { getBuildingSpawn, setBuildingSpawn } from '../world/buildings.ts';
+import { getForestTuning, setForestTuning } from '../render/forestField.ts';
 
 /**
  * Bind a lil-gui panel to the live mutable knobs of the renderer:
@@ -29,6 +31,14 @@ export function buildGui(opts: {
   topdown: TopDownView;
   sky: SkyRig;
   dayClock: { timeOfDay: number; dayLength: number };
+  /** Live headlight settings; the app applies them every frame. */
+  headlight: HeadlightParams;
+  isHeadlightOn: () => boolean;
+  onHeadlight: (on: boolean) => void;
+  /** Spawn and tree changes need the chunks, shrubs and buildings rebaked. */
+  onRebakeScenery: () => void;
+  /** The live values of every section, as a `src/mode7Defaults.ts` block. */
+  defaultsSnippet: () => string;
   onTimeOfDay: () => void;
   onWireframeChange: (on: boolean) => void;
   onDebugVisible: (on: boolean) => void;
@@ -146,6 +156,85 @@ export function buildGui(opts: {
     .onChange(() => opts.onTimeOfDay());
   day.add(opts.dayClock, 'dayLength', 30, 900, 1).name('day length (s)');
 
+  const head = gui.addFolder('headlight');
+  const hp = opts.headlight;
+  const headState = {
+    color: `#${hp.color.toString(16).padStart(6, '0')}`,
+    tailColor: `#${hp.tailColor.toString(16).padStart(6, '0')}`,
+  };
+  // Backed by the app, and listened to, so the H key shows up here too.
+  const headOn = {
+    get on(): boolean {
+      return opts.isHeadlightOn();
+    },
+    set on(v: boolean) {
+      opts.onHeadlight(v);
+    },
+  };
+  head.add(headOn, 'on').listen();
+  head.addColor(headState, 'color').onChange((v: string) => {
+    hp.color = Number.parseInt(v.slice(1), 16);
+  });
+  head.add(hp, 'intensity', 0, 200, 0.5);
+  head.add(hp, 'range', 10, 400, 1).name('range (m)');
+  head.add(hp, 'coneDeg', 5, 80, 0.5).name('cone (deg)');
+  head.add(hp, 'penumbra', 0, 1, 0.01);
+  head.add(hp, 'decay', 0, 2, 0.01);
+  head.add(hp, 'mountHeight', 0, 3, 0.05).name('mount height');
+  head.add(hp, 'mountAhead', -1, 4, 0.05).name('mount ahead');
+  head.add(hp, 'aimAhead', 2, 150, 0.5).name('aim ahead');
+  head.add(hp, 'aimHeight', -3, 3, 0.05).name('aim height');
+  head
+    .addColor(headState, 'tailColor')
+    .name('tail color')
+    .onChange((v: string) => {
+      hp.tailColor = Number.parseInt(v.slice(1), 16);
+    });
+  head.add(hp, 'tailIntensity', 0, 80, 0.5).name('tail intensity');
+  head.add(hp, 'tailRange', 1, 60, 0.5).name('tail range (m)');
+
+  // Rebaking streams every chunk again, so only do it when a slider is released.
+  const buildings = gui.addFolder('building spawn');
+  const bs = getBuildingSpawn();
+  const syncSpawn = (): void => {
+    setBuildingSpawn(bs);
+    Object.assign(bs, getBuildingSpawn());
+    buildings.controllersRecursive().forEach((c) => c.updateDisplay());
+    opts.onRebakeScenery();
+  };
+  buildings.add(bs, 'chance', 0, 1, 0.01).name('chance per lot').onFinishChange(syncSpawn);
+  buildings.add(bs, 'lotRows', 8, 200, 1).name('lot length (rows)').onFinishChange(syncSpawn);
+  buildings.add(bs, 'leftChance', 0, 1, 0.01).name('left side chance').onFinishChange(syncSpawn);
+  buildings.add(bs, 'candidates', 1, 12, 1).name('sites tried per side').onFinishChange(syncSpawn);
+  buildings.add(bs, 'frontMinM', 16, 60, 0.1).name('front min (m)').onFinishChange(syncSpawn);
+  buildings.add(bs, 'frontMaxM', 16, 60, 0.1).name('front max (m)').onFinishChange(syncSpawn);
+  buildings
+    .add(bs, 'maxGroundSpanM', 0, 10, 0.1)
+    .name('max slope drop (m)')
+    .onFinishChange(syncSpawn);
+
+  const trees = gui.addFolder('tree randomization');
+  const ft = getForestTuning();
+  const syncTrees = (): void => {
+    setForestTuning(ft);
+    Object.assign(ft, getForestTuning());
+    trees.controllersRecursive().forEach((c) => c.updateDisplay());
+    opts.onRebakeScenery();
+  };
+  trees.add(ft, 'stepM', 4, 40, 0.5).name('grid step (m)').onFinishChange(syncTrees);
+  trees.add(ft, 'farKeep', 0, 1, 0.01).name('density').onFinishChange(syncTrees);
+  trees.add(ft, 'nearKeep', 0, 1, 0.01).name('near density').onFinishChange(syncTrees);
+  trees.add(ft, 'nearM', 0, 200, 1).name('near band (m)').onFinishChange(syncTrees);
+  trees.add(ft, 'minM', 16, 80, 0.5).name('min distance (m)').onFinishChange(syncTrees);
+  trees.add(ft, 'reachM', 40, 600, 5).name('reach (m)').onFinishChange(syncTrees);
+  trees.add(ft, 'jitter', 0, 1.5, 0.01).name('position jitter').onFinishChange(syncTrees);
+  trees.add(ft, 'heightScale', 0.2, 3, 0.05).name('height scale').onFinishChange(syncTrees);
+  trees.add(ft, 'heightWobble', 0, 1, 0.01).name('height wobble').onFinishChange(syncTrees);
+  trees.add(ft, 'hueScale', 0, 2, 0.05).name('autumn hue').onFinishChange(syncTrees);
+  trees.add(ft, 'shadeSpread', 0, 1, 0.01).name('shade spread').onFinishChange(syncTrees);
+  trees.add(ft, 'tiltDeg', 0, 30, 0.5).name('max tilt (deg)').onFinishChange(syncTrees);
+  trees.add(ft, 'flipChance', 0, 1, 0.01).name('flip chance').onFinishChange(syncTrees);
+
   const chase = gui.addFolder('chase camera');
   const cp = opts.chaseCamera.getParams();
   chase.add(cp, 'aheadMeters', 0, 80, 0.5).onChange(() => opts.chaseCamera.setParams(cp));
@@ -158,21 +247,7 @@ export function buildGui(opts: {
 
   const defaultsExport = {
     copyMode7DefaultsSnippet: (): void => {
-      const terrainParams = opts.terrain.getParams();
-      const text = formatMode7DefaultsModuleSnippet({
-        depth: opts.world.depth.getParams(),
-        bend: opts.world.bend.getParams(),
-        camera: opts.chaseCamera.getParams(),
-        fog: opts.sceneFog.getParams(),
-        terrain: {
-          rowSpacing: terrainParams.rowSpacing,
-          roadColSpacing: terrainParams.roadColSpacing,
-          landscapeColSpacing: terrainParams.landscapeColSpacing,
-        },
-        water: { y: opts.water.getParams().y },
-        player: { ...opts.controller.getParams() },
-        flight: { ...opts.flight },
-      });
+      const text = opts.defaultsSnippet();
       const copy = async (): Promise<void> => {
         try {
           await navigator.clipboard.writeText(text);
@@ -186,5 +261,6 @@ export function buildGui(opts: {
   };
   gui.add(defaultsExport, 'copyMode7DefaultsSnippet').name('copy mode7Defaults snippet');
 
+  for (const folder of gui.foldersRecursive()) folder.close();
   return gui;
 }

@@ -1,4 +1,7 @@
 import type { FlightParams } from './player/flight.ts';
+import type { ForestTuning } from './render/forestField.ts';
+import type { HeadlightParams } from './render/headlight.ts';
+import type { BuildingSpawnParams } from './world/buildings.ts';
 import type { ChaseCameraParams } from './render/camera.ts';
 import type { SceneFogParams } from './render/scene.ts';
 import type { WaterParams } from './render/waterPlane.ts';
@@ -53,6 +56,9 @@ export const MODE7_DEFAULTS: {
   water: WaterParams;
   player: PlayerParams;
   flight: FlightParams;
+  headlight: HeadlightParams;
+  buildings: BuildingSpawnParams;
+  forest: ForestTuning;
 } = {
   depth: {
     // Rolling forested hills: a few hundred metres between crests, tens of
@@ -113,6 +119,46 @@ export const MODE7_DEFAULTS: {
     enabled: false,
     gravity: 66,
   },
+  headlight: {
+    color: 0xfff1d4,
+    intensity: 52.5,
+    range: 156,
+    coneDeg: 31.5,
+    penumbra: 0.92,
+    decay: 0.22,
+    mountHeight: 1.15,
+    mountAhead: 1.6,
+    aimAhead: 46,
+    aimHeight: 0.2,
+    tailColor: 0xff2210,
+    tailIntensity: 16,
+    tailRange: 18,
+  },
+  buildings: {
+    // Front wall past the 15 m riding limit + rider half-width + roof overhang.
+    lotRows: 48,
+    chance: 0.55,
+    frontMinM: 16.5,
+    frontMaxM: 18,
+    maxGroundSpanM: 2.5,
+    leftChance: 0.5,
+    candidates: 5,
+  },
+  forest: {
+    minM: 18,
+    reachM: 280,
+    nearM: 40,
+    stepM: 14,
+    nearKeep: 0.32,
+    farKeep: 0.88,
+    jitter: 0.75,
+    heightScale: 1,
+    heightWobble: 0.18,
+    hueScale: 1,
+    shadeSpread: 0.24,
+    tiltDeg: 5,
+    flipChance: 0.5,
+  },
 };
 
 export const DEFAULT_WORLD_PARAMS: WorldParams = {
@@ -121,16 +167,7 @@ export const DEFAULT_WORLD_PARAMS: WorldParams = {
 };
 
 /** Live values used by the UI copy action (mirrors `MODE7_DEFAULTS` shape). */
-export type Mode7DefaultsSnapshot = {
-  depth: DepthMapParams;
-  bend: BendFieldParams;
-  camera: ChaseCameraParams;
-  fog: SceneFogParams;
-  terrain: TerrainMeshSpacingParams;
-  water: WaterParams;
-  player: PlayerParams;
-  flight: FlightParams;
-};
+export type Mode7DefaultsSnapshot = typeof MODE7_DEFAULTS;
 
 function numLiteral(n: number): string {
   if (Number.isInteger(n)) return String(n);
@@ -215,6 +252,55 @@ function formatPlayerInner(p: PlayerParams): string {
   ].join('\n');
 }
 
+function formatHeadlightInner(p: HeadlightParams): string {
+  return [
+    `    color: ${hexLiteral(p.color)},`,
+    `    intensity: ${numLiteral(p.intensity)},`,
+    `    range: ${numLiteral(p.range)},`,
+    `    coneDeg: ${numLiteral(p.coneDeg)},`,
+    `    penumbra: ${numLiteral(p.penumbra)},`,
+    `    decay: ${numLiteral(p.decay)},`,
+    `    mountHeight: ${numLiteral(p.mountHeight)},`,
+    `    mountAhead: ${numLiteral(p.mountAhead)},`,
+    `    aimAhead: ${numLiteral(p.aimAhead)},`,
+    `    aimHeight: ${numLiteral(p.aimHeight)},`,
+    `    tailColor: ${hexLiteral(p.tailColor)},`,
+    `    tailIntensity: ${numLiteral(p.tailIntensity)},`,
+    `    tailRange: ${numLiteral(p.tailRange)},`,
+  ].join('\n');
+}
+
+function formatBuildingsInner(p: BuildingSpawnParams): string {
+  return [
+    `    // Front wall past the 15 m riding limit + rider half-width + roof overhang.`,
+    `    lotRows: ${numLiteral(p.lotRows)},`,
+    `    chance: ${numLiteral(p.chance)},`,
+    `    frontMinM: ${numLiteral(p.frontMinM)},`,
+    `    frontMaxM: ${numLiteral(p.frontMaxM)},`,
+    `    maxGroundSpanM: ${numLiteral(p.maxGroundSpanM)},`,
+    `    leftChance: ${numLiteral(p.leftChance)},`,
+    `    candidates: ${numLiteral(p.candidates)},`,
+  ].join('\n');
+}
+
+function formatForestInner(p: ForestTuning): string {
+  return [
+    `    minM: ${numLiteral(p.minM)},`,
+    `    reachM: ${numLiteral(p.reachM)},`,
+    `    nearM: ${numLiteral(p.nearM)},`,
+    `    stepM: ${numLiteral(p.stepM)},`,
+    `    nearKeep: ${numLiteral(p.nearKeep)},`,
+    `    farKeep: ${numLiteral(p.farKeep)},`,
+    `    jitter: ${numLiteral(p.jitter)},`,
+    `    heightScale: ${numLiteral(p.heightScale)},`,
+    `    heightWobble: ${numLiteral(p.heightWobble)},`,
+    `    hueScale: ${numLiteral(p.hueScale)},`,
+    `    shadeSpread: ${numLiteral(p.shadeSpread)},`,
+    `    tiltDeg: ${numLiteral(p.tiltDeg)},`,
+    `    flipChance: ${numLiteral(p.flipChance)},`,
+  ].join('\n');
+}
+
 function formatFlightInner(p: FlightParams): string {
   return [
     `    // Off: the bike stays on the road. On: crests launch and gravity pulls down.`,
@@ -249,6 +335,15 @@ function formatDefaultsExportsBlock(live: Mode7DefaultsSnapshot): string {
     `  flight: {`,
     formatFlightInner(live.flight),
     `  },`,
+    `  headlight: {`,
+    formatHeadlightInner(live.headlight),
+    `  },`,
+    `  buildings: {`,
+    formatBuildingsInner(live.buildings),
+    `  },`,
+    `  forest: {`,
+    formatForestInner(live.forest),
+    `  },`,
   ].join('\n');
 
   return [
@@ -265,6 +360,9 @@ function formatDefaultsExportsBlock(live: Mode7DefaultsSnapshot): string {
     `  water: WaterParams;`,
     `  player: PlayerParams;`,
     `  flight: FlightParams;`,
+    `  headlight: HeadlightParams;`,
+    `  buildings: BuildingSpawnParams;`,
+    `  forest: ForestTuning;`,
     `} = {`,
     body,
     `};`,

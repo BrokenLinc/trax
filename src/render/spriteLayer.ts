@@ -8,6 +8,8 @@ import {
   type SceneryInstance,
   type SceneryKind,
 } from '../world/scenery.ts';
+import { buildingsInRange, insideBuildingLot } from '../world/buildings.ts';
+import { PULL_OFF_REACH_ROWS, insidePullOff, pullOffFor } from '../world/pullOff.ts';
 import { signedColFromWorldX } from './meshLattice.ts';
 import { loadColorTexture } from './loadTexture.ts';
 
@@ -234,7 +236,27 @@ export class SpriteLayer {
     ) {
       const height = depthHeight(this.world, params.roadColSpacing, params.landscapeColSpacing);
       const queried = provided ?? sceneryInRange(seed, start, end, height);
-      const instances = capInstances(queried, playerRow);
+      const lots = buildingsInRange(
+        seed,
+        start - PULL_OFF_REACH_ROWS,
+        end + PULL_OFF_REACH_ROWS,
+        height,
+        params.rowSpacing,
+      );
+      const lanes = lots.map((b) => pullOffFor(b, params.rowSpacing));
+      const onLane = (inst: SceneryInstance): boolean =>
+        lanes.some(
+          (p) =>
+            Math.sign(inst.localX) === p.side &&
+            insidePullOff(p, inst.row, Math.abs(inst.localX), 0.6),
+        );
+      const cleared = lots.length
+        ? queried.filter(
+            (inst) =>
+              !insideBuildingLot(lots, inst.row, inst.localX, params.rowSpacing) && !onLane(inst),
+          )
+        : queried;
+      const instances = capInstances(cleared, playerRow);
       this.rebuild(instances);
       this.builtSeed = seed;
       this.builtStart = start;
@@ -320,7 +342,7 @@ export class SpriteLayer {
   }
 }
 
-function depthHeight(
+export function depthHeight(
   world: World,
   roadColSpacing: number,
   landscapeColSpacing: number,

@@ -46,3 +46,11 @@ export function meshLateralBounds(
     maxX: worldXForSignedCol(half, roadColSpacing, landscapeColSpacing),
   };
 }
+
+/** `a`, every whole row strictly between, then `b`. Straight edges between these follow the road exactly. */
+export function rowBreaks(a: number, b: number): number[] {
+  const out = [a];
+  for (let r = Math.floor(a) + 1; r < b; r++) out.push(r);
+  out.push(b);
+  return out;
+}

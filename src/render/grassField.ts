@@ -5,6 +5,9 @@ import { VALLEY_DROP_M } from '../world/scenery.ts';
 import type { BakedChunk } from './chunkBaker.ts';
 import { cumulativeOffsetAt } from './bendMath.ts';
 import { meshLateralBounds, signedColFromWorldX } from './meshLattice.ts';
+import { depthHeight } from './spriteLayer.ts';
+import { buildingsInRange } from '../world/buildings.ts';
+import { PULL_OFF_REACH_ROWS, grassScaleNear } from '../world/pullOff.ts';
 
 /** Past the dirt easement. Matches the ground-tile takeover in the terrain shader. */
 export const GRASS_CLEARANCE_M = 16;
@@ -190,7 +193,7 @@ export function bakeGrassGeometry(
       return y0 + (y1 - y0) * ry;
     },
   };
-  const tufts = grassPlacements({
+  const placed = grassPlacements({
     seed: world.getSeed(),
     rowStart: baked.rowStart,
     rowEnd: baked.rowEnd,
@@ -200,6 +203,7 @@ export function bakeGrassGeometry(
     maxX: bounds.maxX,
     ground,
   });
+  const tufts = mowAroundBuildings(placed, world, baked.rowStart, baked.rowEnd, params);
   if (tufts.length === 0) return null;
 
   const positions = new Float32Array(tufts.length * 4 * 3);
@@ -250,6 +254,35 @@ export function bakeGrassGeometry(
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geometry.setIndex(new THREE.BufferAttribute(indices, 1));
   return geometry;
+}
+
+/**
+ * Mow the grass around buildings and clear it off their pull-offs. Uses the
+ * building layer's own height sampler, so both agree on which lots are built.
+ */
+export function mowAroundBuildings(
+  tufts: readonly GrassTuft[],
+  world: World,
+  rowStart: number,
+  rowEnd: number,
+  params: { rowSpacing: number; roadColSpacing: number; landscapeColSpacing: number },
+): GrassTuft[] {
+  const buildings = buildingsInRange(
+    world.getSeed(),
+    rowStart - PULL_OFF_REACH_ROWS,
+    rowEnd + PULL_OFF_REACH_ROWS,
+    depthHeight(world, params.roadColSpacing, params.landscapeColSpacing),
+    params.rowSpacing,
+  );
+  if (!buildings.length) return tufts.slice();
+  const out: GrassTuft[] = [];
+  for (const tuft of tufts) {
+    const s = grassScaleNear(buildings, tuft.row, tuft.localX, params.rowSpacing);
+    if (s <= 0) continue;
+    if (s >= 1) out.push(tuft);
+    else out.push({ ...tuft, height: tuft.height * s, width: tuft.width * (0.55 + 0.45 * s) });
+  }
+  return out;
 }
 
 function writeCorner(out: Float32Array, offset: number, x: number, y: number, z: number): void {

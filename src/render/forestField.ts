@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 
+import { MODE7_DEFAULTS } from '../mode7Defaults.ts';
 import type { World } from '../world/world.ts';
 import { deriveSeed } from '../world/rng.ts';
 import { makeNoise2D, type Noise2D } from '../world/noise.ts';
@@ -7,17 +8,17 @@ import type { BakedChunk } from './chunkBaker.ts';
 import { cumulativeOffsetAt } from './bendMath.ts';
 import { meshLateralBounds, signedColFromWorldX } from './meshLattice.ts';
 import { loadColorTexture } from './loadTexture.ts';
+import { depthHeight } from './spriteLayer.ts';
+import { BUILDING_TREE_MARGIN_M, buildingsInRange, insideBuildingLot } from '../world/buildings.ts';
 
 /** Trees start just past the dirt shoulder, close enough that the road is not a corridor. */
-export const FOREST_MIN_M = 18;
+export const FOREST_MIN_M = MODE7_DEFAULTS.forest.minM;
 
 /** Past this the fog has already taken the hill. The mesh runs much farther. */
-export const FOREST_REACH_M = 280;
+export const FOREST_REACH_M = MODE7_DEFAULTS.forest.reachM;
 
 /** Inside this band the woods stay thin so the view can enter the stand. */
-export const FOREST_NEAR_M = 40;
-
-const STEP_M = 14;
+export const FOREST_NEAR_M = MODE7_DEFAULTS.forest.nearM;
 
 export type ForestKind = 'pine' | 'broadleaf' | 'cedar' | 'maple' | 'birch';
 
@@ -46,7 +47,7 @@ export const FOREST_HUE: Record<ForestKind, { min: number; max: number }> = {
 };
 
 /** Lean either way, in degrees. The base stays planted. */
-export const FOREST_TILT_DEG = 5;
+export const FOREST_TILT_DEG = MODE7_DEFAULTS.forest.tiltDeg;
 
 const ASPECT: Record<ForestKind, number> = {
   pine: 49 / 112,
@@ -74,6 +75,54 @@ const SPRITE_URL: Record<ForestKind, string> = {
 
 const forestNoise = new Map<string, Noise2D>();
 
+/**
+ * Live randomisation knobs for the forest. Defaults reproduce the tuned
+ * look; the debug panel edits a copy and the app rebakes the chunks.
+ */
+export interface ForestTuning {
+  /** Nearest a tree may stand to the centreline, metres. */
+  minM: number;
+  /** Farthest trees are placed, metres. */
+  reachM: number;
+  /** Inside this distance the woods are thinned to `nearKeep`. */
+  nearM: number;
+  /** Placement grid spacing, metres. Smaller is denser. */
+  stepM: number;
+  /** Chance a grid cell holds a tree, inside and beyond `nearM`. */
+  nearKeep: number;
+  farKeep: number;
+  /** How far a tree wanders from its grid cell, as a fraction of `stepM`. */
+  jitter: number;
+  /** Multiplies every species' height range. */
+  heightScale: number;
+  /** Per-tree size wobble within a stand, as a fraction of the species range. */
+  heightWobble: number;
+  /** Scales the warm (autumn) hue shift; 0 keeps the painted greens. */
+  hueScale: number;
+  /** Per-tree brightness spread around 1. */
+  shadeSpread: number;
+  /** Maximum lean either way, degrees. */
+  tiltDeg: number;
+  /** Chance a tree's sprite is mirrored. */
+  flipChance: number;
+}
+
+/** @see MODE7_DEFAULTS.forest in `src/mode7Defaults.ts` */
+export const DEFAULT_FOREST_TUNING: Readonly<ForestTuning> = MODE7_DEFAULTS.forest;
+
+let tuning: ForestTuning = { ...DEFAULT_FOREST_TUNING };
+
+export function getForestTuning(): ForestTuning {
+  return { ...tuning };
+}
+
+export function setForestTuning(params: Partial<ForestTuning>): void {
+  const next = { ...tuning, ...params };
+  next.stepM = Math.max(4, next.stepM);
+  next.reachM = Math.max(next.minM, next.reachM);
+  tuning = next;
+}
+
 export interface ForestTree {
   kind: ForestKind;
   localX: number;
@@ -95,8 +144,8 @@ export interface ForestGround {
 
 /** Chance a grid cell becomes a tree. Distance only: valleys are not thinned. */
 export function forestKeepChance(distanceM: number): number {
-  if (distanceM < FOREST_NEAR_M) return 0.32;
-  return 0.88;
+  if (distanceM < tuning.nearM) return tuning.nearKeep;
+  return tuning.farKeep;
 }
 
 export function forestPlacements(opts: {
@@ -106,31 +155,34 @@ export function forestPlacements(opts: {
   rowSpacing: number;
   maxX: number;
 }): ForestTree[] {
-  const reach = Math.min(FOREST_REACH_M, opts.maxX);
-  if (reach <= FOREST_MIN_M) return [];
+  const t = tuning;
+  const step = t.stepM;
+  const reach = Math.min(t.reachM, opts.maxX);
+  if (reach <= t.minM) return [];
   const noise = noiseFor(opts.seed);
   const salt = seedSalt(opts.seed);
   const length = (opts.rowEnd - opts.rowStart) * opts.rowSpacing;
   const out: ForestTree[] = [];
   let iz = 0;
-  for (let z = STEP_M * 0.5; z < length; z += STEP_M) {
+  for (let z = step * 0.5; z < length; z += step) {
     const row = opts.rowStart + z / opts.rowSpacing;
-    const xOrigin = FOREST_MIN_M + (iz % 2) * (STEP_M * 0.5);
-    for (let x = xOrigin; x <= reach; x += STEP_M) {
+    const xOrigin = t.minM + (iz % 2) * (step * 0.5);
+    for (let x = xOrigin; x <= reach; x += step) {
       for (const side of [-1, 1] as const) {
         const cell = hash(iz, Math.round(x) * side, salt);
         if (cell > forestKeepChance(x)) continue;
-        const jx = (hash(iz, side * 13 + Math.round(x), salt + 1) - 0.5) * STEP_M * 0.75;
-        const jz = (hash(iz + 3, side * 29 + Math.round(x), salt + 2) - 0.5) * STEP_M * 0.75;
+        const jx = (hash(iz, side * 13 + Math.round(x), salt + 1) - 0.5) * step * t.jitter;
+        const jz = (hash(iz + 3, side * 29 + Math.round(x), salt + 2) - 0.5) * step * t.jitter;
         const localX = side * x + jx;
-        if (Math.abs(localX) < FOREST_MIN_M || Math.abs(localX) > reach) continue;
+        if (Math.abs(localX) < t.minM || Math.abs(localX) > reach) continue;
         const treeRow = row + jz / opts.rowSpacing;
         if (treeRow < opts.rowStart || treeRow >= opts.rowEnd) continue;
         const kind = kindAt(noise, treeRow, localX);
         const stand = unit(noise, treeRow * 0.005, localX * 0.003);
         const jitter = hash(iz, side * 7 + Math.round(localX), salt + 4);
         const limits = FOREST_HEIGHT[kind];
-        const height = standHeight(limits.min, limits.max, stand, jitter);
+        const height =
+          standHeight(limits.min, limits.max, stand, jitter, t.heightWobble) * t.heightScale;
         const hueSpan = FOREST_HUE[kind];
         const hueT = hash(iz, side * 17 + Math.round(localX * 3), salt + 8);
         const shadeT = hash(iz, side * 19 + Math.round(treeRow), salt + 9);
@@ -141,10 +193,10 @@ export function forestPlacements(opts: {
           row: treeRow,
           height,
           width: height * ASPECT[kind],
-          flip: hash(iz, side, salt + 5) < 0.5,
-          hue: hueSpan.min + hueT * (hueSpan.max - hueSpan.min),
-          shade: 0.88 + shadeT * 0.24,
-          tilt: (tiltT - 0.5) * 2 * FOREST_TILT_DEG,
+          flip: hash(iz, side, salt + 5) < t.flipChance,
+          hue: (hueSpan.min + hueT * (hueSpan.max - hueSpan.min)) * t.hueScale,
+          shade: 1 + (shadeT - 0.5) * t.shadeSpread,
+          tilt: (tiltT - 0.5) * 2 * t.tiltDeg,
         });
       }
     }
@@ -192,19 +244,44 @@ export function bakeForestForChunk(
 ): Partial<Record<ForestKind, THREE.BufferGeometry>> {
   const bounds = meshLateralBounds(params.cols, params.roadColSpacing, params.landscapeColSpacing);
   const ground = chunkGround(world, params.roadColSpacing, params.landscapeColSpacing);
-  const trees = forestPlacements({
+  const placed = forestPlacements({
     seed: world.getSeed(),
     rowStart: baked.rowStart,
     rowEnd: baked.rowEnd,
     rowSpacing: params.rowSpacing,
     maxX: bounds.maxX,
   });
+  const trees = clearBuildingLots(placed, world, baked.rowStart, baked.rowEnd, params);
   return bakeForestGeometries(trees, ground, {
     rowStart: baked.rowStart,
     bends: baked.bends,
     prefix: baked.prefix,
     rowSpacing: params.rowSpacing,
   });
+}
+
+/**
+ * Drop trees standing in a building's lot. Uses the building layer's own
+ * height sampler, so both agree on which lots hold a building.
+ */
+export function clearBuildingLots(
+  trees: readonly ForestTree[],
+  world: World,
+  rowStart: number,
+  rowEnd: number,
+  params: { rowSpacing: number; roadColSpacing: number; landscapeColSpacing: number },
+): ForestTree[] {
+  const lots = buildingsInRange(
+    world.getSeed(),
+    rowStart - 2,
+    rowEnd + 2,
+    depthHeight(world, params.roadColSpacing, params.landscapeColSpacing),
+    params.rowSpacing,
+  );
+  if (!lots.length) return trees.slice();
+  return trees.filter(
+    (t) => !insideBuildingLot(lots, t.row, t.localX, params.rowSpacing, BUILDING_TREE_MARGIN_M),
+  );
 }
 
 export function createForestMaterials(): Record<ForestKind, THREE.MeshLambertMaterial> {
@@ -364,10 +441,16 @@ function kindAt(noise: Noise2D, row: number, localX: number): ForestKind {
   return 'cedar';
 }
 
-function standHeight(min: number, max: number, stand: number, jitter: number): number {
+function standHeight(
+  min: number,
+  max: number,
+  stand: number,
+  jitter: number,
+  wobbleSpan: number,
+): number {
   const span = max - min;
   const base = min + stand * span;
-  const wobble = (jitter - 0.5) * span * 0.18;
+  const wobble = (jitter - 0.5) * span * wobbleSpan;
   return Math.max(min, base + wobble);
 }
 

@@ -152,7 +152,9 @@ function startPreviewServer(): Promise<{
     });
     let resolved = false;
     const onData = (buf: Buffer): void => {
-      const s = buf.toString();
+      // Vite 8 colours the banner even with FORCE_COLOR=0, splitting "Local:" with escapes.
+      // eslint-disable-next-line no-control-regex
+      const s = buf.toString().replace(/\x1b\[[0-9;]*m/g, '');
       if (!resolved && /Local:\s+http/i.test(s)) {
         resolved = true;
         resolveStart({
@@ -168,7 +170,9 @@ function startPreviewServer(): Promise<{
       if (!resolved) reject(new Error(`vite preview exited early with code ${code}`));
     });
     setTimeout(() => {
-      if (!resolved) reject(new Error('vite preview did not start within 30s'));
+      if (resolved) return;
+      child.kill('SIGTERM');
+      reject(new Error('vite preview did not start within 30s'));
     }, 30_000);
   });
 }

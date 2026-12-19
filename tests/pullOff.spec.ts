@@ -1,0 +1,183 @@
+import { describe, expect, it } from 'vitest';
+
+import { mowAroundBuildings, type GrassTuft } from '../src/render/grassField.ts';
+import { buildPullOffGeometry, latticeHeight, paintPullOff } from '../src/render/pullOffDecal.ts';
+import {
+  BUILDING_SHAPES,
+  buildingsInRange,
+  type BuildingInstance,
+} from '../src/world/buildings.ts';
+import {
+  MOWN_GRASS_SCALE,
+  PULL_OFF_LANE_HALF_M,
+  PULL_OFF_ROAD_EDGE_M,
+  grassScaleNear,
+  insidePullOff,
+  pullOffCentre,
+  pullOffFor,
+} from '../src/world/pullOff.ts';
+import { World } from '../src/world/world.ts';
+import { depthHeight } from '../src/render/spriteLayer.ts';
+
+const ROW_SPACING = 4;
+const shack = BUILDING_SHAPES.shack;
+const b: BuildingInstance = { design: 'shack', row: 100, side: 1, frontM: 17 };
+const p = pullOffFor(b, ROW_SPACING);
+
+describe('pullOff', () => {
+  it('leaves the road, runs along the front, and rejoins the road', () => {
+    expect(p.rowStart).toBeLessThan(b.row);
+    expect(p.rowEnd).toBeGreaterThan(b.row + shack.lengthM / ROW_SPACING);
+    expect(pullOffCentre(p, p.rowStart)).toBeCloseTo(p.roadM, 6);
+    expect(pullOffCentre(p, p.rowEnd)).toBeCloseTo(p.roadM, 6);
+    expect(pullOffCentre(p, b.row + 0.5)).toBeCloseTo(p.padM, 6);
+    // The lane's inner edge touches the asphalt where it meets the road.
+    expect(p.roadM - PULL_OFF_LANE_HALF_M).toBeLessThan(PULL_OFF_ROAD_EDGE_M);
+    expect(p.padM).toBeLessThan(b.frontM);
+    let prev = -Infinity;
+    for (let row = p.rowStart; row <= p.padRowStart; row += 0.1) {
+      const c = pullOffCentre(p, row);
+      expect(c).toBeGreaterThanOrEqual(prev - 1e-9);
+      prev = c;
+    }
+  });
+
+  it('is stable for a building', () => {
+    expect(pullOffFor(b, ROW_SPACING)).toEqual(p);
+  });
+
+  it('covers the lane and the pad up to the wall, never the asphalt', () => {
+    expect(insidePullOff(p, p.rowStart + 0.2, p.roadM)).toBe(true);
+    expect(insidePullOff(p, b.row + 0.5, p.padM)).toBe(true);
+    expect(insidePullOff(p, b.row + 0.5, b.frontM - 0.1)).toBe(true);
+    expect(insidePullOff(p, b.row + 0.5, 3)).toBe(false);
+    expect(insidePullOff(p, p.rowStart - 1, p.roadM)).toBe(false);
+    expect(insidePullOff(p, p.rowStart + 0.2, p.padM + 2)).toBe(false);
+  });
+});
+
+describe('grassScaleNear', () => {
+  it('clears the lane, mows the yard, and leaves the field alone', () => {
+    expect(grassScaleNear([b], b.row + 0.5, p.padM, ROW_SPACING)).toBe(0);
+    expect(grassScaleNear([b], b.row + 0.5, b.frontM + 1, ROW_SPACING)).toBe(0);
+    const behind = b.frontM + shack.depthM + 2;
+    expect(grassScaleNear([b], b.row + 0.5, behind, ROW_SPACING)).toBe(MOWN_GRASS_SCALE);
+    const fading = grassScaleNear([b], b.row + 0.5, behind + 5, ROW_SPACING);
+    expect(fading).toBeGreaterThan(MOWN_GRASS_SCALE);
+    expect(fading).toBeLessThan(1);
+    expect(grassScaleNear([b], b.row + 0.5, behind + 20, ROW_SPACING)).toBe(1);
+    expect(grassScaleNear([b], b.row + 0.5, -behind, ROW_SPACING)).toBe(1);
+  });
+});
+
+describe('mowAroundBuildings', () => {
+  it('shortens and clears tufts only around real buildings', () => {
+    const world = new World('mode7');
+    const spacing = { rowSpacing: ROW_SPACING, roadColSpacing: 6, landscapeColSpacing: 50 };
+    const height = depthHeight(world, spacing.roadColSpacing, spacing.landscapeColSpacing);
+    const [real] = buildingsInRange('mode7', 0, 400, height, ROW_SPACING);
+    if (!real) throw new Error('expected a building');
+    const tuft = (row: number, localX: number): GrassTuft => ({
+      localX,
+      row,
+      height: 1,
+      width: 1.2,
+      flip: false,
+      tint: 0xffffff,
+    });
+    const behind = real.side * (real.frontM + shack.depthM + 2);
+    const tufts = [
+      tuft(real.row + 0.5, real.side * (real.frontM + 1)),
+      tuft(real.row + 0.5, behind),
+      tuft(real.row + 0.5, -behind),
+    ];
+    const out = mowAroundBuildings(tufts, world, real.row - 40, real.row + 40, spacing);
+    expect(out).toHaveLength(2);
+    expect(out[0]?.height).toBeCloseTo(MOWN_GRASS_SCALE, 6);
+    expect(out[1]).toEqual(tufts[2]);
+  });
+});
+
+describe('latticeHeight', () => {
+  const world = new World('mode7');
+  it('hits the lattice samples and follows the baker’s triangle split', () => {
+    const at = (row: number, col: number) => world.depth.sample(row, col);
+    // Column 1 is the road edge (6 m), column 2 the first landscape column (56 m).
+    expect(latticeHeight(world, 40, 6, 6, 50)).toBeCloseTo(at(40, 1), 6);
+    expect(latticeHeight(world, 41, 56, 6, 50)).toBeCloseTo(at(41, 2), 6);
+    // Below the (r, c+1)–(r+1, c) diagonal: triangle a, cc, b.
+    const lo = latticeHeight(world, 40.25, 6 + 50 * 0.25, 6, 50);
+    expect(lo).toBeCloseTo(
+      at(40, 1) + 0.25 * (at(41, 1) - at(40, 1)) + 0.25 * (at(40, 2) - at(40, 1)),
+      6,
+    );
+    // Above it: triangle b, cc, d.
+    const hi = latticeHeight(world, 40.75, 6 + 50 * 0.75, 6, 50);
+    expect(hi).toBeCloseTo(
+      at(41, 2) + 0.25 * (at(40, 2) - at(41, 2)) + 0.25 * (at(41, 1) - at(41, 2)),
+      6,
+    );
+  });
+});
+
+describe('paintPullOff', () => {
+  const t = paintPullOff(p, ROW_SPACING, 7);
+  const texel = (row: number, absX: number) => {
+    const i = Math.floor((absX - t.x0) * (t.width / (t.x1 - t.x0)));
+    const j = Math.floor(((row - p.rowStart) / (p.rowEnd - p.rowStart)) * t.height);
+    const k = (j * t.width + i) * 4;
+    return [t.data[k] ?? 0, t.data[k + 1] ?? 0, t.data[k + 2] ?? 0, t.data[k + 3] ?? 0];
+  };
+
+  it('spans from the road edge to just under the front wall', () => {
+    expect(t.x0).toBeCloseTo(PULL_OFF_ROAD_EDGE_M, 6);
+    expect(t.x1).toBeGreaterThan(b.frontM);
+    expect(t.data.length).toBe(t.width * t.height * 4);
+  });
+
+  it('paints the lane, darker ruts, and leaves the field clear', () => {
+    const mid = b.row + 0.75;
+    expect(texel(mid, p.padM)[3]).toBe(255);
+    expect(texel(p.rowStart + 0.3, p.padM + 1)[3]).toBe(0);
+    // Ruts have random gaps, so look along the pad and expect most rows to show one.
+    const lum = (c: number[]) => (c[0] ?? 0) + (c[1] ?? 0) + (c[2] ?? 0);
+    let darker = 0;
+    const samples = 12;
+    for (let k = 0; k < samples; k++) {
+      const row = p.padRowStart + ((k + 0.5) / samples) * (p.padRowEnd - p.padRowStart);
+      const rut = texel(row, p.padM + 0.8);
+      if (rut[3] === 255 && lum(rut) < lum(texel(row, p.padM)) - 60) darker++;
+    }
+    expect(darker).toBeGreaterThan(samples * 0.6);
+  });
+});
+
+describe('buildPullOffGeometry', () => {
+  it('lays every vertex on the skewed ground just above the terrain', () => {
+    const shift = (row: number) => 0.2 * (row - 100) ** 2;
+    const ground = (row: number, x: number) => 3 + 0.1 * row + 0.05 * x;
+    for (const side of [-1, 1] as const) {
+      const lane = pullOffFor({ ...b, side }, ROW_SPACING);
+      const g = buildPullOffGeometry({
+        pullOff: lane,
+        originRow: 100,
+        originY: 2,
+        rowSpacing: ROW_SPACING,
+        shift,
+        ground,
+        x0: PULL_OFF_ROAD_EDGE_M,
+        x1: 17.5,
+      });
+      for (let i = 0; i < g.positions.length; i += 3) {
+        const row = 100 - (g.positions[i + 2] ?? 0) / ROW_SPACING;
+        const localX = (g.positions[i] ?? 0) - shift(row);
+        expect(Math.abs(localX)).toBeGreaterThanOrEqual(PULL_OFF_ROAD_EDGE_M - 1e-6);
+        expect(Math.sign(localX)).toBe(side);
+        const lift = (g.positions[i + 1] ?? 0) + 2 - ground(row, localX);
+        expect(lift).toBeGreaterThan(0);
+        expect(lift).toBeLessThan(0.1);
+      }
+      expect(g.indices.length % 3).toBe(0);
+    }
+  });
+});
