@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
 import { loadColorTexture } from './loadTexture.ts';
+import { ROCK_TILE_METRES } from './rockTexture.ts';
 
 /** World metres per repeat of the forest-floor tile. */
 export const GROUND_TILE_METRES = 13;
@@ -40,11 +41,13 @@ export function createGroundTexture(): THREE.Texture {
 /**
  * Lit terrain: the chunk atlas (road and near shoulder) blended into a
  * world-metre tiling ground map. `groundUv.x` is road-local X in metres
- * and `groundUv.y` is absolute Z. Vertex colors carry the hill tint.
+ * and `groundUv.y` is absolute Z. Vertex colors carry the hill tint. The
+ * per-vertex `rock` weight swaps the ground for a strata texture on steep faces.
  */
 export function createTerrainMaterial(
   roadMap: THREE.Texture,
   groundMap: THREE.Texture,
+  rockMap: THREE.Texture,
 ): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -56,25 +59,33 @@ export function createTerrainMaterial(
     vertexColors: true,
   });
 
-  material.customProgramCacheKey = () => 'mode7-terrain-ground-v11';
+  material.customProgramCacheKey = () => 'mode7-terrain-ground-v12';
   material.onBeforeCompile = (shader) => {
     shader.uniforms['groundMap'] = { value: groundMap };
     shader.uniforms['groundTile'] = { value: GROUND_TILE_METRES };
     shader.uniforms['roadBlendInner'] = { value: ROAD_BLEND_INNER };
     shader.uniforms['roadBlendOuter'] = { value: ROAD_BLEND_OUTER };
+    shader.uniforms['rockMap'] = { value: rockMap };
+    shader.uniforms['rockTile'] = { value: ROCK_TILE_METRES };
 
     shader.vertexShader = mustReplace(
       shader.vertexShader,
       '#include <uv_pars_vertex>',
       `#include <uv_pars_vertex>
 attribute vec2 groundUv;
-varying vec2 vGroundUv;`,
+attribute float rock;
+varying vec2 vGroundUv;
+varying vec2 vRockUv;
+varying float vRock;`,
     );
     shader.vertexShader = mustReplace(
       shader.vertexShader,
       '#include <uv_vertex>',
       `#include <uv_vertex>
-vGroundUv = groundUv;`,
+vGroundUv = groundUv;
+// Along the road × height: a face parallel to the road gets level strata.
+vRockUv = vec2(groundUv.y, position.y);
+vRock = rock;`,
     );
 
     shader.fragmentShader = mustReplace(
@@ -85,7 +96,11 @@ uniform sampler2D groundMap;
 uniform float groundTile;
 uniform float roadBlendInner;
 uniform float roadBlendOuter;
-varying vec2 vGroundUv;`,
+uniform sampler2D rockMap;
+uniform float rockTile;
+varying vec2 vGroundUv;
+varying vec2 vRockUv;
+varying float vRock;`,
     );
     shader.fragmentShader = mustReplace(
       shader.fragmentShader,
@@ -94,7 +109,9 @@ varying vec2 vGroundUv;`,
 vec2 groundWrapped = fract(vGroundUv / groundTile);
 vec4 groundTexel = texture2D(groundMap, groundWrapped);
 float roadKeep = 1.0 - smoothstep(roadBlendInner, roadBlendOuter, abs(vGroundUv.x));
-vec4 sampledDiffuseColor = mix(groundTexel, roadTexel, roadKeep);
+vec4 rockTexel = texture2D(rockMap, fract(vRockUv / rockTile));
+vec4 offRoad = mix(groundTexel, rockTexel, vRock);
+vec4 sampledDiffuseColor = mix(offRoad, roadTexel, roadKeep);
 diffuseColor *= sampledDiffuseColor;`,
     );
   };

@@ -2,6 +2,7 @@ import type { App } from '../app.ts';
 import type { Mode7DefaultsSnapshot } from '../mode7Defaults.ts';
 import { whenTexturesReady } from '../render/loadTexture.ts';
 import type { BuildingInstance } from '../world/buildings.ts';
+import type { RegionKind, RegionWeights } from '../world/region.ts';
 
 export interface Mode7CameraDiagnose {
   /** Guidance for interpreting the numeric block (screen-centre vs lane, A/B hints). */
@@ -75,6 +76,8 @@ export interface Mode7Inspector {
   /** 0 is midnight, 0.5 is noon. Wraps. */
   setTimeOfDay(time: number): void;
   setHeadlight(on: boolean): void;
+  /** Debug: force one region everywhere, or `null` to follow the seed. Rebakes the world. */
+  setRegion(kind: RegionKind | null): void;
   /** Advance `frames` frames using a fixed `dt` per frame (default 1/60). */
   tick(frames?: number, dt?: number): void;
   /** Snapshot the current bend window, prefix sums, and offsets. */
@@ -106,6 +109,9 @@ export interface Mode7State {
   headless: boolean;
   rowFloor: number;
   rowFrac: number;
+  /** Heaviest region under the player. */
+  region: RegionKind;
+  regionWeights: RegionWeights;
 }
 
 export interface Mode7MeshDump {
@@ -144,6 +150,7 @@ export function installInspector(app: App): Mode7Inspector {
     setHeadless: (h) => app.setHeadless(h),
     setTimeOfDay: (t) => app.setTimeOfDay(t),
     setHeadlight: (on) => app.setHeadlight(on),
+    setRegion: (kind) => app.setRegion(kind),
     tick: (frames = 1, dt = 1 / 60) => app.tick(frames, dt),
     dumpMesh: () => app.dumpMesh(),
     dumpWorld: (opts) => app.dumpWorld(opts),

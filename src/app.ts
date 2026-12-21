@@ -24,6 +24,7 @@ import { DEFAULT_HEADLIGHT, applyHeadlight, type HeadlightParams } from './rende
 import { WaterPlane } from './render/waterPlane.ts';
 import { DebugDraw } from './render/debugDraw.ts';
 import {
+  latticeBilinearY,
   meshLateralBounds,
   signedColFromWorldX,
   type MeshLateralBounds,
@@ -46,6 +47,7 @@ import {
   type Mode7WorldDump,
 } from './debug/inspector.ts';
 import { formatMode7DefaultsModuleSnippet, type Mode7DefaultsSnapshot } from './mode7Defaults.ts';
+import type { RegionKind } from './world/region.ts';
 
 const CAMERA_DIAGNOSE_HINTS = [
   'sphereNdc.x near 0 means world X=0 projects to horizontal screen centre (symmetric chase frustum).',
@@ -312,6 +314,13 @@ export class App {
     this.render();
   }
 
+  setRegion(kind: RegionKind | null): void {
+    this.world.region.setParams({ ...this.world.region.getParams(), pinned: kind });
+    this.rebakeScenery();
+    this.simulate(0);
+    this.render();
+  }
+
   setDistance(distance: number): void {
     this.player.distance = distance;
     this.player.prevGroundY = null;
@@ -349,6 +358,8 @@ export class App {
       headless: this.headless,
       rowFloor: lo,
       rowFrac: this.player.distance - lo,
+      region: this.world.region.dominant(this.player.distance),
+      regionWeights: this.world.region.sample(this.player.distance),
     };
   }
 
@@ -579,7 +590,7 @@ export class App {
       tp.roadColSpacing,
       tp.landscapeColSpacing,
     );
-    const groundY = this.world.depth.sampleBilinear(this.player.distance, depthCol);
+    const groundY = latticeBilinearY(this.world.depth, this.player.distance, depthCol);
     stepFlight(this.player, groundY, dt, this.flightParams);
     this.terrain.update(this.player.distance, this.player.lateralX);
     this.sprites.update(this.player.distance);

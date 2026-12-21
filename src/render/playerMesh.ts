@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 import type { World } from '../world/world.ts';
-import { signedColFromWorldX } from './meshLattice.ts';
+import { latticeBilinearY, signedColFromWorldX } from './meshLattice.ts';
 import { loadColorTexture } from './loadTexture.ts';
 
 const RIDER_URL = '/sprites/rider.png';
@@ -162,7 +162,7 @@ export class PlayerMesh {
     airborne = false,
   ): void {
     const col = signedColFromWorldX(lateralX, roadColSpacing, landscapeColSpacing);
-    const groundY = world.depth.sampleBilinear(distance, col);
+    const groundY = latticeBilinearY(world.depth, distance, col);
     this.mesh.position.set(0, groundY, 0);
     this.mesh.quaternion.identity();
 

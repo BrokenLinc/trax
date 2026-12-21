@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { World } from '../world/world.ts';
 import { cumulativeOffsetAt, prefixSum } from './bendMath.ts';
-import { worldXForSignedCol } from './meshLattice.ts';
+import { latticeVertexY, worldXForSignedCol } from './meshLattice.ts';
+import { rockWeight } from './rockTexture.ts';
 import { chunkCrossSectionU, chunkLatticeV, hillTint } from './terrainSurface.ts';
 
 export interface ChunkParams {
@@ -23,7 +24,7 @@ export interface ChunkParams {
  *
  *   X_local = worldXForSignedCol(signedCol, roadColSpacing, landscapeColSpacing)
  *             + (Φ(absRow) − Φ(rowStart))
- *   Y_local = world.depth.sample(absRow, signedCol) — asphalt cols share col-0 height
+ *   Y_local = latticeVertexY(world.depth, absRow, signedCol) — asphalt cols share col-0 height
  *   Z_local = −(absRow − rowStart) · rowSpacing
  *
  * Chunks neighbour seamlessly: chunk N's last vertex row (row `rowEnd`) is
@@ -58,6 +59,9 @@ export interface BakedChunk {
  * `−rowStart · rowSpacing` along Z; the per-frame skew matrix on the
  * world root finishes the job.
  */
+/** Vertex tint on bare rock: near white, a touch warm. */
+const ROCK_TINT: readonly [number, number, number] = [1, 0.97, 0.93];
+
 export function bakeChunk(world: World, chunkIndex: number, params: ChunkParams): BakedChunk {
   const { rowsPerChunk, cols: rawCols, rowSpacing, roadColSpacing, landscapeColSpacing } = params;
   if (rowsPerChunk <= 0) {
@@ -99,7 +103,7 @@ export function bakeChunk(world: World, chunkIndex: number, params: ChunkParams)
     for (let c = 0; c < cols; c++) {
       const signedCol = c - centreCol;
       const localX = worldXForSignedCol(signedCol, roadColSpacing, landscapeColSpacing);
-      const y = world.depth.sample(absRow, signedCol);
+      const y = latticeVertexY(world.depth, absRow, signedCol);
       const gp = (g * cols + c) * 3;
       gridPositions[gp] = localX + phi;
       gridPositions[gp + 1] = y;
@@ -134,6 +138,16 @@ export function bakeChunk(world: World, chunkIndex: number, params: ChunkParams)
   }
 
   const normals = smoothGridNormals(gridPositions, gridRows, cols);
+  const rock = steepestQuadRock(gridPositions, gridRows, cols);
+  for (let v = 0; v < rock.length; v++) {
+    const w = rock[v] ?? 0;
+    // Bare rock carries its own colour; the hill tint would stain it green in the valleys.
+    for (let k = 0; k < 3; k++) {
+      const p = v * 3 + k;
+      const c = colors[p] ?? 1;
+      colors[p] = c + ((ROCK_TINT[k] ?? 1) - c) * w;
+    }
+  }
 
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -141,6 +155,7 @@ export function bakeChunk(world: World, chunkIndex: number, params: ChunkParams)
   geometry.setAttribute('groundUv', new THREE.Float32BufferAttribute(groundUvs, 2));
   geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geometry.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute('rock', new THREE.Float32BufferAttribute(rock, 1));
   geometry.setIndex(indices);
 
   return { chunkIndex, rowStart, rowEnd, phiLocalSpan, bends, prefix, geometry };
@@ -161,6 +176,49 @@ function phiFromChunkStart(
   }
   if (absRow < rowStart) return -world.bend.sample(rowStart);
   return phiLocalSpan + world.bend.sample(rowEnd + 1);
+}
+
+/**
+ * Rock weight per real lattice vertex: the steepest quad that touches it.
+ * Smoothed normals would average a cliff quad with the flat quads beside
+ * it and leave the face half soil; taking the maximum keeps the face bare
+ * and lets the rock fade out across the neighbouring quads like scree.
+ */
+function steepestQuadRock(positions: Float32Array, gridRows: number, cols: number): Float32Array {
+  const realRows = gridRows - 2;
+  const out = new Float32Array(realRows * cols);
+  for (let r = 0; r < gridRows - 1; r++) {
+    for (let c = 0; c < cols - 1; c++) {
+      const a = readGrid(positions, cols, r, c);
+      const b = readGrid(positions, cols, r, c + 1);
+      const cc = readGrid(positions, cols, r + 1, c);
+      const d = readGrid(positions, cols, r + 1, c + 1);
+      // Diagonals of the quad: their cross product is its mean normal.
+      const n = unitCross(
+        d[0] - a[0],
+        d[1] - a[1],
+        d[2] - a[2],
+        b[0] - cc[0],
+        b[1] - cc[1],
+        b[2] - cc[2],
+      );
+      if (!n) continue;
+      const w = rockWeight(n[1]);
+      if (w <= 0) continue;
+      for (const [gr, gc] of [
+        [r, c],
+        [r, c + 1],
+        [r + 1, c],
+        [r + 1, c + 1],
+      ] as const) {
+        const real = gr - 1;
+        if (real < 0 || real >= realRows) continue;
+        const i = real * cols + gc;
+        if (w > (out[i] ?? 0)) out[i] = w;
+      }
+    }
+  }
+  return out;
 }
 
 /**

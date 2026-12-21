@@ -7,6 +7,7 @@ import { ensureArtifactsDir, parseArgs, withPreviewPage } from './_runtime.ts';
  *
  *   pnpm snapshot --seed mode7 --distance 120 [--out path.png] [--warmup 4]
  *   pnpm snapshot --seed mode7 --distances 0,120,280 --no-topdown --out-dir artifacts/art
+ *   pnpm snapshot --region coast --distance 2303 --time 0.70   (pin a region: forest|coast|alpine|none)
  *
  * `--no-topdown` asks the page for a chase-only frame (`noTopdown=1` and
  * `noDebug=1`) so beauty shots are not composited with the inset or gizmos.
@@ -29,12 +30,17 @@ async function main(): Promise<void> {
   const outDir = args['out-dir'];
   const first = distances[0] ?? 0;
 
+  const region = args['region'];
   await withPreviewPage({ seed, distance: first, extraQuery }, async (_page, mode7) => {
+    if (region !== undefined) await mode7.setRegion(region === 'none' ? null : region);
     for (const distance of distances) {
       const outPng =
         distances.length === 1 && args['out']
           ? args['out']
-          : resolve(outDir ?? dir, `snapshot-${safe(seed)}-${distance}.png`);
+          : resolve(
+              outDir ?? dir,
+              `snapshot-${safe(seed)}${region ? `-${safe(region)}` : ''}-${distance}.png`,
+            );
       const outJson = outPng.replace(/\.png$/i, '.json');
       await mode7.setDistance(distance);
       for (let i = 0; i < warmup; i++) await mode7.tick(1, 1 / 60);

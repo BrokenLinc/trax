@@ -13,6 +13,7 @@ import type { TopDownView } from './topdownView.ts';
 import { HEADLIGHT_AIM_MODES, type HeadlightParams } from '../render/headlight.ts';
 import { getBuildingSpawn, setBuildingSpawn } from '../world/buildings.ts';
 import { getForestTuning, setForestTuning } from '../render/forestField.ts';
+import { REGION_KINDS } from '../world/region.ts';
 
 /**
  * Bind a lil-gui panel to the live mutable knobs of the renderer:
@@ -133,6 +134,17 @@ export function buildGui(opts: {
     .add(dp, 'shoulderBlendColumns', 0, 16, 1)
     .name('shoulder blend cols')
     .onChange(() => opts.world.depth.setParams(dp));
+
+  const region = gui.addFolder('region');
+  const regionState = { pin: opts.world.region.getParams().pinned ?? 'seed' };
+  region
+    .add(regionState, 'pin', ['seed', ...REGION_KINDS])
+    .name('pin region')
+    .onChange((v: string) => {
+      const pinned = REGION_KINDS.find((k) => k === v) ?? null;
+      opts.world.region.setParams({ ...opts.world.region.getParams(), pinned });
+      opts.onRebakeScenery();
+    });
 
   const mesh = gui.addFolder('mesh');
   const tp = opts.terrain.getParams();

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { cumulativeOffsetAt } from '../src/render/bendMath.ts';
 import { bakeChunk, type ChunkParams } from '../src/render/chunkBaker.ts';
-import { worldXForSignedCol } from '../src/render/meshLattice.ts';
+import { latticeVertexY, worldXForSignedCol } from '../src/render/meshLattice.ts';
 import {
   ASPHALT_U_MIN,
   chunkCrossSectionU,
@@ -65,7 +65,7 @@ function logicalCorner(
   const absRow = chunk.rowStart + r;
   const phi = cumulativeOffsetAt(absRow, chunk.rowStart, chunk.bends, chunk.prefix);
   const x = worldXForSignedCol(signedCol, params.roadColSpacing, params.landscapeColSpacing) + phi;
-  const y = world.depth.sample(absRow, signedCol);
+  const y = latticeVertexY(world.depth, absRow, signedCol);
   const z = -r * params.rowSpacing;
   return [x, y, z];
 }

@@ -4,7 +4,7 @@ import type { World } from '../world/world.ts';
 import { VALLEY_DROP_M } from '../world/scenery.ts';
 import type { BakedChunk } from './chunkBaker.ts';
 import { cumulativeOffsetAt } from './bendMath.ts';
-import { meshLateralBounds, signedColFromWorldX } from './meshLattice.ts';
+import { latticeVertexY, meshLateralBounds, signedColFromWorldX } from './meshLattice.ts';
 import { depthHeight } from './spriteLayer.ts';
 import { buildingsInRange } from '../world/buildings.ts';
 import { PULL_OFF_REACH_ROWS, grassScaleNear } from '../world/pullOff.ts';
@@ -172,7 +172,7 @@ export function bakeGrassGeometry(
     const key = (r + 8192) * 16384 + (c + 8192);
     const hit = cache.get(key);
     if (hit !== undefined) return hit;
-    const y = world.depth.sample(r, c);
+    const y = latticeVertexY(world.depth, r, c);
     cache.set(key, y);
     return y;
   };

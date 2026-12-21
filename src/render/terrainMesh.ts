@@ -3,6 +3,7 @@ import { MODE7_DEFAULTS } from '../mode7Defaults.ts';
 import type { World } from '../world/world.ts';
 import { prefixSum, rebuildOffsetsTangentAligned } from './bendMath.ts';
 import { ChunkStreamer } from './chunkStreamer.ts';
+import { createRockTexture } from './rockTexture.ts';
 import { createGroundTexture, createTerrainMaterial } from './terrainMaterial.ts';
 import { createChunkSurfaceTexture } from './terrainSurface.ts';
 import { WorldFrame } from './worldFrame.ts';
@@ -40,7 +41,8 @@ function streamRowsAhead(rowSpacing: number): number {
 export const DEFAULT_TERRAIN: TerrainParams = {
   rowsAhead: streamRowsAhead(MODE7_DEFAULTS.terrain.rowSpacing),
   rowsBehind: 14,
-  cols: 64,
+  // 31 landscape columns a side plus the road and two shoulder columns: reaches ±1556 m.
+  cols: 68,
   ...MODE7_DEFAULTS.terrain,
   rowsPerChunk: 64,
 };
@@ -74,6 +76,7 @@ export class TerrainMesh {
   private readonly material: THREE.MeshStandardMaterial;
   private readonly surfaceTexture: THREE.Texture;
   private readonly groundTexture: THREE.Texture;
+  private readonly rockTexture: THREE.Texture;
   private readonly wireMaterial: THREE.MeshBasicMaterial;
   private bends: Float32Array;
   private prefix: Float32Array;
@@ -93,7 +96,12 @@ export class TerrainMesh {
 
     this.surfaceTexture = createChunkSurfaceTexture();
     this.groundTexture = createGroundTexture();
-    this.material = createTerrainMaterial(this.surfaceTexture, this.groundTexture);
+    this.rockTexture = createRockTexture();
+    this.material = createTerrainMaterial(
+      this.surfaceTexture,
+      this.groundTexture,
+      this.rockTexture,
+    );
     this.wireMaterial = new THREE.MeshBasicMaterial({
       color: 0x9fc7ff,
       wireframe: true,
@@ -251,6 +259,7 @@ export class TerrainMesh {
     this.material.dispose();
     this.surfaceTexture.dispose();
     this.groundTexture.dispose();
+    this.rockTexture.dispose();
     this.wireMaterial.dispose();
   }
 }

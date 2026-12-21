@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  depthColForLatticeCol,
+  latticeColForDepthCol,
   meshLateralBounds,
+  SHOULDER_FRACTIONS,
   signedColFromWorldX,
   worldXForSignedCol,
 } from '../src/render/meshLattice.ts';
@@ -18,16 +21,26 @@ describe('worldXForSignedCol', () => {
     expect(worldXForSignedCol(1, road, landscape)).toBe(2);
   });
 
-  it('accumulates landscape spacing from |col| >= 2', () => {
-    expect(worldXForSignedCol(-2, road, landscape)).toBe(-(road + landscape));
-    expect(worldXForSignedCol(3, road, landscape)).toBe(road + 2 * landscape);
+  it('puts the shoulder columns at their fractions of the first landscape gap', () => {
+    SHOULDER_FRACTIONS.forEach((f, i) => {
+      expect(worldXForSignedCol(2 + i, road, landscape)).toBeCloseTo(road + f * landscape, 12);
+      expect(worldXForSignedCol(-(2 + i), road, landscape)).toBeCloseTo(
+        -(road + f * landscape),
+        12,
+      );
+    });
   });
 
-  it('matches uniform spacing when road and landscape are equal', () => {
-    const spacing = 4;
-    for (const col of [-3, -2, -1, 0, 1, 2, 3]) {
-      expect(worldXForSignedCol(col, spacing, spacing)).toBe(col * spacing);
-    }
+  it('accumulates landscape spacing past the shoulder columns', () => {
+    const first = 2 + SHOULDER_FRACTIONS.length;
+    expect(worldXForSignedCol(-first, road, landscape)).toBe(-(road + landscape));
+    expect(worldXForSignedCol(first + 1, road, landscape)).toBe(road + 2 * landscape);
+  });
+
+  it('keeps the default 15 m and 30 m shoulder breaks', () => {
+    expect(worldXForSignedCol(2, 6, 50)).toBeCloseTo(15, 9);
+    expect(worldXForSignedCol(3, 6, 50)).toBeCloseTo(30, 9);
+    expect(worldXForSignedCol(4, 6, 50)).toBe(56);
   });
 });
 
@@ -63,5 +76,25 @@ describe('meshLateralBounds', () => {
     const b9 = meshLateralBounds(9, 2, 5);
     const b8 = meshLateralBounds(8, 2, 5);
     expect(b8).toEqual(b9);
+  });
+});
+
+describe('depthColForLatticeCol', () => {
+  it('is the identity on the road and shifts by the shoulder count beyond it', () => {
+    for (const c of [-1, -0.5, 0, 0.25, 1]) expect(depthColForLatticeCol(c)).toBe(c);
+    const n = SHOULDER_FRACTIONS.length;
+    expect(depthColForLatticeCol(2 + n)).toBe(2);
+    expect(depthColForLatticeCol(-(9 + n))).toBe(-9);
+  });
+
+  it('is increasing, continuous, and round-trips', () => {
+    let prev = depthColForLatticeCol(-12);
+    for (let c = -12 + 0.05; c <= 12; c += 0.05) {
+      const d = depthColForLatticeCol(c);
+      expect(d).toBeGreaterThan(prev);
+      expect(d - prev).toBeLessThan(0.05 + 1e-9);
+      expect(latticeColForDepthCol(d)).toBeCloseTo(c, 9);
+      prev = d;
+    }
   });
 });

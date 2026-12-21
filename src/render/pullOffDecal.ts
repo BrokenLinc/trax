@@ -8,7 +8,7 @@ import {
   pullOffCentre,
   type PullOff,
 } from '../world/pullOff.ts';
-import { rowBreaks, signedColFromWorldX } from './meshLattice.ts';
+import { latticeVertexY, rowBreaks, signedColFromWorldX } from './meshLattice.ts';
 
 /** Decal texels per metre: chunky, like the ground tile it sits on. */
 const PX_PER_M = 8;
@@ -37,10 +37,10 @@ export function latticeHeight(
   const c = Math.floor(col);
   const fr = row - r;
   const fc = col - c;
-  const a = world.depth.sample(r, c);
-  const b = world.depth.sample(r, c + 1);
-  const cc = world.depth.sample(r + 1, c);
-  const d = world.depth.sample(r + 1, c + 1);
+  const a = latticeVertexY(world.depth, r, c);
+  const b = latticeVertexY(world.depth, r, c + 1);
+  const cc = latticeVertexY(world.depth, r + 1, c);
+  const d = latticeVertexY(world.depth, r + 1, c + 1);
   if (fr + fc <= 1) return a + fr * (cc - a) + fc * (b - a);
   return d + (1 - fr) * (b - d) + (1 - fc) * (cc - d);
 }

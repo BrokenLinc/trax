@@ -1,6 +1,7 @@
 import { MODE7_DEFAULTS } from '../mode7Defaults.ts';
 import { fbm2D, makeNoise2D, type Noise2D } from './noise.ts';
 import { deriveSeed } from './rng.ts';
+import type { RegionField } from './region.ts';
 
 export interface DepthMapParams {
   /** World scale: lower = larger features. */
@@ -29,6 +30,35 @@ export interface DepthMapParams {
 export const DEFAULT_DEPTH_PARAMS: DepthMapParams = MODE7_DEFAULTS.depth;
 
 /**
+ * Metres from the centreline for a depth-map column coordinate. The depth
+ * map's columns are the original lattice: asphalt to ±1, then one column per
+ * landscape spacing. The region cross-section is shaped in metres, so it
+ * converts through the default spacing; retuning the mesh spacing in the
+ * debug panel stretches the ledge with the hills.
+ */
+export function depthColToMetres(
+  col: number,
+  roadColSpacing: number = MODE7_DEFAULTS.terrain.roadColSpacing,
+  landscapeColSpacing: number = MODE7_DEFAULTS.terrain.landscapeColSpacing,
+): number {
+  const abs = Math.abs(col);
+  const m = abs <= 1 ? abs * roadColSpacing : roadColSpacing + (abs - 1) * landscapeColSpacing;
+  return Math.sign(col) * m;
+}
+
+/** Inverse of {@link depthColToMetres}. */
+export function metresToDepthCol(
+  x: number,
+  roadColSpacing: number = MODE7_DEFAULTS.terrain.roadColSpacing,
+  landscapeColSpacing: number = MODE7_DEFAULTS.terrain.landscapeColSpacing,
+): number {
+  if (x === 0) return 0;
+  const abs = Math.abs(x);
+  if (abs <= roadColSpacing) return (Math.sign(x) * abs) / roadColSpacing;
+  return Math.sign(x) * (1 + (abs - roadColSpacing) / landscapeColSpacing);
+}
+
+/**
  * Samples the world's height field at integer (row, col) lattice positions.
  * Pure function of (seed, params, row, col) — same inputs always yield the
  * same Y. The renderer rebuilds the mesh window from this each frame.
@@ -41,6 +71,8 @@ export class DepthMap {
   constructor(
     private readonly seed: string,
     private params: DepthMapParams = DEFAULT_DEPTH_PARAMS,
+    /** Shapes the land beside the road into ledges. Without it the hills are symmetric. */
+    private readonly region: RegionField | null = null,
   ) {
     this.noise = makeNoise2D(deriveSeed(seed, 'depth'));
   }
@@ -69,7 +101,8 @@ export class DepthMap {
     const dist = Math.abs(col) - 1;
     const t = p.shoulderBlendColumns <= 0 ? 1 : Math.min(1, dist / p.shoulderBlendColumns);
     const ease = 0.5 - 0.5 * Math.cos(Math.PI * t);
-    return centerline + ease * (natural - centerline);
+    const ledge = this.region ? this.region.crossSection(row, depthColToMetres(col)) : 0;
+    return centerline + ease * (natural - centerline) + ledge;
   }
 
   /**

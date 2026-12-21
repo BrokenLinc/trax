@@ -10,7 +10,7 @@ import {
 } from '../world/scenery.ts';
 import { buildingsInRange, insideBuildingLot } from '../world/buildings.ts';
 import { PULL_OFF_REACH_ROWS, insidePullOff, pullOffFor } from '../world/pullOff.ts';
-import { signedColFromWorldX } from './meshLattice.ts';
+import { latticeVertexY, signedColFromWorldX } from './meshLattice.ts';
 import { loadColorTexture } from './loadTexture.ts';
 
 const SPRITE_URL: Record<SceneryKind, string> = {
@@ -352,8 +352,8 @@ export function depthHeight(
       const col = signedColFromWorldX(localX, roadColSpacing, landscapeColSpacing);
       const c0 = Math.floor(col);
       const along = col - c0;
-      const y0 = world.depth.sample(row, c0);
-      const y1 = world.depth.sample(row, c0 + 1);
+      const y0 = latticeVertexY(world.depth, row, c0);
+      const y1 = latticeVertexY(world.depth, row, c0 + 1);
       return y0 + (y1 - y0) * along;
     },
   };
@@ -397,8 +397,8 @@ export function sceneryPlacement(
   const col = signedColFromWorldX(inst.localX, roadColSpacing, landscapeColSpacing);
   const c0 = Math.floor(col);
   const along = col - c0;
-  const y0 = world.depth.sample(inst.row, c0);
-  const y1 = world.depth.sample(inst.row, c0 + 1);
+  const y0 = latticeVertexY(world.depth, inst.row, c0);
+  const y1 = latticeVertexY(world.depth, inst.row, c0 + 1);
   const groundY = y0 + (y1 - y0) * along;
   const height = inst.height;
   const width = height * aspect;

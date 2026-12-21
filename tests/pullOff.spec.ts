@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { mowAroundBuildings, type GrassTuft } from '../src/render/grassField.ts';
+import { latticeVertexY } from '../src/render/meshLattice.ts';
+import { DEFAULT_REGION_PARAMS } from '../src/world/region.ts';
 import { buildPullOffGeometry, latticeHeight, paintPullOff } from '../src/render/pullOffDecal.ts';
 import {
   BUILDING_SHAPES,
@@ -72,7 +74,9 @@ describe('grassScaleNear', () => {
 
 describe('mowAroundBuildings', () => {
   it('shortens and clears tufts only around real buildings', () => {
+    // Forest keeps the land level enough for shacks near the start; coast and alpine banks reject most sites.
     const world = new World('mode7');
+    world.region.setParams({ ...DEFAULT_REGION_PARAMS, pinned: 'forest' });
     const spacing = { rowSpacing: ROW_SPACING, roadColSpacing: 6, landscapeColSpacing: 50 };
     const height = depthHeight(world, spacing.roadColSpacing, spacing.landscapeColSpacing);
     const [real] = buildingsInRange('mode7', 0, 400, height, ROW_SPACING);
@@ -101,18 +105,19 @@ describe('mowAroundBuildings', () => {
 describe('latticeHeight', () => {
   const world = new World('mode7');
   it('hits the lattice samples and follows the baker’s triangle split', () => {
-    const at = (row: number, col: number) => world.depth.sample(row, col);
-    // Column 1 is the road edge (6 m), column 2 the first landscape column (56 m).
+    const at = (row: number, col: number) => latticeVertexY(world.depth, row, col);
+    // Lattice column 1 is the road edge (6 m), column 2 the first shoulder column (15 m).
     expect(latticeHeight(world, 40, 6, 6, 50)).toBeCloseTo(at(40, 1), 6);
-    expect(latticeHeight(world, 41, 56, 6, 50)).toBeCloseTo(at(41, 2), 6);
+    expect(latticeHeight(world, 41, 15, 6, 50)).toBeCloseTo(at(41, 2), 6);
+    expect(latticeHeight(world, 41, 56, 6, 50)).toBeCloseTo(at(41, 4), 6);
     // Below the (r, c+1)–(r+1, c) diagonal: triangle a, cc, b.
-    const lo = latticeHeight(world, 40.25, 6 + 50 * 0.25, 6, 50);
+    const lo = latticeHeight(world, 40.25, 6 + 9 * 0.25, 6, 50);
     expect(lo).toBeCloseTo(
       at(40, 1) + 0.25 * (at(41, 1) - at(40, 1)) + 0.25 * (at(40, 2) - at(40, 1)),
       6,
     );
     // Above it: triangle b, cc, d.
-    const hi = latticeHeight(world, 40.75, 6 + 50 * 0.75, 6, 50);
+    const hi = latticeHeight(world, 40.75, 6 + 9 * 0.75, 6, 50);
     expect(hi).toBeCloseTo(
       at(41, 2) + 0.25 * (at(40, 2) - at(41, 2)) + 0.25 * (at(41, 1) - at(41, 2)),
       6,

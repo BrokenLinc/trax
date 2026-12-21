@@ -6,7 +6,7 @@ import { deriveSeed } from '../world/rng.ts';
 import { makeNoise2D, type Noise2D } from '../world/noise.ts';
 import type { BakedChunk } from './chunkBaker.ts';
 import { cumulativeOffsetAt } from './bendMath.ts';
-import { meshLateralBounds, signedColFromWorldX } from './meshLattice.ts';
+import { latticeVertexY, meshLateralBounds, signedColFromWorldX } from './meshLattice.ts';
 import { loadColorTexture } from './loadTexture.ts';
 import { depthHeight } from './spriteLayer.ts';
 import { BUILDING_TREE_MARGIN_M, buildingsInRange, insideBuildingLot } from '../world/buildings.ts';
@@ -466,7 +466,7 @@ function chunkGround(
     const key = (r + 8192) * 16384 + (c + 8192);
     const hit = cache.get(key);
     if (hit !== undefined) return hit;
-    const y = world.depth.sample(r, c);
+    const y = latticeVertexY(world.depth, r, c);
     cache.set(key, y);
     return y;
   };
