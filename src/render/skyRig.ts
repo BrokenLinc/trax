@@ -19,10 +19,40 @@ interface CloudSlot {
   altitude: number;
 }
 
+/**
+ * What slides the backdrop sideways.
+ *
+ * - `heading`: the turn the player has made. The world is sheared by the
+ *   road's tangent slope under the player every frame; that slope's angle
+ *   is the fake heading, and a far card slides by it as if the view turned.
+ *   A steady curve keeps the sky moving for as long as the turn lasts.
+ * - `lookahead`: the road's sideways offset one fog distance ahead,
+ *   relative to the player's tangent. It moves as a bend comes into view
+ *   and then holds through it, so it reads as pinned mid-turn.
+ */
+export type BackdropSwingMode = 'heading' | 'lookahead';
+export const BACKDROP_SWING_MODES: readonly BackdropSwingMode[] = ['heading', 'lookahead'];
+
 /** Share of the road swing. 0 locks a cloud in place, 1 follows the bend. */
 export interface SkyCloudParallax {
   near: number;
   far: number;
+  mode: BackdropSwingMode;
+  /**
+   * `heading` mode: metres of swing per radian of turn. A card at distance
+   * D, sliding by D per radian, holds its bearing like a real far object;
+   * the sky (×1.3 at 820 m) and horizon (×1.3 at 740 m) sit close to that at 600.
+   */
+  headingScaleM: number;
+}
+
+/**
+ * Backdrop swing for a turn: the tangent slope (metres sideways per row)
+ * as an angle, times the scale. Negative, so turning right slides the
+ * scenery left, as it would through a windscreen.
+ */
+export function headingSwing(tangentSlope: number, rowSpacing: number, scaleM: number): number {
+  return -scaleM * Math.atan2(tangentSlope, rowSpacing);
 }
 
 /** Closest and farthest cloud cards. The one between them is a blend of these. */
@@ -32,6 +62,8 @@ const CLOUD_FAR_Z = 380;
 const DEFAULT_CLOUD_PARALLAX: SkyCloudParallax = {
   near: 0.45,
   far: 0.65,
+  mode: 'heading',
+  headingScaleM: 600,
 };
 
 function configureBackdrop(tex: THREE.Texture): void {
@@ -47,8 +79,8 @@ function configureBackdrop(tex: THREE.Texture): void {
 /**
  * Daytime backdrop. The cards face world +Z and only copy the camera's Y,
  * so a climb keeps the sky in frame without billboarding.
- * A corner passes in `swing`, the road's sideways offset ahead of the
- * player. Each cloud takes a share of that swing, blended from `near` at
+ * A corner passes in `swing`, metres of sideways slide; see
+ * `BackdropSwingMode` for where it comes from. Each cloud takes a share of that swing, blended from `near` at
  * the closest card to `far` at the farthest. Fog is off: the terrain fog
  * already fades the hills into this horizon.
  */
@@ -165,13 +197,12 @@ export class SkyRig {
   }
 
   setCloudParallax(parallax: SkyCloudParallax): void {
-    this.cloudParallax.near = parallax.near;
-    this.cloudParallax.far = parallax.far;
+    Object.assign(this.cloudParallax, parallax);
   }
 
   /**
-   * `cameraY` is the chase eye height. `swing` is metres of road offset
-   * ahead of the player. `day` tints the cards and fades the stars and moon.
+   * `cameraY` is the chase eye height. `swing` is metres of sideways slide,
+   * from `headingSwing` or the look-ahead offset. `day` tints the cards and fades the stars and moon.
    * Rotation stays identity.
    */
   update(cameraY: number, swing: number, day: DayNightSample): void {

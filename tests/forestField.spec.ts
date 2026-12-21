@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 
 import {
+  DEFAULT_FOREST_TUNING,
   FOREST_HEIGHT,
   FOREST_HUE,
   FOREST_KINDS,
@@ -88,11 +89,15 @@ describe('forest field', () => {
     }
   });
 
-  it('keeps heights in the larger ranges', () => {
+  it('keeps heights in the larger ranges, plus the stand wobble', () => {
+    // Wobble lets a tree overshoot its species' top by half the range times
+    // `heightWobble`; the bottom is a hard floor. Both scale with `heightScale`.
+    const { heightScale, heightWobble } = DEFAULT_FOREST_TUNING;
     for (const tree of trees) {
       const limits = FOREST_HEIGHT[tree.kind];
-      expect(tree.height).toBeGreaterThanOrEqual(limits.min);
-      expect(tree.height).toBeLessThanOrEqual(limits.max);
+      const over = 0.5 * (limits.max - limits.min) * heightWobble;
+      expect(tree.height).toBeGreaterThanOrEqual(limits.min * heightScale - 1e-9);
+      expect(tree.height).toBeLessThanOrEqual((limits.max + over) * heightScale + 1e-9);
     }
   });
 

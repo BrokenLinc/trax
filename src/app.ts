@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import type GUI from 'lil-gui';
 
-import { tangentSlopeChangeAtRow } from './world/bendField.ts';
+import { tangentSlopeAtRow, tangentSlopeChangeAtRow } from './world/bendField.ts';
 import { World } from './world/world.ts';
 import { ChaseCamera, diagnosticChaseVersusThreeLookAtDeg } from './render/camera.ts';
 import { createScene, SceneFog } from './render/scene.ts';
 import { TerrainMesh, type TerrainSnapshot } from './render/terrainMesh.ts';
 import { PlayerMesh } from './render/playerMesh.ts';
-import { SkyRig } from './render/skyRig.ts';
+import { SkyRig, headingSwing } from './render/skyRig.ts';
 import {
   colorHex,
   DEFAULT_DAY_LENGTH_SECONDS,
@@ -516,6 +516,14 @@ export class App {
    * the integer row ahead of `floor(player)` instead walks back along that
    * fixed row and snaps forward at every crossing, which is the sawtooth.
    */
+  /** Sideways slide for the sky cards, per the debug panel's backdrop swing mode. */
+  private backdropSwing(): number {
+    const p = this.sky.getCloudParallax();
+    if (p.mode === 'lookahead') return this.roadSwing();
+    const slope = tangentSlopeAtRow(this.player.distance, this.world.bend);
+    return headingSwing(slope, this.terrain.getParams().rowSpacing, p.headingScaleM);
+  }
+
   private roadSwing(): number {
     const playerRow = this.player.distance;
     const offsets = this.terrain.snapshot().offsets;
@@ -619,7 +627,7 @@ export class App {
     if (this.engineOn) this.engineAudio?.update(this.engine);
     const day = sampleDayNight(this.day.timeOfDay);
     this.applyDay(day);
-    this.sky.update(this.camera.camera.position.y, this.roadSwing(), day);
+    this.sky.update(this.camera.camera.position.y, this.backdropSwing(), day);
     this.topdown.update(this.player.y);
     this.refreshOverlays();
   }
@@ -840,6 +848,11 @@ export class App {
       this.headlightParams,
       this.headlightOn,
       this.player.y,
+      (aheadM) =>
+        this.world.depth.sampleBilinear(
+          this.player.distance + aheadM / this.terrain.getParams().rowSpacing,
+          0,
+        ),
     );
     this.playerMesh.setTailLight(this.headlightOn);
   }

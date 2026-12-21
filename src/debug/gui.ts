@@ -8,9 +8,9 @@ import type { World } from '../world/world.ts';
 import type { DebugDraw } from '../render/debugDraw.ts';
 import type { PlayerController } from '../player/controller.ts';
 import type { FlightParams } from '../player/flight.ts';
-import type { SkyRig } from '../render/skyRig.ts';
+import { BACKDROP_SWING_MODES, type SkyRig } from '../render/skyRig.ts';
 import type { TopDownView } from './topdownView.ts';
-import type { HeadlightParams } from '../render/headlight.ts';
+import { HEADLIGHT_AIM_MODES, type HeadlightParams } from '../render/headlight.ts';
 import { getBuildingSpawn, setBuildingSpawn } from '../world/buildings.ts';
 import { getForestTuning, setForestTuning } from '../render/forestField.ts';
 
@@ -82,6 +82,14 @@ export function buildGui(opts: {
   const syncClouds = (): void => opts.sky.setCloudParallax(clouds);
   visuals.add(clouds, 'near', 0, 2, 0.01).name('cloud parallax near').onChange(syncClouds);
   visuals.add(clouds, 'far', 0, 2, 0.01).name('cloud parallax far').onChange(syncClouds);
+  visuals
+    .add(clouds, 'mode', [...BACKDROP_SWING_MODES])
+    .name('backdrop swing')
+    .onChange(syncClouds);
+  visuals
+    .add(clouds, 'headingScaleM', 0, 1500, 10)
+    .name('swing per radian (m)')
+    .onChange(syncClouds);
 
   const wp = opts.water.getParams();
   visuals
@@ -184,6 +192,8 @@ export function buildGui(opts: {
   head.add(hp, 'mountAhead', -1, 4, 0.05).name('mount ahead');
   head.add(hp, 'aimAhead', 2, 150, 0.5).name('aim ahead');
   head.add(hp, 'aimHeight', -3, 3, 0.05).name('aim height');
+  head.add(hp, 'aimMode', [...HEADLIGHT_AIM_MODES]).name('aim mode');
+  head.add(hp, 'pitchSpanM', 0.5, 20, 0.5).name('pitch span (m)');
   head
     .addColor(headState, 'tailColor')
     .name('tail color')

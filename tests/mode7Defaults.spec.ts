@@ -22,6 +22,7 @@ function parseSnippet(snippet: string): unknown {
   const json = snippet
     .slice(start + 4, end + 1)
     .replace(/^\s*\/\/.*$/gm, '')
+    .replace(/'([^']*)'/g, '"$1"')
     .replace(/0x[0-9a-f]+/gi, (hex) => String(Number.parseInt(hex, 16)))
     .replace(/([A-Za-z_]\w*):/g, '"$1":')
     .replace(/,(\s*})/g, '$1');
