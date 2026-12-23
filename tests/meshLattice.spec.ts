@@ -37,10 +37,13 @@ describe('worldXForSignedCol', () => {
     expect(worldXForSignedCol(first + 1, road, landscape)).toBe(road + 2 * landscape);
   });
 
-  it('keeps the default 15 m and 30 m shoulder breaks', () => {
+  it('starts the shoulder columns at 15 m and spaces them finely enough to round a cliff', () => {
     expect(worldXForSignedCol(2, 6, 50)).toBeCloseTo(15, 9);
-    expect(worldXForSignedCol(3, 6, 50)).toBeCloseTo(30, 9);
-    expect(worldXForSignedCol(4, 6, 50)).toBe(56);
+    for (let col = 2; worldXForSignedCol(col, 6, 50) < 30; col++) {
+      const gap = worldXForSignedCol(col + 1, 6, 50) - worldXForSignedCol(col, 6, 50);
+      expect(gap).toBeLessThanOrEqual(4 + 1e-9);
+    }
+    expect(worldXForSignedCol(2 + SHOULDER_FRACTIONS.length, 6, 50)).toBe(56);
   });
 });
 

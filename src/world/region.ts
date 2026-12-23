@@ -1,3 +1,4 @@
+import { makeNoise2D, type Noise2D } from './noise.ts';
 import { createRng, deriveSeed } from './rng.ts';
 
 /**
@@ -49,21 +50,60 @@ export interface RegionProfile {
   riseM: number;
   riseStartM: number;
   riseRunM: number;
+  /**
+   * How far the foot of either face wanders outward along the road, metres.
+   * Never inward: the starts above are where the level shoulder ends.
+   */
+  wanderM: number;
 }
 
 export const REGION_PROFILES: Readonly<Record<RegionKind, RegionProfile>> = {
   // A gentle sidehill: the road is cut into the slope, nothing dramatic.
-  forest: { dropM: 7, dropStartM: 17, dropRunM: 40, riseM: 9, riseStartM: 17, riseRunM: 45 },
+  forest: {
+    dropM: 7,
+    dropStartM: 17,
+    dropRunM: 40,
+    riseM: 9,
+    riseStartM: 17,
+    riseRunM: 45,
+    wanderM: 8,
+  },
   // A headland: a sheer face to the sea on one side, a cut bank on the other.
-  coast: { dropM: 70, dropStartM: 17, dropRunM: 14, riseM: 14, riseStartM: 17, riseRunM: 16 },
+  coast: {
+    dropM: 70,
+    dropStartM: 17,
+    dropRunM: 14,
+    riseM: 16,
+    riseStartM: 17,
+    riseRunM: 26,
+    wanderM: 9,
+  },
   // A pass: a long steep fall, and a rock cut the road was blasted through.
-  alpine: { dropM: 55, dropStartM: 17, dropRunM: 28, riseM: 34, riseStartM: 17, riseRunM: 16 },
+  alpine: {
+    dropM: 55,
+    dropStartM: 17,
+    dropRunM: 28,
+    riseM: 32,
+    riseStartM: 17,
+    riseRunM: 27,
+    wanderM: 13,
+  },
 };
 
 /** Every profile is level at least this far out, so samples here skip the blend. */
 const FLAT_ZONE_M = Math.min(
   ...Object.values(REGION_PROFILES).flatMap((p) => [p.dropStartM, p.riseStartM]),
 );
+
+/** The drop side wanders less: the wall or rail has to stay near its lip. */
+const DROP_WANDER = 0.35;
+/** Crest height varies by this share of the face, either way. */
+const CREST_VARIATION = 0.38;
+/** The uneven crest settles back to the profile's own height between these distances. */
+const CREST_FADE_START_M = 70;
+const CREST_FADE_END_M = 170;
+/** Ledges and hollows on the face itself, as a share of its height. */
+const LEDGE_SHARE = 0.11;
 
 /** Rows per cycle of the drop-side noise: the drop swaps sides every few km. */
 const SIDE_PERIOD_ROWS = 1400;
@@ -75,12 +115,14 @@ const SIDE_PERIOD_ROWS = 1400;
 export class RegionField {
   private readonly kindCache = new Map<number, RegionKind>();
   private readonly sideSalt: number;
+  private readonly faceNoise: Noise2D;
 
   constructor(
     private readonly seed: string,
     private params: RegionFieldParams = DEFAULT_REGION_PARAMS,
   ) {
     this.sideSalt = createRng(deriveSeed(seed, 'region-side'))() * SIDE_PERIOD_ROWS;
+    this.faceNoise = makeNoise2D(deriveSeed(seed, 'region-face'));
   }
 
   setParams(params: RegionFieldParams): void {
@@ -162,20 +204,63 @@ export class RegionField {
   /**
    * Height added to the land at `row`, `localX` metres from the centreline
    * (signed, right positive). Zero on the road and the shoulder.
+   *
+   * The profile is only the average. Along the road the foot of the face
+   * wanders out into gullies and back into buttresses, the slope steepens and
+   * eases, and the crest rises and sags, so no edge runs parallel to the road.
    */
   crossSection(row: number, localX: number): number {
     if (Math.abs(localX) <= FLAT_ZONE_M) return 0;
     const profile = this.profile(row);
     const side = this.side(row);
-    const x = Math.abs(localX);
     const towardDrop = localX === 0 ? 0 : Math.sign(localX) * side;
     if (towardDrop > 0) {
-      return -towardDrop * profile.dropM * ramp(x, profile.dropStartM, profile.dropRunM);
+      const wander = profile.wanderM * DROP_WANDER;
+      return (
+        -towardDrop *
+        profile.dropM *
+        this.face(row, localX, profile.dropStartM, profile.dropRunM, wander, 1)
+      );
     }
     if (towardDrop < 0) {
-      return -towardDrop * profile.riseM * ramp(x, profile.riseStartM, profile.riseRunM);
+      return (
+        -towardDrop *
+        profile.riseM *
+        this.face(row, localX, profile.riseStartM, profile.riseRunM, profile.wanderM, 1.4)
+      );
     }
     return 0;
+  }
+
+  /**
+   * Share of a face's full height at `localX`: 0 at its foot, about 1 past
+   * its crest. `toe` above 1 hollows the foot into a scree apron and leaves
+   * the crown rounded.
+   */
+  private face(
+    row: number,
+    localX: number,
+    startM: number,
+    runM: number,
+    wanderM: number,
+    toe: number,
+  ): number {
+    const x = Math.abs(localX);
+    if (x <= startM) return 0;
+    // Each side of the road gets its own noise, so a cutting is not mirrored.
+    const lane = localX < 0 ? 40 : 0;
+    const n = this.faceNoise;
+    // About 120 m between buttresses, with 35 m gullies cut into them.
+    const buttress = 0.72 * n(row * 0.034, lane) + 0.28 * n(row * 0.1, lane + 9);
+    const start = startM + wanderM * (0.5 + 0.5 * buttress);
+    const run = runM * (1 + 0.35 * n(row * 0.05, lane + 17));
+    const s = Math.pow(ramp(x, start, run), toe);
+    if (s <= 0) return 0;
+    const settle = 1 - smooth((x - CREST_FADE_START_M) / (CREST_FADE_END_M - CREST_FADE_START_M));
+    const crest = 1 + CREST_VARIATION * settle * n(row * 0.042, lane + 25);
+    // Zero at the foot and the crown, so the ledges cannot step off either.
+    const ledge = LEDGE_SHARE * 4 * s * (1 - s) * n(row * 0.17, localX * 0.13 + lane);
+    return s * crest + ledge;
   }
 }
 
@@ -187,6 +272,7 @@ export function blendProfiles(w: RegionWeights): RegionProfile {
     riseM: 0,
     riseStartM: 0,
     riseRunM: 0,
+    wanderM: 0,
   };
   for (const kind of REGION_KINDS) {
     const weight = w[kind];
@@ -198,6 +284,7 @@ export function blendProfiles(w: RegionWeights): RegionProfile {
     out.riseM += p.riseM * weight;
     out.riseStartM += p.riseStartM * weight;
     out.riseRunM += p.riseRunM * weight;
+    out.wanderM += p.wanderM * weight;
   }
   return out;
 }

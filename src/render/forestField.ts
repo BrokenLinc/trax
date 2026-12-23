@@ -8,8 +8,10 @@ import type { BakedChunk } from './chunkBaker.ts';
 import { cumulativeOffsetAt } from './bendMath.ts';
 import { latticeVertexY, meshLateralBounds, signedColFromWorldX } from './meshLattice.ts';
 import { loadColorTexture } from './loadTexture.ts';
-import { depthHeight } from './spriteLayer.ts';
+import { CARD_GAIN, depthHeight } from './spriteLayer.ts';
 import { BUILDING_TREE_MARGIN_M, buildingsInRange, insideBuildingLot } from '../world/buildings.ts';
+import { onRock } from '../world/scenery.ts';
+import type { RegionKind, RegionWeights } from '../world/region.ts';
 
 /** Trees start just past the dirt shoulder, close enough that the road is not a corridor. */
 export const FOREST_MIN_M = MODE7_DEFAULTS.forest.minM;
@@ -20,17 +22,45 @@ export const FOREST_REACH_M = MODE7_DEFAULTS.forest.reachM;
 /** Inside this band the woods stay thin so the view can enter the stand. */
 export const FOREST_NEAR_M = MODE7_DEFAULTS.forest.nearM;
 
-export type ForestKind = 'pine' | 'broadleaf' | 'cedar' | 'maple' | 'birch';
+export type ForestKind =
+  | 'pine'
+  | 'broadleaf'
+  | 'cedar'
+  | 'maple'
+  | 'birch'
+  | 'spruce'
+  | 'larch'
+  | 'snag'
+  | 'giant';
 
-export const FOREST_KINDS: readonly ForestKind[] = ['pine', 'broadleaf', 'cedar', 'maple', 'birch'];
+export const FOREST_KINDS: readonly ForestKind[] = [
+  'pine',
+  'broadleaf',
+  'cedar',
+  'maple',
+  'birch',
+  'spruce',
+  'larch',
+  'snag',
+  'giant',
+];
+
+/** Giants keep to this band, close enough that their size reads against the road. */
+export const GIANT_MAX_M = 70;
 
 /** 1.5× the old roadside cards. A stand shares a size, then each tree jitters. */
 export const FOREST_HEIGHT: Record<ForestKind, { min: number; max: number }> = {
-  pine: { min: 14, max: 48 },
+  pine: { min: 14, max: 38 },
   broadleaf: { min: 14, max: 33 },
-  cedar: { min: 15, max: 39 },
+  cedar: { min: 15, max: 32 },
   maple: { min: 12, max: 27 },
   birch: { min: 12, max: 24 },
+  // Wind keeps coastal spruce short; snags are whatever height the tree died at.
+  spruce: { min: 10, max: 26 },
+  larch: { min: 12, max: 30 },
+  snag: { min: 8, max: 17 },
+  // Up close the crown is above the view and the trunk frames it; far off the whole tree shows.
+  giant: { min: 44, max: 60 },
 };
 
 /**
@@ -44,6 +74,12 @@ export const FOREST_HUE: Record<ForestKind, { min: number; max: number }> = {
   cedar: { min: -90, max: 0 },
   maple: { min: -130, max: 0 },
   birch: { min: -75, max: 0 },
+  spruce: { min: -30, max: 0 },
+  // Larch is painted in its autumn gold, and the shader only turns green-led
+  // pixels, so a shift range would do nothing. Snag and giant are bark.
+  larch: { min: 0, max: 0 },
+  snag: { min: 0, max: 0 },
+  giant: { min: 0, max: 0 },
 };
 
 /** Lean either way, in degrees. The base stays planted. */
@@ -55,6 +91,10 @@ const ASPECT: Record<ForestKind, number> = {
   cedar: 53 / 120,
   maple: 71 / 112,
   birch: 46 / 120,
+  spruce: 96 / 128,
+  larch: 46 / 112,
+  snag: 42 / 128,
+  giant: 84 / 256,
 };
 
 const SINK: Record<ForestKind, number> = {
@@ -63,6 +103,10 @@ const SINK: Record<ForestKind, number> = {
   cedar: 1.35,
   maple: 1.58,
   birch: 1.05,
+  spruce: 1.1,
+  larch: 1.0,
+  snag: 0.9,
+  giant: 1.2,
 };
 
 const SPRITE_URL: Record<ForestKind, string> = {
@@ -71,9 +115,16 @@ const SPRITE_URL: Record<ForestKind, string> = {
   cedar: '/sprites/tree-cedar.png',
   maple: '/sprites/tree-maple.png',
   birch: '/sprites/tree-birch.png',
+  spruce: '/sprites/tree-spruce-flagged.png',
+  larch: '/sprites/tree-larch.png',
+  snag: '/sprites/tree-snag-tall.png',
+  giant: '/sprites/tree-redwood.png',
 };
 
 const forestNoise = new Map<string, Noise2D>();
+
+/** Metres either side of a trunk that must be soil, not rock. */
+const TREE_ROOT_M = 4;
 
 /**
  * Live randomisation knobs for the forest. Defaults reproduce the tuned
@@ -138,6 +189,11 @@ export interface ForestTree {
   tilt: number;
 }
 
+/** Region weights by row. `World.region` satisfies it. */
+export interface RegionSampler {
+  sample(row: number): RegionWeights;
+}
+
 export interface ForestGround {
   at(row: number, localX: number): number;
 }
@@ -154,6 +210,8 @@ export function forestPlacements(opts: {
   rowEnd: number;
   rowSpacing: number;
   maxX: number;
+  /** Omitted means forest everywhere, the pre-region mix. */
+  region?: RegionSampler;
 }): ForestTree[] {
   const t = tuning;
   const step = t.stepM;
@@ -166,6 +224,7 @@ export function forestPlacements(opts: {
   let iz = 0;
   for (let z = step * 0.5; z < length; z += step) {
     const row = opts.rowStart + z / opts.rowSpacing;
+    const weights = opts.region?.sample(row) ?? null;
     const xOrigin = t.minM + (iz % 2) * (step * 0.5);
     for (let x = xOrigin; x <= reach; x += step) {
       for (const side of [-1, 1] as const) {
@@ -177,7 +236,8 @@ export function forestPlacements(opts: {
         if (Math.abs(localX) < t.minM || Math.abs(localX) > reach) continue;
         const treeRow = row + jz / opts.rowSpacing;
         if (treeRow < opts.rowStart || treeRow >= opts.rowEnd) continue;
-        const kind = kindAt(noise, treeRow, localX);
+        const pick = hash(iz, side * 31 + Math.round(localX), salt + 12);
+        const kind = kindAt(noise, treeRow, localX, regionAt(weights, pick));
         const stand = unit(noise, treeRow * 0.005, localX * 0.003);
         const jitter = hash(iz, side * 7 + Math.round(localX), salt + 4);
         const limits = FOREST_HEIGHT[kind];
@@ -232,6 +292,32 @@ export function bakeForestGeometries(
   return out;
 }
 
+/** The trees one chunk holds, after the rock and building-lot filters. */
+export function forestTreesForChunk(
+  world: World,
+  baked: BakedChunk,
+  params: {
+    cols: number;
+    rowSpacing: number;
+    roadColSpacing: number;
+    landscapeColSpacing: number;
+  },
+): ForestTree[] {
+  const bounds = meshLateralBounds(params.cols, params.roadColSpacing, params.landscapeColSpacing);
+  const ground = chunkGround(world, params.roadColSpacing, params.landscapeColSpacing);
+  const placed = forestPlacements({
+    seed: world.getSeed(),
+    rowStart: baked.rowStart,
+    rowEnd: baked.rowEnd,
+    rowSpacing: params.rowSpacing,
+    maxX: bounds.maxX,
+    region: world.region,
+  });
+  // A tree needs soil under it and a few metres around it, or it stands on the face or the lip.
+  const rooted = placed.filter((t) => !onRock(ground, t.row, t.localX, TREE_ROOT_M));
+  return clearBuildingLots(rooted, world, baked.rowStart, baked.rowEnd, params);
+}
+
 export function bakeForestForChunk(
   world: World,
   baked: BakedChunk,
@@ -241,17 +327,9 @@ export function bakeForestForChunk(
     roadColSpacing: number;
     landscapeColSpacing: number;
   },
+  trees: readonly ForestTree[] = forestTreesForChunk(world, baked, params),
 ): Partial<Record<ForestKind, THREE.BufferGeometry>> {
-  const bounds = meshLateralBounds(params.cols, params.roadColSpacing, params.landscapeColSpacing);
   const ground = chunkGround(world, params.roadColSpacing, params.landscapeColSpacing);
-  const placed = forestPlacements({
-    seed: world.getSeed(),
-    rowStart: baked.rowStart,
-    rowEnd: baked.rowEnd,
-    rowSpacing: params.rowSpacing,
-    maxX: bounds.maxX,
-  });
-  const trees = clearBuildingLots(placed, world, baked.rowStart, baked.rowEnd, params);
   return bakeForestGeometries(trees, ground, {
     rowStart: baked.rowStart,
     bends: baked.bends,
@@ -304,6 +382,7 @@ export function createForestMaterial(map: THREE.Texture): THREE.MeshLambertMater
     side: THREE.DoubleSide,
     toneMapped: false,
     depthWrite: true,
+    color: new THREE.Color().setScalar(CARD_GAIN),
   });
   material.customProgramCacheKey = () => 'mode7-forest-hue-v3';
   material.onBeforeCompile = (shader) => {
@@ -430,10 +509,37 @@ function bakeKind(
   return geometry;
 }
 
-function kindAt(noise: Noise2D, row: number, localX: number): ForestKind {
+/**
+ * One region per tree, drawn in proportion to the weights, so a crossfade
+ * interleaves both mixes instead of averaging them.
+ */
+function regionAt(weights: RegionWeights | null, pick: number): RegionKind {
+  if (!weights) return 'forest';
+  const total = weights.forest + weights.coast + weights.alpine;
+  const p = pick * total;
+  if (p < weights.forest) return 'forest';
+  if (p < weights.forest + weights.coast) return 'coast';
+  return 'alpine';
+}
+
+function kindAt(noise: Noise2D, row: number, localX: number, region: RegionKind): ForestKind {
   const conifer = unit(noise, row * 0.006, localX * 0.004);
   const maple = unit(noise, row * 0.012 + 40, localX * 0.008);
   const birch = unit(noise, row * 0.02 + 80, localX * 0.012);
+  if (region === 'coast') {
+    // Wind-cut spruce on the headland, cedar in the hollows, the odd dead snag.
+    if (birch > 0.88) return 'snag';
+    return conifer > 0.3 ? 'spruce' : 'cedar';
+  }
+  if (region === 'alpine') {
+    // Larch grows in stands, so the gold comes in patches rather than speckle.
+    if (birch > 0.88) return 'snag';
+    if (maple > 0.5) return 'larch';
+    return conifer > 0.82 ? 'spruce' : 'pine';
+  }
+  // Old-growth: a giant trunk now and then in the near band, inside cedar stands.
+  const old = unit(noise, row * 0.01 + 120, localX * 0.02);
+  if (Math.abs(localX) < GIANT_MAX_M && conifer < 0.5 && old > 0.68) return 'giant';
   if (maple > 0.62 && conifer < 0.78) return 'maple';
   if (birch > 0.72 && conifer > 0.25 && conifer < 0.7) return 'birch';
   if (conifer > 0.66) return 'pine';

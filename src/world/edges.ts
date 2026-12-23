@@ -1,0 +1,96 @@
+import { pullOffFor } from './pullOff.ts';
+import type { BuildingInstance } from './buildings.ts';
+import type { RegionField, RegionKind } from './region.ts';
+import type { SceneryHeight } from './scenery.ts';
+
+/**
+ * A continuous structure along the road edge on the side that falls away:
+ * a galvanised guardrail in the mountains, a dry-stone wall on the coast.
+ */
+export type EdgeKind = 'rail' | 'wall';
+
+export const EDGE_KINDS: readonly EdgeKind[] = ['rail', 'wall'];
+
+/** Road-local distance of the structure's road face, metres. */
+export const EDGE_X_M = 8;
+
+/** The rider stops this far short of the structure. */
+export const EDGE_RIDE_GAP_M = 0.9;
+
+/** Height of the visible face, metres. */
+export const EDGE_HEIGHT_M: Record<EdgeKind, number> = { rail: 0.8, wall: 0.95 };
+
+/** The structure only goes up where the ground at `FAR` sits this far below the ground at `NEAR`. */
+const DROP_TRIGGER_M = 6;
+const DROP_NEAR_M = 12;
+const DROP_FAR_M = 32;
+
+/** Rows either side that vote on whether a row has a structure. Smooths out one-row flickers. */
+const VOTE_ROWS = 4;
+
+/** Which structure a region builds. Forest has nurse logs instead (scenery cards). */
+const EDGE_FOR_REGION: Record<RegionKind, EdgeKind | null> = {
+  forest: null,
+  coast: 'wall',
+  alpine: 'rail',
+};
+
+export interface EdgeRows {
+  /** First row covered; index i is row `rowStart + i`. */
+  rowStart: number;
+  /** Structure on the left (−X) side per row, or null. */
+  left: (EdgeKind | null)[];
+  /** Same for the right (+X) side. */
+  right: (EdgeKind | null)[];
+}
+
+/**
+ * Structures for every whole row in `[rowStart, rowEnd]`. A pure function
+ * of the inputs per row: chunks that overlap agree on their shared rows.
+ */
+export function edgeRows(opts: {
+  region: RegionField;
+  height: SceneryHeight;
+  buildings: readonly BuildingInstance[];
+  rowStart: number;
+  rowEnd: number;
+  rowSpacing: number;
+}): EdgeRows {
+  const a = Math.floor(opts.rowStart);
+  const b = Math.floor(opts.rowEnd);
+  const out: EdgeRows = { rowStart: a, left: [], right: [] };
+  for (const side of [-1, 1] as const) {
+    const drops: boolean[] = [];
+    for (let r = a - VOTE_ROWS; r <= b + VOTE_ROWS; r++) {
+      const near = opts.height.at(r, side * DROP_NEAR_M);
+      const far = opts.height.at(r, side * DROP_FAR_M);
+      drops.push(near - far > DROP_TRIGGER_M);
+    }
+    const gaps = opts.buildings
+      .filter((bd) => bd.side === side)
+      .map((bd) => pullOffFor(bd, opts.rowSpacing));
+    const list = side < 0 ? out.left : out.right;
+    for (let r = a; r <= b; r++) {
+      let votes = 0;
+      for (let k = -VOTE_ROWS; k <= VOTE_ROWS; k++) {
+        if (drops[r - a + VOTE_ROWS + k]) votes++;
+      }
+      const kind = EDGE_FOR_REGION[opts.region.dominant(r)];
+      const blocked = gaps.some((p) => r >= p.rowStart - 1 && r <= p.rowEnd + 1);
+      list.push(votes > VOTE_ROWS && kind && !blocked ? kind : null);
+    }
+  }
+  return out;
+}
+
+/** Riding limits after any structure at `row`: stop short of it on its side. */
+export function edgeRideLimits(edges: EdgeRows, row: number): { minX: number; maxX: number } {
+  const i = Math.floor(row) - edges.rowStart;
+  const hit = (list: (EdgeKind | null)[]): boolean =>
+    Boolean(list[i] ?? null) || Boolean(list[i + 1] ?? null);
+  const limit = EDGE_X_M - EDGE_RIDE_GAP_M;
+  return {
+    minX: hit(edges.left) ? -limit : -Infinity,
+    maxX: hit(edges.right) ? limit : Infinity,
+  };
+}

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { mowAroundBuildings, type GrassTuft } from '../src/render/grassField.ts';
-import { latticeVertexY } from '../src/render/meshLattice.ts';
+import { SHOULDER_FRACTIONS, latticeVertexY } from '../src/render/meshLattice.ts';
 import { DEFAULT_REGION_PARAMS } from '../src/world/region.ts';
 import { buildPullOffGeometry, latticeHeight, paintPullOff } from '../src/render/pullOffDecal.ts';
 import {
@@ -109,7 +109,10 @@ describe('latticeHeight', () => {
     // Lattice column 1 is the road edge (6 m), column 2 the first shoulder column (15 m).
     expect(latticeHeight(world, 40, 6, 6, 50)).toBeCloseTo(at(40, 1), 6);
     expect(latticeHeight(world, 41, 15, 6, 50)).toBeCloseTo(at(41, 2), 6);
-    expect(latticeHeight(world, 41, 56, 6, 50)).toBeCloseTo(at(41, 4), 6);
+    expect(latticeHeight(world, 41, 56, 6, 50)).toBeCloseTo(
+      at(41, 2 + SHOULDER_FRACTIONS.length),
+      6,
+    );
     // Below the (r, c+1)–(r+1, c) diagonal: triangle a, cc, b.
     const lo = latticeHeight(world, 40.25, 6 + 9 * 0.25, 6, 50);
     expect(lo).toBeCloseTo(

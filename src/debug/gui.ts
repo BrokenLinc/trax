@@ -1,3 +1,4 @@
+import type { PixelPass } from '../render/pixelPass.ts';
 import GUI from 'lil-gui';
 
 import type { ChaseCamera } from '../render/camera.ts';
@@ -26,6 +27,7 @@ export function buildGui(opts: {
   world: World;
   chaseCamera: ChaseCamera;
   sceneFog: SceneFog;
+  pixelPass: PixelPass;
   terrain: TerrainMesh;
   water: WaterPlane;
   debugDraw: DebugDraw;
@@ -91,6 +93,15 @@ export function buildGui(opts: {
     .add(clouds, 'headingScaleM', 0, 1500, 10)
     .name('swing per radian (m)')
     .onChange(syncClouds);
+
+  const pixels = opts.pixelPass.getParams();
+  const syncPixels = (): void => opts.pixelPass.setParams(pixels);
+  visuals.add(pixels, 'enabled').name('pixel grid + grade').onChange(syncPixels);
+  visuals.add(pixels, 'rows', 180, 720, 10).name('pixel rows').onChange(syncPixels);
+  visuals.add(pixels, 'saturation', 0, 2, 0.01).onChange(syncPixels);
+  visuals.add(pixels, 'moss', 0, 1, 0.01).name('greens to moss').onChange(syncPixels);
+  visuals.add(pixels, 'contrast', 0, 1, 0.01).onChange(syncPixels);
+  visuals.add(pixels, 'levels', 6, 64, 1).name('colour steps').onChange(syncPixels);
 
   const wp = opts.water.getParams();
   visuals

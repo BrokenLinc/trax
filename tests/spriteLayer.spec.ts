@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { SpriteAnchor } from '../src/render/spriteLayer.ts';
 import { SpriteLayer } from '../src/render/spriteLayer.ts';
 import { World } from '../src/world/world.ts';
-import type { SceneryKind } from '../src/world/scenery.ts';
+import { HUE_STOPS, type SceneryKind } from '../src/world/scenery.ts';
 
 function fakeTexture(width: number, height: number): THREE.Texture {
   const tex = new THREE.Texture();
@@ -26,7 +26,8 @@ describe('SpriteLayer', () => {
         rowsBehind: 4,
       }),
     };
-    const kinds: SceneryKind[] = ['shrub', 'bloom', 'flowers', 'post', 'rock'];
+    // Every kind, the regional species included, so no card falls back to a network load.
+    const kinds = Object.keys(HUE_STOPS) as SceneryKind[];
     const textures = Object.fromEntries(
       kinds.map((kind) => [kind, fakeTexture(80, 160)]),
     ) as Record<SceneryKind, THREE.Texture>;

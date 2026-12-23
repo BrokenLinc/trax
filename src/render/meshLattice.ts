@@ -2,13 +2,16 @@ import type { DepthMap } from '../world/depthMap.ts';
 
 /**
  * Extra lattice columns between the road edge and the first landscape
- * column, as fractions of that gap: 15 m and 30 m at the default spacing.
- * Without them a coast cliff or alpine drop could only be drawn as one
- * 50 m ramp. They are columns of the mesh, not of the depth map: the depth
+ * column, as fractions of that gap: 15 m to 48 m at the default spacing,
+ * closest together where cliff faces stand. Two columns could only draw a
+ * face as one flat plank between two ruled edges; this many can round the
+ * foot and the crest. They are columns of the mesh, not of the depth map: the depth
  * map is sampled between its own columns there, so the far hills sit
  * exactly where they did.
  */
-export const SHOULDER_FRACTIONS: readonly number[] = [0.18, 0.48];
+export const SHOULDER_FRACTIONS: readonly number[] = [
+  0.18, 0.23, 0.28, 0.335, 0.4, 0.48, 0.58, 0.7, 0.84,
+];
 
 /** Lattice column of depth column ±2, the first one past the shoulder. */
 const FIRST_LANDSCAPE_LATTICE_COL = 2 + SHOULDER_FRACTIONS.length;

@@ -7,9 +7,16 @@ import { bakeGrassGeometry, createGrassMaterial, createGrassTuftTexture } from '
 import {
   FOREST_KINDS,
   bakeForestForChunk,
+  forestTreesForChunk,
   createForestMaterials,
   type ForestKind,
+  type ForestTree,
 } from './forestField.ts';
+import { bakeEdgeGeometries, createEdgeMaterials } from './edgeRibbon.ts';
+import { EDGE_KINDS, edgeRows, type EdgeKind } from '../world/edges.ts';
+import { BUILDING_SHAPES, buildingsInRange } from '../world/buildings.ts';
+import { castsIntoMask, type ShadowCaster, type ShadowMask } from './shadowMask.ts';
+import { depthHeight } from './spriteLayer.ts';
 
 export interface StreamerParams {
   rowsPerChunk: number;
@@ -38,6 +45,7 @@ interface LoadedChunk {
   grass: THREE.Mesh | null;
   forest: THREE.Group | null;
   forestGeometries: THREE.BufferGeometry[];
+  edgeGeometries: THREE.BufferGeometry[];
 }
 
 export interface StreamerMaterials {
@@ -62,6 +70,8 @@ export class ChunkStreamer {
   private wireframe = false;
   private readonly grassMaterial: THREE.MeshLambertMaterial;
   private readonly forestMaterials: Record<ForestKind, THREE.MeshLambertMaterial>;
+  private readonly edgeMaterials: Record<EdgeKind, THREE.MeshLambertMaterial>;
+  private shadows: ShadowMask | null = null;
 
   constructor(
     private world: World,
@@ -72,6 +82,13 @@ export class ChunkStreamer {
     this.bakeSource = bakeSource ?? this.defaultBakeSource();
     this.grassMaterial = createGrassMaterial(createGrassTuftTexture());
     this.forestMaterials = createForestMaterials();
+    this.edgeMaterials = createEdgeMaterials();
+  }
+
+  /** Where loaded chunks register their shadow casters. Rebakes so existing chunks register too. */
+  setShadowMask(mask: ShadowMask | null): void {
+    this.shadows = mask;
+    this.invalidate();
   }
 
   /** Replace the procedural baker with a custom source (for authored chunks). */
@@ -247,7 +264,10 @@ export class ChunkStreamer {
     this.invalidate();
     this.grassMaterial.map?.dispose();
     this.grassMaterial.dispose();
-    for (const mat of Object.values(this.forestMaterials)) {
+    for (const mat of [
+      ...Object.values(this.forestMaterials),
+      ...Object.values(this.edgeMaterials),
+    ]) {
       mat.map?.dispose();
       mat.dispose();
     }
@@ -281,6 +301,8 @@ export class ChunkStreamer {
     if (grass) mesh.add(grass);
     const forest = this.bakeForest(baked);
     if (forest) mesh.add(forest.group);
+    const edges = this.bakeEdges(baked);
+    if (edges) mesh.add(edges.group);
     this.group.add(mesh);
     this.chunks.set(baked.chunkIndex, {
       baked,
@@ -289,6 +311,7 @@ export class ChunkStreamer {
       grass,
       forest: forest?.group ?? null,
       forestGeometries: forest?.geometries ?? [],
+      edgeGeometries: edges?.geometries ?? [],
     });
   }
 
@@ -310,12 +333,15 @@ export class ChunkStreamer {
   private bakeForest(
     baked: BakedChunk,
   ): { group: THREE.Group; geometries: THREE.BufferGeometry[] } | null {
-    const byKind = bakeForestForChunk(this.world, baked, {
+    const params = {
       cols: this.params.cols,
       rowSpacing: this.params.rowSpacing,
       roadColSpacing: this.params.roadColSpacing,
       landscapeColSpacing: this.params.landscapeColSpacing,
-    });
+    };
+    const trees = forestTreesForChunk(this.world, baked, params);
+    this.registerShadows(baked, trees);
+    const byKind = bakeForestForChunk(this.world, baked, params, trees);
     const group = new THREE.Group();
     group.name = 'forest';
     const geometries: THREE.BufferGeometry[] = [];
@@ -333,6 +359,86 @@ export class ChunkStreamer {
     return { group, geometries };
   }
 
+  private registerShadows(baked: BakedChunk, trees: readonly ForestTree[]): void {
+    if (!this.shadows) return;
+    const p = this.params;
+    const casters: ShadowCaster[] = [];
+    for (const t of trees) {
+      const caster: ShadowCaster = {
+        kind: 'tree',
+        row: t.row,
+        localX: t.localX,
+        height: t.height,
+        width: t.width,
+      };
+      if (castsIntoMask(caster)) casters.push(caster);
+    }
+    const ground = depthHeight(this.world, p.roadColSpacing, p.landscapeColSpacing);
+    // A building belongs to the chunk its first row falls in, so none is registered twice.
+    for (const b of buildingsInRange(
+      this.world.getSeed(),
+      baked.rowStart,
+      baked.rowEnd - 1e-6,
+      ground,
+      p.rowSpacing,
+    )) {
+      if (b.row < baked.rowStart || b.row >= baked.rowEnd) continue;
+      const shape = BUILDING_SHAPES[b.design];
+      const near = b.frontM;
+      const far = b.frontM + shape.depthM;
+      casters.push({
+        kind: 'box',
+        rowStart: b.row,
+        rowEnd: b.row + shape.lengthM / p.rowSpacing,
+        xMin: b.side < 0 ? -far : near,
+        xMax: b.side < 0 ? -near : far,
+        height: shape.wallM + shape.ridgeM * 0.5,
+      });
+    }
+    this.shadows.setChunk(baked.chunkIndex, baked.rowStart, baked.rowEnd, casters);
+  }
+
+  private bakeEdges(
+    baked: BakedChunk,
+  ): { group: THREE.Group; geometries: THREE.BufferGeometry[] } | null {
+    const p = this.params;
+    const ground = depthHeight(this.world, p.roadColSpacing, p.landscapeColSpacing);
+    const edges = edgeRows({
+      region: this.world.region,
+      height: ground,
+      buildings: buildingsInRange(
+        this.world.getSeed(),
+        baked.rowStart - 16,
+        baked.rowEnd + 16,
+        ground,
+        p.rowSpacing,
+      ),
+      rowStart: baked.rowStart,
+      rowEnd: baked.rowEnd,
+      rowSpacing: p.rowSpacing,
+    });
+    const byKind = bakeEdgeGeometries(edges, ground, {
+      rowStart: baked.rowStart,
+      bends: baked.bends,
+      prefix: baked.prefix,
+      rowSpacing: p.rowSpacing,
+    });
+    const group = new THREE.Group();
+    group.name = 'edges';
+    const geometries: THREE.BufferGeometry[] = [];
+    for (const kind of EDGE_KINDS) {
+      const geometry = byKind[kind];
+      if (!geometry) continue;
+      const mesh = new THREE.Mesh(geometry, this.edgeMaterials[kind]);
+      mesh.name = `edge-${kind}`;
+      mesh.frustumCulled = false;
+      group.add(mesh);
+      geometries.push(geometry);
+    }
+    if (geometries.length === 0) return null;
+    return { group, geometries };
+  }
+
   private disposeChunk(idx: number): void {
     const chunk = this.chunks.get(idx);
     if (!chunk) return;
@@ -340,6 +446,8 @@ export class ChunkStreamer {
     chunk.baked.geometry.dispose();
     chunk.grass?.geometry.dispose();
     for (const geometry of chunk.forestGeometries) geometry.dispose();
+    for (const geometry of chunk.edgeGeometries) geometry.dispose();
+    this.shadows?.removeChunk(idx);
     this.chunks.delete(idx);
   }
 }

@@ -1,12 +1,38 @@
 import * as THREE from 'three';
 
-import type { DayNightSample } from './dayNight.ts';
+import { colorHex, type DayNightSample } from './dayNight.ts';
 import { loadColorTexture } from './loadTexture.ts';
 
-const SKY_URL = '/sprites/sky.png';
-const CLOUD_A_URL = '/sprites/cloud-a.png';
-const CLOUD_B_URL = '/sprites/cloud-b.png';
-const HORIZON_URL = '/sprites/horizon.png';
+const CLOUD_A_URL = '/sprites/cloud-bank.png';
+const CLOUD_B_URL = '/sprites/cloud-streak.png';
+const HORIZON_URL = '/sprites/horizon-peak.png';
+
+/** Width over height of `horizon-peak.png`. */
+const HORIZON_ASPECT = 768 / 240;
+
+/** One copy of the mountain strip, metres. Its aspect is the PNG's. */
+const HORIZON_TILE_W = 980;
+const HORIZON_TILE_H = HORIZON_TILE_W / HORIZON_ASPECT;
+/** Copies side by side, each mirrored so its edge meets its neighbour. Odd keeps a peak in the middle. */
+const HORIZON_TILES = 5;
+
+/** The haze card's height, metres. It is opaque at the bottom and gone at the top. */
+const HAZE_H = 260;
+
+const SKY_VERTEX = `varying float vSkyV;
+void main() {
+  vSkyV = uv.y;
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+}`;
+
+/** Horizon to the top of the view. Colours arrive as sRGB; the frame is linear. */
+const SKY_FRAGMENT = `uniform vec3 top;
+uniform vec3 low;
+varying float vSkyV;
+void main() {
+  float t = smoothstep(0.0, 1.0, clamp((vSkyV - 0.43) / 0.4, 0.0, 1.0));
+  gl_FragColor = vec4(pow(mix(low, top, t), vec3(2.2)), 1.0);
+}`;
 const MOON_URL = '/sprites/moon.png';
 
 /** World size of the moon card. Half the old generated disc. */
@@ -68,12 +94,33 @@ const DEFAULT_CLOUD_PARALLAX: SkyCloudParallax = {
 
 function configureBackdrop(tex: THREE.Texture): void {
   tex.colorSpace = THREE.SRGBColorSpace;
-  tex.magFilter = THREE.LinearFilter;
+  tex.magFilter = THREE.NearestFilter;
   tex.minFilter = THREE.LinearFilter;
   tex.generateMipmaps = false;
   tex.wrapS = THREE.ClampToEdgeWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   if (tex.image) tex.needsUpdate = true;
+}
+
+function configureHorizon(tex: THREE.Texture): void {
+  configureBackdrop(tex);
+  tex.wrapS = THREE.MirroredRepeatWrapping;
+  tex.repeat.x = HORIZON_TILES;
+}
+
+/** One column of alpha, solid at the bottom and easing out at the top. */
+function createHazeTexture(): THREE.DataTexture {
+  const h = 64;
+  const data = new Uint8Array(h * 4);
+  for (let y = 0; y < h; y++) {
+    const t = Math.min(1, Math.max(0, (y / (h - 1) - 0.4) / 0.6));
+    data.set([255, 255, 255, Math.round(255 * (1 - t) * (1 - t))], y * 4);
+  }
+  const tex = new THREE.DataTexture(data, 1, h);
+  tex.magFilter = THREE.LinearFilter;
+  tex.minFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 /**
@@ -88,6 +135,10 @@ export class SkyRig {
   readonly group = new THREE.Group();
   private readonly sky: THREE.Mesh;
   private readonly horizon: THREE.Mesh;
+  /** Fog-coloured veil over the feet of the mountains, so fogged hills dissolve into it. */
+  private readonly haze: THREE.Mesh;
+  private readonly skyMaterial: THREE.ShaderMaterial;
+  private readonly horizonMaterial: THREE.MeshBasicMaterial;
   private readonly stars: THREE.Mesh;
   private readonly moon: THREE.Mesh;
   private readonly clouds: CloudSlot[];
@@ -96,21 +147,22 @@ export class SkyRig {
   private readonly cloudParallax: SkyCloudParallax = { ...DEFAULT_CLOUD_PARALLAX };
 
   constructor() {
-    const skyTex = loadColorTexture(SKY_URL, configureBackdrop);
     const cloudA = loadColorTexture(CLOUD_A_URL, configureBackdrop);
     const cloudB = loadColorTexture(CLOUD_B_URL, configureBackdrop);
-    const horizonTex = loadColorTexture(HORIZON_URL, configureBackdrop);
+    const horizonTex = loadColorTexture(HORIZON_URL, configureHorizon);
     const moonTex = loadColorTexture(MOON_URL, configureBackdrop);
-    this.textures.push(skyTex, cloudA, cloudB, horizonTex, moonTex);
+    this.textures.push(cloudA, cloudB, horizonTex, moonTex);
 
-    const skyMat = new THREE.MeshBasicMaterial({
-      map: skyTex,
+    this.skyMaterial = new THREE.ShaderMaterial({
+      vertexShader: SKY_VERTEX,
+      fragmentShader: SKY_FRAGMENT,
+      uniforms: { top: { value: new THREE.Color() }, low: { value: new THREE.Color() } },
       depthWrite: false,
       toneMapped: false,
       fog: false,
     });
-    this.materials.push(skyMat);
-    this.sky = new THREE.Mesh(new THREE.PlaneGeometry(2200, 1100), skyMat);
+    this.materials.push(this.skyMaterial);
+    this.sky = new THREE.Mesh(new THREE.PlaneGeometry(2200, 1100), this.skyMaterial);
     this.sky.renderOrder = -100;
     this.sky.frustumCulled = false;
     this.group.add(this.sky);
@@ -122,11 +174,29 @@ export class SkyRig {
       toneMapped: false,
       fog: false,
     });
+    this.horizonMaterial = horizonMat;
     this.materials.push(horizonMat);
-    this.horizon = new THREE.Mesh(new THREE.PlaneGeometry(2400, 420), horizonMat);
+    this.horizon = new THREE.Mesh(
+      new THREE.PlaneGeometry(HORIZON_TILE_W * HORIZON_TILES, HORIZON_TILE_H),
+      horizonMat,
+    );
     this.horizon.renderOrder = -80;
     this.horizon.frustumCulled = false;
     this.group.add(this.horizon);
+
+    const hazeMat = new THREE.MeshBasicMaterial({
+      map: createHazeTexture(),
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+      fog: false,
+    });
+    this.materials.push(hazeMat);
+    this.textures.push(hazeMat.map as THREE.Texture);
+    this.haze = new THREE.Mesh(new THREE.PlaneGeometry(4500, HAZE_H), hazeMat);
+    this.haze.renderOrder = -70;
+    this.haze.frustumCulled = false;
+    this.group.add(this.haze);
 
     const starMat = new THREE.MeshBasicMaterial({
       map: createStarTexture(),
@@ -168,9 +238,9 @@ export class SkyRig {
       w: number;
       h: number;
     }> = [
-      { tex: cloudA, x: -200, z: -280, altitude: 108, w: 220, h: 78 },
-      { tex: cloudB, x: 150, z: -230, altitude: 126, w: 240, h: 84 },
-      { tex: cloudA, x: -20, z: -380, altitude: 92, w: 260, h: 90 },
+      { tex: cloudA, x: -190, z: -280, altitude: 84, w: 200, h: (200 * 96) / 299 },
+      { tex: cloudB, x: 170, z: -230, altitude: 98, w: 250, h: (250 * 56) / 341 },
+      { tex: cloudA, x: 270, z: -380, altitude: 72, w: 200, h: (200 * 96) / 299 },
     ];
 
     this.clouds = layout.map((slot) => {
@@ -211,11 +281,20 @@ export class SkyRig {
     this.sky.position.set(skyX, cameraY + 70, -820);
     this.sky.quaternion.identity();
     this.sky.rotation.set(0, 0, 0);
-    paint(this.sky, day.sky);
-    this.horizon.position.set(horizonX, cameraY + 8, -740);
+    const { top, low } = this.skyMaterial.uniforms;
+    (top?.value as THREE.Color).setRGB(day.skyTop.r, day.skyTop.g, day.skyTop.b);
+    (low?.value as THREE.Color).setRGB(day.skyLow.r, day.skyLow.g, day.skyLow.b);
+    this.horizon.position.set(horizonX, cameraY + HORIZON_TILE_H * 0.5 - 72, -740);
     this.horizon.quaternion.identity();
     this.horizon.rotation.set(0, 0, 0);
-    paint(this.horizon, day.horizon);
+    // The range is tens of kilometres off, so it gives up some contrast to the air.
+    this.horizonMaterial.color.setRGB(day.horizon.r, day.horizon.g, day.horizon.b);
+    this.horizonMaterial.opacity = 0.82;
+    this.haze.position.set(0, cameraY + 38, -730);
+    if (this.haze.material instanceof THREE.MeshBasicMaterial) {
+      // Same conversion as the scene fog, or the two would not match.
+      this.haze.material.color.setHex(colorHex(day.fog));
+    }
     this.stars.position.set(skyX, cameraY + 78, -800);
     this.stars.quaternion.identity();
     this.stars.rotation.set(0, 0, 0);
@@ -248,6 +327,7 @@ export class SkyRig {
   dispose(): void {
     this.sky.geometry.dispose();
     this.horizon.geometry.dispose();
+    this.haze.geometry.dispose();
     this.stars.geometry.dispose();
     this.moon.geometry.dispose();
     for (const cloud of this.clouds) cloud.mesh.geometry.dispose();

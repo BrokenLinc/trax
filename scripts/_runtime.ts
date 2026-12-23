@@ -66,6 +66,8 @@ export interface Mode7Tunnel {
   setTimeOfDay(time: number): Promise<void>;
   setHeadlight(on: boolean): Promise<void>;
   setRegion(kind: string | null): Promise<void>;
+  dumpShadows(): Promise<unknown>;
+  setShadows(on: boolean): Promise<void>;
   tick(frames?: number, dt?: number): Promise<void>;
   dumpMesh(): Promise<ReturnType<Mode7Inspector['dumpMesh']>>;
   dumpWorld(opts?: {
@@ -86,6 +88,8 @@ function makeTunnel(page: Page): Mode7Tunnel {
     setLateralX: (x) => page.evaluate((v) => window.__MODE7__!.setLateralX(v), x),
     setTimeOfDay: (time) => page.evaluate((v) => window.__MODE7__!.setTimeOfDay(v), time),
     setHeadlight: (on) => page.evaluate((v) => window.__MODE7__!.setHeadlight(v), on),
+    dumpShadows: () => page.evaluate(() => window.__MODE7__!.dumpShadows()),
+    setShadows: (on) => page.evaluate((v) => window.__MODE7__!.setShadows(v), on),
     setRegion: (kind) =>
       page.evaluate(
         (v) => window.__MODE7__!.setRegion(v as 'forest' | 'coast' | 'alpine' | null),

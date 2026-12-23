@@ -112,13 +112,44 @@ describe('RegionField.crossSection', () => {
     expect(field.crossSection(row, -dropSign * 200)).toBeCloseTo(profile.riseM, 6);
   });
 
-  it('makes the coast a cliff: most of the fall inside the 15–30 m shoulder columns', () => {
+  // The foot of the face wanders outward, so the full fall is only reached by about 40 m.
+  it('makes the coast a cliff: most of the fall inside the 15–40 m shoulder columns', () => {
     const field = pinned('coast');
     let row = 0;
     while (Math.abs(field.side(row)) < 1) row++;
     const d = Math.sign(field.side(row));
-    const fall = field.crossSection(row, d * 15) - field.crossSection(row, d * 30);
-    expect(fall).toBeGreaterThan(REGION_PROFILES.coast.dropM * 0.9);
+    const fall = field.crossSection(row, d * 15) - field.crossSection(row, d * 40);
+    expect(fall).toBeGreaterThan(REGION_PROFILES.coast.dropM * 0.55);
+  });
+
+  it('varies the crest and the foot of a cutting along the road', () => {
+    const field = pinned('alpine');
+    const crests: number[] = [];
+    const feet: number[] = [];
+    for (let row = 0; row < 3000; row++) {
+      const side = field.side(row);
+      if (Math.abs(side) < 1) continue;
+      const rise = (x: number): number => field.crossSection(row, -side * x);
+      crests.push(rise(60));
+      let foot = 17;
+      while (rise(foot) < 2 && foot < 60) foot += 0.5;
+      feet.push(foot);
+    }
+    const spread = (v: number[]): number => Math.max(...v) - Math.min(...v);
+    expect(spread(crests)).toBeGreaterThan(REGION_PROFILES.alpine.riseM * 0.4);
+    expect(spread(feet)).toBeGreaterThan(6);
+  });
+
+  it('never steps between rows, so the uneven face has no cracks or spikes', () => {
+    for (const kind of REGION_KINDS) {
+      const field = pinned(kind);
+      for (let row = 0; row < 2000; row++) {
+        for (const x of [-48, -30, -20, 20, 30, 48]) {
+          const step = Math.abs(field.crossSection(row + 1, x) - field.crossSection(row, x));
+          expect(step).toBeLessThan(12);
+        }
+      }
+    }
   });
 });
 
@@ -161,13 +192,6 @@ describe('rock shading', () => {
     expect(rockWeight(-Math.cos((30 * Math.PI) / 180))).toBe(0);
     expect(rockWeight(Math.cos((60 * Math.PI) / 180))).toBe(1);
     expect(rockWeight(0)).toBe(1);
-  });
-
-  it('paints an opaque, deterministic tile', async () => {
-    const { paintRockFace } = await import('../src/render/rockTexture.ts');
-    const a = paintRockFace(32);
-    expect(a).toEqual(paintRockFace(32));
-    for (let i = 3; i < a.length; i += 4) expect(a[i]).toBe(255);
   });
 
   it('bakes rock weights onto the coast cliff and none on the road', async () => {

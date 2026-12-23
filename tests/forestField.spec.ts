@@ -5,8 +5,8 @@ import {
   DEFAULT_FOREST_TUNING,
   FOREST_HEIGHT,
   FOREST_HUE,
-  FOREST_KINDS,
   FOREST_MIN_M,
+  GIANT_MAX_M,
   bakeForestGeometries,
   createForestMaterial,
   forestKeepChance,
@@ -66,7 +66,10 @@ describe('forest field', () => {
   });
 
   it('gives trees in one stand different hues', () => {
-    for (const kind of FOREST_KINDS) {
+    // The forest mix only: larch, snag, and giant are painted in their final
+    // colour, and the coast and alpine kinds never appear without a region.
+    const greens: ForestKind[] = ['pine', 'broadleaf', 'cedar', 'maple', 'birch'];
+    for (const kind of greens) {
       const stand = ofKind(kind);
       expect(stand.length).toBeGreaterThan(1);
       const hues = stand.map((tree) => tree.hue);
@@ -110,5 +113,43 @@ describe('forest field', () => {
     expect(typeof material.onBeforeCompile).toBe('function');
     material.map?.dispose();
     material.dispose();
+  });
+
+  it('plants each region its own species', () => {
+    const only = (kind: 'forest' | 'coast' | 'alpine') => ({
+      sample: () => ({ forest: 0, coast: 0, alpine: 0, [kind]: 1 }),
+    });
+    const kindsIn = (kind: 'forest' | 'coast' | 'alpine') =>
+      new Set(
+        forestPlacements({
+          seed: 'mode7',
+          rowStart: 0,
+          rowEnd: 640,
+          rowSpacing: 4,
+          maxX: 280,
+          region: only(kind),
+        }).map((t) => t.kind),
+      );
+    const coast = kindsIn('coast');
+    const alpine = kindsIn('alpine');
+    const forest = kindsIn('forest');
+    expect(coast.has('spruce')).toBe(true);
+    expect(coast.has('maple')).toBe(false);
+    expect(alpine.has('larch')).toBe(true);
+    expect(alpine.has('cedar')).toBe(false);
+    expect(forest.has('giant')).toBe(true);
+    expect(forest.has('larch')).toBe(false);
+  });
+
+  it('keeps giants in the near band', () => {
+    const giants = forestPlacements({
+      seed: 'mode7',
+      rowStart: 0,
+      rowEnd: 2000,
+      rowSpacing: 4,
+      maxX: 280,
+    }).filter((t) => t.kind === 'giant');
+    expect(giants.length).toBeGreaterThan(0);
+    for (const g of giants) expect(Math.abs(g.localX)).toBeLessThan(GIANT_MAX_M);
   });
 });

@@ -7,6 +7,14 @@ const PUBLIC = resolve('public');
 
 type Channels = 4;
 
+/**
+ * How a cutout is scaled down. `pixel` keeps every Nth source pixel, which
+ * suits art already on a grid of about that size and speckles anything finer.
+ * `cluster` averages each block first, so painted leaf and rock masses stay
+ * whole, then hardens the edge again. `soft` keeps smooth alpha.
+ */
+type CutoutStyle = 'pixel' | 'cluster' | 'soft';
+
 async function rawImage(input: string): Promise<{ data: Buffer; width: number; height: number }> {
   const { data, info } = await sharp(input)
     .ensureAlpha()
@@ -37,7 +45,7 @@ async function keyMagenta(
   input: string,
   output: string,
   height: number,
-  style: 'pixel' | 'soft' = 'pixel',
+  style: CutoutStyle = 'pixel',
 ): Promise<void> {
   const { data, width, height: h } = await rawImage(input);
   const buf = Buffer.from(data);
@@ -89,6 +97,24 @@ async function keyMagenta(
   const cropH = maxY - minY + 1;
   if (style === 'pixel') posterize(buf);
   await mkdir(dirname(output), { recursive: true });
+  if (style === 'cluster') {
+    const small = await sharp(buf, { raw: { width, height: h, channels: 4 satisfies Channels } })
+      .extract({ left: minX, top: minY, width: cropW, height: cropH })
+      .resize({ height, fit: 'inside', kernel: 'cubic' })
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    for (let i = 3; i < small.data.length; i += 4) {
+      small.data[i] = (small.data[i] ?? 0) >= 118 ? 255 : 0;
+    }
+    posterize(small.data);
+    await sharp(small.data, {
+      raw: { width: small.info.width, height: small.info.height, channels: 4 satisfies Channels },
+    })
+      .png()
+      .toFile(output);
+    console.info(`[art] ${output}`);
+    return;
+  }
   await sharp(buf, { raw: { width, height: h, channels: 4 satisfies Channels } })
     .extract({ left: minX, top: minY, width: cropW, height: cropH })
     .resize({ height, fit: 'inside', kernel: style === 'pixel' ? 'nearest' : 'lanczos3' })
@@ -239,6 +265,17 @@ async function skyCopy(input: string, output: string): Promise<void> {
 }
 
 async function main(): Promise<void> {
+  // `--only a,b` keys just those cutouts (by output name), leaving every other asset alone.
+  const onlyArg = process.argv.find((a) => a.startsWith('--only='))?.slice('--only='.length);
+  const only = onlyArg ? new Set(onlyArg.split(',')) : null;
+  if (only) {
+    for (const [src, dest, height, style] of CUTOUTS) {
+      const name = dest.replace(/^sprites\//, '').replace(/\.png$/, '');
+      if (only.has(name)) await keyMagenta(resolve(RAW, src), resolve(PUBLIC, dest), height, style);
+    }
+    if (only.has('rock-face')) await rockFace();
+    return;
+  }
   await seamless(
     resolve(RAW, 'road-atlas.jpg'),
     resolve(PUBLIC, 'terrain-chunk-surface.png'),
@@ -252,24 +289,58 @@ async function main(): Promise<void> {
     'both',
     1024,
   );
+  await rockFace();
   await skyCopy(resolve(RAW, 'sky-gradient.jpg'), resolve(PUBLIC, 'sprites/sky.png'));
 
-  const cutouts: Array<[string, string, number, 'pixel' | 'soft']> = [
-    ['rider-raw.jpg', 'sprites/rider.png', 80, 'pixel'],
-    ['tree-broadleaf-raw.jpg', 'sprites/tree-broadleaf.png', 112, 'pixel'],
-    ['tree-pine-raw.jpg', 'sprites/tree-pine.png', 112, 'pixel'],
-    ['shrub-raw.jpg', 'sprites/shrub.png', 48, 'pixel'],
-    ['post-raw.jpg', 'sprites/post.png', 48, 'pixel'],
-    ['rock-raw.jpg', 'sprites/rock.png', 48, 'pixel'],
-    ['cloud-a-raw.jpg', 'sprites/cloud-a.png', 640, 'soft'],
-    ['cloud-b-raw.jpg', 'sprites/cloud-b.png', 640, 'soft'],
-    ['horizon-raw.jpg', 'sprites/horizon.png', 360, 'soft'],
-  ];
-  for (const [src, dest, height, style] of cutouts) {
+  for (const [src, dest, height, style] of CUTOUTS) {
     await keyMagenta(resolve(RAW, src), resolve(PUBLIC, dest), height, style);
   }
   await logMountainFog(resolve(PUBLIC, 'sprites/horizon.png'));
 }
+
+/** The cliff tile, at its on-screen texel count. */
+async function rockFace(): Promise<void> {
+  await seamless(
+    resolve(RAW, 'rock-face-raw.png'),
+    resolve(PUBLIC, 'textures/rock-face.png'),
+    'both',
+    192,
+    192,
+  );
+}
+
+/** Raw source, output, output height in pixels, keying style. */
+const CUTOUTS: Array<[string, string, number, CutoutStyle]> = [
+  ['rider-raw.jpg', 'sprites/rider.png', 80, 'pixel'],
+  ['tree-broadleaf-raw.jpg', 'sprites/tree-broadleaf.png', 176, 'cluster'],
+  ['tree-pine-raw.jpg', 'sprites/tree-pine.png', 176, 'cluster'],
+  ['shrub-raw.jpg', 'sprites/shrub.png', 48, 'pixel'],
+  ['post-raw.jpg', 'sprites/post.png', 48, 'pixel'],
+  ['rock-raw.jpg', 'sprites/rock.png', 48, 'pixel'],
+  ['cloud-a-raw.jpg', 'sprites/cloud-a.png', 640, 'soft'],
+  ['cloud-b-raw.jpg', 'sprites/cloud-b.png', 640, 'soft'],
+  ['horizon-raw.jpg', 'sprites/horizon.png', 360, 'soft'],
+  // Engine v1 regional species. Trees match the 112–120 px stands; props the 48 px shrubs.
+  ['tree-spruce-wind-raw.png', 'sprites/tree-spruce-wind.png', 112, 'pixel'],
+  ['tree-larch-raw.png', 'sprites/tree-larch.png', 112, 'pixel'],
+  ['tree-snag-raw.png', 'sprites/tree-snag.png', 112, 'pixel'],
+  ['tree-giant-raw.png', 'sprites/tree-giant.png', 160, 'pixel'],
+  ['fern-raw.png', 'sprites/fern.png', 40, 'pixel'],
+  ['beach-grass-raw.png', 'sprites/beach-grass.png', 48, 'pixel'],
+  ['salal-raw.png', 'sprites/salal.png', 40, 'pixel'],
+  ['huckleberry-raw.png', 'sprites/huckleberry.png', 44, 'pixel'],
+  ['boulder-raw.png', 'sprites/boulder.png', 48, 'pixel'],
+  ['nurse-log-raw.png', 'sprites/nurse-log.png', 40, 'pixel'],
+  // One hand, one light: replacements for the cards that clashed with the pines.
+  ['tree-redwood-raw.png', 'sprites/tree-redwood.png', 256, 'cluster'],
+  ['tree-snag-tall-raw.png', 'sprites/tree-snag-tall.png', 128, 'cluster'],
+  ['tree-spruce-flagged-raw.png', 'sprites/tree-spruce-flagged.png', 128, 'cluster'],
+  ['shrub-moss-raw.png', 'sprites/shrub-moss.png', 48, 'cluster'],
+  ['boulder-granite-raw.png', 'sprites/boulder-granite.png', 48, 'cluster'],
+  ['cloud-bank-raw.png', 'sprites/cloud-bank.png', 96, 'cluster'],
+  ['cloud-streak-raw.png', 'sprites/cloud-streak.png', 56, 'cluster'],
+  ['horizon-peak-raw.png', 'sprites/horizon-peak.png', 240, 'cluster'],
+];
 
 /**
  * Mean colour of the opaque middle of the horizon card: below the faded

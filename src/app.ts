@@ -16,12 +16,14 @@ import {
   wrapDayTime,
   type DayNightSample,
 } from './render/dayNight.ts';
+import { PixelPass } from './render/pixelPass.ts';
 import { SpriteLayer } from './render/spriteLayer.ts';
 import { BuildingLayer } from './render/buildingLayer.ts';
 import { getForestTuning } from './render/forestField.ts';
-import { getBuildingSpawn } from './world/buildings.ts';
+import { buildingsInRange, getBuildingSpawn } from './world/buildings.ts';
 import { DEFAULT_HEADLIGHT, applyHeadlight, type HeadlightParams } from './render/headlight.ts';
 import { WaterPlane } from './render/waterPlane.ts';
+import { shadowSunFrom } from './render/shadowMask.ts';
 import { DebugDraw } from './render/debugDraw.ts';
 import {
   latticeBilinearY,
@@ -43,11 +45,14 @@ import {
   installInspector,
   type Mode7CameraDiagnose,
   type Mode7MeshDump,
+  type Mode7ShadowDump,
   type Mode7State,
   type Mode7WorldDump,
 } from './debug/inspector.ts';
 import { formatMode7DefaultsModuleSnippet, type Mode7DefaultsSnapshot } from './mode7Defaults.ts';
 import type { RegionKind } from './world/region.ts';
+import { edgeRideLimits, edgeRows, type EdgeRows } from './world/edges.ts';
+import { depthHeight } from './render/spriteLayer.ts';
 
 const CAMERA_DIAGNOSE_HINTS = [
   'sphereNdc.x near 0 means world X=0 projects to horizontal screen centre (symmetric chase frustum).',
@@ -118,6 +123,8 @@ export class App {
   private readonly day = { timeOfDay: NOON, dayLength: DEFAULT_DAY_LENGTH_SECONDS };
   private headless: boolean;
   /** Filled inside `render()` from `gl.VIEWPORT` after each pass boundary. */
+  /** Shared pixel grid and colour grade for the main view. The inset stays raw. */
+  private readonly pixelPass = new PixelPass();
   private glVpAfterMain: [number, number, number, number] | null = null;
   /** After top-down restores state, or mirrors main-only when inset is skipped. */
   private glVpAfterFrame: [number, number, number, number] | null = null;
@@ -206,6 +213,7 @@ export class App {
           world: this.world,
           chaseCamera: this.camera,
           sceneFog: this.sceneFog,
+          pixelPass: this.pixelPass,
           terrain: this.terrain,
           water: this.water,
           debugDraw: this.debugDraw,
@@ -360,6 +368,29 @@ export class App {
       rowFrac: this.player.distance - lo,
       region: this.world.region.dominant(this.player.distance),
       regionWeights: this.world.region.sample(this.player.distance),
+    };
+  }
+
+  setShadows(on: boolean): void {
+    this.terrain.setShadowsEnabled(on);
+    this.render();
+  }
+
+  dumpShadows(): Mode7ShadowDump {
+    const mask = this.terrain.getShadowMask();
+    const start = this.player.distance;
+    let shaded = 0;
+    let total = 0;
+    for (let r = start; r < start + 30; r += 0.5) {
+      for (let x = -6; x <= 6; x += 1) {
+        total++;
+        if (mask.sample(x, r) > 0.5) shaded++;
+      }
+    }
+    return {
+      sun: mask.getSun(),
+      strength: this.terrain.getShadowStrength(),
+      roadShaded: shaded / total,
     };
   }
 
@@ -566,9 +597,42 @@ export class App {
   }
 
   /** Asphalt and dirt shoulder only: the bike never reaches the grass. */
+  /**
+   * Edge structures at `row` and the next, recomputed only when the row,
+   * the world or the mesh spacing changes. The key carries all three.
+   */
+  private edgesNear(row: number): EdgeRows {
+    const tp = this.terrain.getParams();
+    const r = this.world.region.getParams();
+    const key = `${row}|${this.world.getSeed()}|${r.pinned}|${tp.rowSpacing}|${tp.roadColSpacing}|${tp.landscapeColSpacing}`;
+    if (this.edgeCache?.key === key) return this.edgeCache.edges;
+    const ground = depthHeight(this.world, tp.roadColSpacing, tp.landscapeColSpacing);
+    const edges = edgeRows({
+      region: this.world.region,
+      height: ground,
+      buildings: buildingsInRange(this.world.getSeed(), row - 16, row + 16, ground, tp.rowSpacing),
+      rowStart: row,
+      rowEnd: row + 1,
+      rowSpacing: tp.rowSpacing,
+    });
+    this.edgeCache = { key, edges };
+    return edges;
+  }
+
+  private edgeCache: { key: string; edges: EdgeRows } | null = null;
+
   private playerLateralBounds(): MeshLateralBounds {
     const tp = this.terrain.getParams();
-    return easementBounds(meshLateralBounds(tp.cols, tp.roadColSpacing, tp.landscapeColSpacing));
+    const easement = easementBounds(
+      meshLateralBounds(tp.cols, tp.roadColSpacing, tp.landscapeColSpacing),
+    );
+    // A wall or guardrail on either side stops the bike before it.
+    const row = Math.floor(this.player.distance);
+    const limits = edgeRideLimits(this.edgesNear(row), row);
+    return {
+      minX: Math.max(easement.minX, limits.minX),
+      maxX: Math.min(easement.maxX, limits.maxX),
+    };
   }
 
   private simulate(dt: number): void {
@@ -685,7 +749,7 @@ export class App {
     const { width, height } = logicalSizeOf(this.renderer.domElement);
     this.renderer.setScissorTest(false);
     this.renderer.setViewport(0, 0, width, height);
-    this.renderer.render(this.scene, this.camera.camera);
+    this.pixelPass.render(this.renderer, this.scene, this.camera.camera);
     this.sampleGlViewportInto('afterMainPass');
 
     if (!this.skipTopdown) {
@@ -845,6 +909,12 @@ export class App {
     this.sun.color.setRGB(day.sun.color.r, day.sun.color.g, day.sun.color.b);
     this.sun.intensity = day.sun.intensity;
     this.sun.position.set(day.sun.x, day.sun.y, day.sun.z);
+    // Shade multiplies the ground toward a cool tint taken from the sky, so it reads as sky-lit.
+    this.terrain.setSun(shadowSunFrom(day.sun, day.sunElevation, day.sun.intensity), {
+      r: 0.24 + 0.1 * day.sky.r,
+      g: 0.26 + 0.1 * day.sky.g,
+      b: 0.36 + 0.12 * day.sky.b,
+    });
     this.moonLight.color.setRGB(
       day.moonLight.color.r,
       day.moonLight.color.g,

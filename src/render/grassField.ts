@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 
 import type { World } from '../world/world.ts';
-import { VALLEY_DROP_M } from '../world/scenery.ts';
+import { VALLEY_DROP_M, onRock } from '../world/scenery.ts';
 import type { BakedChunk } from './chunkBaker.ts';
 import { cumulativeOffsetAt } from './bendMath.ts';
 import { latticeVertexY, meshLateralBounds, signedColFromWorldX } from './meshLattice.ts';
-import { depthHeight } from './spriteLayer.ts';
+import { CARD_GAIN, depthHeight } from './spriteLayer.ts';
 import { buildingsInRange } from '../world/buildings.ts';
 import { PULL_OFF_REACH_ROWS, grassScaleNear } from '../world/pullOff.ts';
 
@@ -74,6 +74,7 @@ export function createGrassMaterial(map: THREE.Texture): THREE.MeshLambertMateri
     toneMapped: false,
     vertexColors: true,
     depthWrite: true,
+    color: new THREE.Color().setScalar(CARD_GAIN),
   });
 }
 
@@ -132,6 +133,7 @@ export function grassPlacements(opts: {
         if (tuftRow < opts.rowStart || tuftRow >= opts.rowEnd) continue;
         const groundY = opts.ground.at(tuftRow, localX);
         if (cell > grassKeepChance(groundY, roadY)) continue;
+        if (onRock(opts.ground, tuftRow, localX)) continue;
         const hRand = hash(iz, side * 7 + Math.round(localX), salt + 4);
         const height = 0.48 + hRand * 0.7;
         out.push({

@@ -4,8 +4,8 @@ export const DEFAULT_DAY_LENGTH_SECONDS = 240;
 /** `t = 0` midnight, `0.25` sunrise, `0.5` noon, `0.75` sunset. */
 export const NOON = 0.5;
 
-/** The hazy mountain band the noon fog was tuned to. */
-export const NOON_FOG = 0x91a1ba;
+/** Dusty teal haze at noon, between the sky's horizon and the far ridges. */
+export const NOON_FOG = 0x9dbcba;
 
 export interface DayColor {
   r: number;
@@ -35,6 +35,9 @@ export interface DayNightSample {
   /** Sun elevation, 1 overhead, 0 on the horizon, negative at night. */
   sunElevation: number;
   sky: DayColor;
+  /** The visible sky as display (sRGB) colours: overhead, and down at the horizon. */
+  skyTop: DayColor;
+  skyLow: DayColor;
   fog: DayColor;
   cloud: DayColor;
   /** Mountain card. White at noon so the painted range is unchanged. */
@@ -53,8 +56,11 @@ export interface DayNightSample {
 
 interface Stop {
   t: number;
+  /** Hue of the light the sky throws on the land. */
   sky: DayColor;
   cloud: DayColor;
+  skyTop: DayColor;
+  skyLow: DayColor;
 }
 
 /** Noon sun and ambient. The cycle multiplies these by the sky gel. */
@@ -70,17 +76,61 @@ const NIGHT_MOUNTAIN = rgb(0.12, 0.14, 0.25);
 const MIDNIGHT: Omit<Stop, 't'> = {
   sky: rgb(0.04, 0.06, 0.16),
   cloud: rgb(0.16, 0.18, 0.32),
+  skyTop: rgb(0.04, 0.07, 0.17),
+  skyLow: rgb(0.13, 0.18, 0.32),
 };
 
 const STOPS: readonly Stop[] = [
   { t: 0, ...MIDNIGHT },
-  { t: 0.18, sky: rgb(0.09, 0.1, 0.3), cloud: rgb(0.26, 0.24, 0.46) },
-  { t: 0.25, sky: rgb(1, 0.38, 0.22), cloud: rgb(1, 0.58, 0.4) },
-  { t: 0.33, sky: rgb(0.75, 0.86, 1), cloud: rgb(1, 0.94, 0.88) },
-  { t: 0.5, sky: rgb(1, 1, 1), cloud: rgb(1, 1, 1) },
-  { t: 0.67, sky: rgb(1, 0.86, 0.62), cloud: rgb(1, 0.82, 0.62) },
-  { t: 0.75, sky: rgb(1, 0.28, 0.48), cloud: rgb(1, 0.42, 0.55) },
-  { t: 0.84, sky: rgb(0.32, 0.14, 0.48), cloud: rgb(0.48, 0.28, 0.58) },
+  {
+    t: 0.18,
+    sky: rgb(0.09, 0.1, 0.3),
+    cloud: rgb(0.26, 0.24, 0.46),
+    skyTop: rgb(0.1, 0.13, 0.31),
+    skyLow: rgb(0.32, 0.28, 0.46),
+  },
+  {
+    t: 0.25,
+    sky: rgb(1, 0.52, 0.34),
+    cloud: rgb(1, 0.66, 0.46),
+    skyTop: rgb(0.42, 0.48, 0.68),
+    skyLow: rgb(1, 0.72, 0.52),
+  },
+  {
+    t: 0.33,
+    sky: rgb(0.75, 0.86, 1),
+    cloud: rgb(1, 0.94, 0.88),
+    skyTop: rgb(0.32, 0.56, 0.63),
+    skyLow: rgb(0.93, 0.88, 0.74),
+  },
+  {
+    t: 0.5,
+    sky: rgb(1, 1, 1),
+    cloud: rgb(1, 1, 1),
+    skyTop: rgb(0.27, 0.55, 0.58),
+    skyLow: rgb(0.8, 0.88, 0.79),
+  },
+  {
+    t: 0.67,
+    sky: rgb(1, 0.86, 0.62),
+    cloud: rgb(1, 0.86, 0.66),
+    skyTop: rgb(0.38, 0.54, 0.6),
+    skyLow: rgb(1, 0.83, 0.57),
+  },
+  {
+    t: 0.75,
+    sky: rgb(1, 0.5, 0.42),
+    cloud: rgb(1, 0.58, 0.46),
+    skyTop: rgb(0.36, 0.37, 0.6),
+    skyLow: rgb(1, 0.65, 0.47),
+  },
+  {
+    t: 0.84,
+    sky: rgb(0.32, 0.14, 0.48),
+    cloud: rgb(0.48, 0.28, 0.58),
+    skyTop: rgb(0.17, 0.17, 0.38),
+    skyLow: rgb(0.52, 0.36, 0.52),
+  },
   { t: 1, ...MIDNIGHT },
 ];
 
@@ -100,15 +150,17 @@ export function sampleDayNight(time: number): DayNightSample {
   // Follow the sky, not the sun's elevation, so a bright sunset still lights the road.
   const day = smoothstep(0.18, 0.72, skyBright);
   const moon = elevation < 0 ? smoothstep(0, 0.55, -elevation) : 0;
-  const sunIntensity = up <= 0 ? 0 : 0.42 + 0.16 * Math.min(1, up / 0.35);
+  const sunIntensity = up <= 0 ? 0 : 1.2 + 0.7 * Math.min(1, up / 0.35);
   const lightGel = skyLightTint(painted.sky, 0.85);
-  const mountainGel = skyLightTint(painted.sky, 0.4);
+  const mountainGel = skyLightTint(painted.sky, 0.8);
   const mountainsLit = smoothstep(-0.45, 0.12, elevation);
   const horizon = lerpColor(NIGHT_MOUNTAIN, mountainGel, mountainsLit);
   return {
     time: t,
     sunElevation: elevation,
     sky: painted.sky,
+    skyTop: painted.skyTop,
+    skyLow: painted.skyLow,
     fog: multiplyColor(hexColor(NOON_FOG), horizon),
     cloud: painted.cloud,
     horizon,
@@ -131,11 +183,13 @@ export function sampleDayNight(time: number): DayNightSample {
       y: Math.max(0, -elevation) * 36 + 4,
       z: -8,
       color: rgb(0.72, 0.8, 0.98),
-      intensity: moon * 0.16,
+      intensity: moon * 0.4,
     },
     ambient: {
       color: multiplyColor(hexColor(NOON_AMBIENT), lightGel),
-      intensity: 0.16 + 0.74 * day,
+      // Lambert divides light by π, so about 3 in total shows a surface at its painted
+      // colour. The sky and clouds are unlit; below that the land looks underexposed.
+      intensity: 0.32 + 1.54 * day,
     },
   };
 }
@@ -159,6 +213,8 @@ function blendStops(t: number): Stop {
     t,
     sky: lerpColor(a.sky, b.sky, u),
     cloud: lerpColor(a.cloud, b.cloud, u),
+    skyTop: lerpColor(a.skyTop, b.skyTop, u),
+    skyLow: lerpColor(a.skyLow, b.skyLow, u),
   };
 }
 

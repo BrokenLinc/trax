@@ -89,10 +89,9 @@ export const MODE7_DEFAULTS: {
     far: 900,
   },
   fog: {
-    // The hazy mountain band on the horizon card. Hills fade into that
-    // colour, not the sky. When the backdrop changes, use the mountain
-    // sample `process-art` prints and put it here.
-    color: 0x91a1ba,
+    // The haze in front of the horizon card. Hills fade into that
+    // colour, not the sky. Keep it equal to `NOON_FOG` in `dayNight.ts`.
+    color: 0x9dbcba,
     near: 80,
     far: 460,
   },
@@ -224,9 +223,8 @@ function formatCameraInner(p: ChaseCameraParams): string {
 
 function formatFogInner(p: SceneFogParams): string {
   return [
-    `    // The hazy mountain band on the horizon card. Hills fade into that`,
-    `    // colour, not the sky. When the backdrop changes, use the mountain`,
-    `    // sample \`process-art\` prints and put it here.`,
+    `    // The haze in front of the horizon card. Hills fade into that`,
+    `    // colour, not the sky. Keep it equal to \`NOON_FOG\` in \`dayNight.ts\`.`,
     `    color: ${hexLiteral(p.color)},`,
     `    near: ${numLiteral(p.near)},`,
     `    far: ${numLiteral(p.far)},`,

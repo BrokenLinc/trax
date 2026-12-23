@@ -4,7 +4,12 @@ import type { World } from '../world/world.ts';
 import { prefixSum, rebuildOffsetsTangentAligned } from './bendMath.ts';
 import { ChunkStreamer } from './chunkStreamer.ts';
 import { createRockTexture } from './rockTexture.ts';
-import { createGroundTexture, createTerrainMaterial } from './terrainMaterial.ts';
+import { ShadowMask, type ShadowSun } from './shadowMask.ts';
+import {
+  createGroundTexture,
+  createTerrainMaterial,
+  type TerrainShadowUniforms,
+} from './terrainMaterial.ts';
 import { createChunkSurfaceTexture } from './terrainSurface.ts';
 import { WorldFrame } from './worldFrame.ts';
 
@@ -38,11 +43,14 @@ function streamRowsAhead(rowSpacing: number): number {
   return Math.ceil(MODE7_DEFAULTS.camera.far / rowSpacing);
 }
 
+/** How far toward the tint full shade goes: 1 is the tint itself. */
+const SHADOW_DEPTH = 0.92;
+
 export const DEFAULT_TERRAIN: TerrainParams = {
   rowsAhead: streamRowsAhead(MODE7_DEFAULTS.terrain.rowSpacing),
   rowsBehind: 14,
-  // 31 landscape columns a side plus the road and two shoulder columns: reaches ±1556 m.
-  cols: 68,
+  // 31 landscape columns a side plus the road and nine shoulder columns: reaches ±1556 m.
+  cols: 82,
   ...MODE7_DEFAULTS.terrain,
   rowsPerChunk: 64,
 };
@@ -77,6 +85,8 @@ export class TerrainMesh {
   private readonly surfaceTexture: THREE.Texture;
   private readonly groundTexture: THREE.Texture;
   private readonly rockTexture: THREE.Texture;
+  private readonly shadowMask: ShadowMask;
+  private readonly shadowUniforms: TerrainShadowUniforms;
   private readonly wireMaterial: THREE.MeshBasicMaterial;
   private bends: Float32Array;
   private prefix: Float32Array;
@@ -97,10 +107,18 @@ export class TerrainMesh {
     this.surfaceTexture = createChunkSurfaceTexture();
     this.groundTexture = createGroundTexture();
     this.rockTexture = createRockTexture();
+    this.shadowMask = new ShadowMask(this.params.rowSpacing);
+    this.shadowUniforms = {
+      map: { value: this.shadowMask.texture },
+      strength: { value: 0 },
+      tint: { value: new THREE.Color(0.52, 0.55, 0.72) },
+      rowSpacing: { value: this.params.rowSpacing },
+    };
     this.material = createTerrainMaterial(
       this.surfaceTexture,
       this.groundTexture,
       this.rockTexture,
+      this.shadowUniforms,
     );
     this.wireMaterial = new THREE.MeshBasicMaterial({
       color: 0x9fc7ff,
@@ -122,6 +140,7 @@ export class TerrainMesh {
       },
       { main: this.material, wireframe: this.wireMaterial },
     );
+    this.streamer.setShadowMask(this.shadowMask);
     this.worldFrame = new WorldFrame(this.streamer, {
       rowSpacing: this.params.rowSpacing,
     });
@@ -161,6 +180,38 @@ export class TerrainMesh {
       rowsBehind: this.params.rowsBehind,
     });
     this.worldFrame.setParams({ rowSpacing: this.params.rowSpacing });
+    this.shadowMask.setRowSpacing(this.params.rowSpacing);
+    this.shadowUniforms.rowSpacing.value = this.params.rowSpacing;
+  }
+
+  /**
+   * Point the baked ground shadows at the sun. Cheap to call every frame:
+   * the mask only re-bakes once the sun has moved far enough to notice.
+   * `tint` is the colour shadowed ground is multiplied toward.
+   */
+  setSun(sun: ShadowSun, tint: { r: number; g: number; b: number }): void {
+    this.shadowMask.setSun(sun);
+    this.shadowMask.flush();
+    this.lastShadowStrength = sun.strength * SHADOW_DEPTH;
+    this.shadowUniforms.strength.value = this.shadowsEnabled ? this.lastShadowStrength : 0;
+    this.shadowUniforms.tint.value.setRGB(tint.r, tint.g, tint.b);
+  }
+
+  setShadowsEnabled(on: boolean): void {
+    this.shadowsEnabled = on;
+    this.shadowUniforms.strength.value = on ? this.lastShadowStrength : 0;
+  }
+
+  private shadowsEnabled = true;
+  private lastShadowStrength = 0;
+
+  getShadowStrength(): number {
+    return this.shadowUniforms.strength.value;
+  }
+
+  /** The mask as the shadows are baked now, for the inspector and tests. */
+  getShadowMask(): ShadowMask {
+    return this.shadowMask;
   }
 
   getRowCount(): number {
@@ -217,6 +268,7 @@ export class TerrainMesh {
    */
   update(playerRow: number, lateralX = 0): void {
     this.worldFrame.update(playerRow, lateralX);
+    this.shadowMask.flush();
     this.windowRowStart = Math.floor(playerRow) - this.params.rowsBehind;
     for (let i = 0; i < this.rowCount; i++) {
       this.bends[i] = this.world.bend.sample(this.windowRowStart + i);
@@ -260,6 +312,7 @@ export class TerrainMesh {
     this.surfaceTexture.dispose();
     this.groundTexture.dispose();
     this.rockTexture.dispose();
+    this.shadowMask.texture.dispose();
     this.wireMaterial.dispose();
   }
 }

@@ -84,6 +84,10 @@ export interface Mode7Inspector {
   dumpMesh(): Mode7MeshDump;
   /** Snapshot world params + a slice of bend/depth samples around the player. */
   dumpWorld(opts?: { rowsAhead?: number; rowsBehind?: number }): Mode7WorldDump;
+  /** Baked ground shadows: the sun they were baked for and how much of the road ahead is shaded. */
+  dumpShadows(): Mode7ShadowDump;
+  /** Debug: draw or hide the baked ground shadows, for A/B snapshots. */
+  setShadows(on: boolean): void;
   /** JSON snapshot of depth, bend, chase camera, and fog params (GUI + defaults source). */
   getMode7DefaultsSnapshot(): Mode7DefaultsSnapshot;
   /** Pasteable snippet for `MODE7_DEFAULTS` / `DEFAULT_WORLD_PARAMS` in `src/mode7Defaults.ts`. */
@@ -123,6 +127,14 @@ export interface Mode7MeshDump {
   offsets: number[];
 }
 
+export interface Mode7ShadowDump {
+  sun: { dirX: number; dirZ: number; lengthPerM: number; strength: number } | null;
+  /** Shader strength after the depth scale. */
+  strength: number;
+  /** Fraction of road texels (±6 m, next 30 rows) above half shade. */
+  roadShaded: number;
+}
+
 export interface Mode7WorldDump {
   seed: string;
   distance: number;
@@ -154,6 +166,8 @@ export function installInspector(app: App): Mode7Inspector {
     tick: (frames = 1, dt = 1 / 60) => app.tick(frames, dt),
     dumpMesh: () => app.dumpMesh(),
     dumpWorld: (opts) => app.dumpWorld(opts),
+    dumpShadows: () => app.dumpShadows(),
+    setShadows: (on) => app.setShadows(on),
     getMode7DefaultsSnapshot: () => app.getMode7DefaultsSnapshot(),
     mode7DefaultsSnippet: () => app.mode7DefaultsSnippet(),
     cameraDiagnose: () => app.getCameraDiagnostics(),

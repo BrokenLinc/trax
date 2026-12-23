@@ -14,21 +14,39 @@ import { latticeVertexY, signedColFromWorldX } from './meshLattice.ts';
 import { loadColorTexture } from './loadTexture.ts';
 
 const SPRITE_URL: Record<SceneryKind, string> = {
-  shrub: '/sprites/shrub.png',
+  shrub: '/sprites/shrub-moss.png',
   bloom: '/sprites/shrub-flower.png',
   flowers: '/sprites/flowers.png',
   post: '/sprites/post.png',
-  rock: '/sprites/rock.png',
+  rock: '/sprites/boulder-granite.png',
+  fern: '/sprites/fern.png',
+  beachGrass: '/sprites/beach-grass.png',
+  salal: '/sprites/salal.png',
+  huckleberry: '/sprites/huckleberry.png',
+  boulder: '/sprites/boulder-granite.png',
+  nurseLog: '/sprites/nurse-log.png',
 };
 
 /** Fallback aspect (width / height) used until the image has loaded. */
 const FALLBACK_ASPECT: Record<SceneryKind, number> = {
-  shrub: 1.15,
+  shrub: 61 / 48,
   bloom: 1.2,
   flowers: 1.54,
   post: 0.28,
-  rock: 1.15,
+  rock: 72 / 48,
+  fern: 55 / 40,
+  beachGrass: 51 / 48,
+  salal: 63 / 40,
+  huckleberry: 55 / 44,
+  boulder: 72 / 48,
+  nurseLog: 84 / 40,
 };
+
+/**
+ * Upright cards face the camera, so the overhead sun barely reaches them.
+ * This lifts them to the brightness of the ground they stand on.
+ */
+export const CARD_GAIN = 1.45;
 
 /** Past the fog the cards are a full-fog fill cost, so the window stops here. */
 const SCENERY_ROWS_AHEAD = 120;
@@ -41,6 +59,12 @@ const SINK: Record<SceneryKind, number> = {
   flowers: 0.06,
   post: 0.04,
   rock: 0.08,
+  fern: 0.08,
+  beachGrass: 0.05,
+  salal: 0.1,
+  huckleberry: 0.06,
+  boulder: 0.18,
+  nurseLog: 0.2,
 };
 
 /** Degrees of hue rotation per stop. Lengths match `HUE_STOPS`. */
@@ -50,6 +74,12 @@ const HUE_DEGREES: Record<SceneryKind, readonly number[]> = {
   flowers: [-6, 0, 6],
   post: [0],
   rock: [0],
+  fern: [0],
+  beachGrass: [0],
+  salal: [0],
+  huckleberry: [0],
+  boulder: [0],
+  nurseLog: [0],
 };
 
 const KINDS = Object.keys(SPRITE_URL) as SceneryKind[];
@@ -97,7 +127,7 @@ function cutoutMaterial(map: THREE.Texture, tint: number): THREE.MeshLambertMate
     side: THREE.DoubleSide,
     toneMapped: false,
     depthWrite: true,
-    color: tint,
+    color: new THREE.Color(tint).multiplyScalar(CARD_GAIN),
   });
 }
 
@@ -207,7 +237,7 @@ export class SpriteLayer {
 
   /** Multiply each card's authored tint. The day cycle leaves this at the paint. */
   setAlbedo(r: number, g: number, b: number): void {
-    const scale = new THREE.Color(r, g, b);
+    const scale = new THREE.Color(r, g, b).multiplyScalar(CARD_GAIN);
     for (const list of Object.values(this.variants)) {
       for (const mat of list) {
         const tint = this.authoredTint.get(mat);
@@ -235,7 +265,7 @@ export class SpriteLayer {
       token !== this.builtToken
     ) {
       const height = depthHeight(this.world, params.roadColSpacing, params.landscapeColSpacing);
-      const queried = provided ?? sceneryInRange(seed, start, end, height);
+      const queried = provided ?? sceneryInRange(seed, start, end, height, this.world.region);
       const lots = buildingsInRange(
         seed,
         start - PULL_OFF_REACH_ROWS,

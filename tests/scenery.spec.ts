@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  HUE_STOPS,
   SCENERY_CLEARANCE_M,
   flatHeight,
   sceneryForRow,
@@ -18,7 +19,7 @@ describe('sceneryForRow', () => {
         expect(Math.abs(inst.localX)).toBeGreaterThanOrEqual(SCENERY_CLEARANCE_M);
         expect(inst.row).toBe(row);
         expect(inst.height).toBeGreaterThan(0.4);
-        expect(['shrub', 'bloom', 'flowers', 'post', 'rock']).toContain(inst.kind);
+        expect(Object.keys(HUE_STOPS)).toContain(inst.kind);
       }
     }
   });
@@ -29,5 +30,24 @@ describe('sceneryForRow', () => {
     expect(a.length).toBeGreaterThan(0);
     expect(b.length).toBeGreaterThan(0);
     expect(a).not.toEqual(b);
+  });
+
+  it('grows each region its own shoulder species', () => {
+    const only = (kind: 'forest' | 'coast' | 'alpine') => ({
+      sample: () => ({ forest: 0, coast: 0, alpine: 0, [kind]: 1 }),
+    });
+    const kindsIn = (kind: 'forest' | 'coast' | 'alpine') =>
+      new Set(sceneryInRange('mode7', 0, 600, flat, only(kind)).map((i) => i.kind));
+    const forest = kindsIn('forest');
+    const coast = kindsIn('coast');
+    const alpine = kindsIn('alpine');
+    expect(forest.has('fern')).toBe(true);
+    expect(forest.has('nurseLog')).toBe(true);
+    expect(forest.has('beachGrass')).toBe(false);
+    expect(coast.has('beachGrass')).toBe(true);
+    expect(coast.has('fern')).toBe(false);
+    expect(alpine.has('huckleberry')).toBe(true);
+    expect(alpine.has('boulder')).toBe(true);
+    expect(alpine.has('salal')).toBe(false);
   });
 });
