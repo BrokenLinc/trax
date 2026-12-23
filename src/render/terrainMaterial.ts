@@ -55,11 +55,18 @@ export interface TerrainShadowUniforms {
   rowSpacing: { value: number };
 }
 
+/** The water's level and clock, for the wet band and foam along the shore. */
+export interface TerrainWaterUniforms {
+  level: { value: number };
+  time: { value: number };
+}
+
 export function createTerrainMaterial(
   roadMap: THREE.Texture,
   groundMap: THREE.Texture,
   rockMap: THREE.Texture,
   shadow: TerrainShadowUniforms,
+  water: TerrainWaterUniforms,
 ): THREE.MeshStandardMaterial {
   const material = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -71,7 +78,7 @@ export function createTerrainMaterial(
     vertexColors: true,
   });
 
-  material.customProgramCacheKey = () => 'mode7-terrain-ground-v20';
+  material.customProgramCacheKey = () => 'mode7-terrain-ground-v21';
   material.onBeforeCompile = (shader) => {
     shader.uniforms['groundMap'] = { value: groundMap };
     shader.uniforms['groundTile'] = { value: GROUND_TILE_METRES };
@@ -82,6 +89,8 @@ export function createTerrainMaterial(
     shader.uniforms['roadUMax'] = { value: ASPHALT_U_MAX };
     shader.uniforms['rockMap'] = { value: rockMap };
     shader.uniforms['rockTile'] = { value: ROCK_TILE_METRES };
+    shader.uniforms['waterLevel'] = water.level;
+    shader.uniforms['waterTime'] = water.time;
     shader.uniforms['shadowMap'] = shadow.map;
     shader.uniforms['shadowStrength'] = shadow.strength;
     shader.uniforms['shadowTint'] = shadow.tint;
@@ -129,6 +138,8 @@ uniform vec3 shadowTint;
 uniform float shadowRowSpacing;
 uniform float shadowHalfWidth;
 uniform float shadowPeriod;
+uniform float waterLevel;
+uniform float waterTime;
 varying vec2 vGroundUv;
 varying vec2 vRockUv;
 varying float vRock;
@@ -187,7 +198,18 @@ float fleck = terrainHash(floor(vGroundUv * 2.0));
 shade *= (0.78 + 0.22 * step(0.3, fleck)) * shadowStrength;
 // Multiplied into the surface colour. The engine lights mostly with ambient fill, so
 // taking away only the key light would barely show; phase 3 rebalances the lights.
-diffuseColor.rgb *= mix(vec3(1.0), shadowTint, shade);`,
+diffuseColor.rgb *= mix(vec3(1.0), shadowTint, shade);
+float aboveWater = vRockUv.y - waterLevel;
+if (aboveWater < 6.0) {
+  // Swell climbs a cliff; on a lake's flat bank it barely laps.
+  float swell = mix(0.14, 2.2, smoothstep(0.35, 0.7, vRock));
+  vec2 shoreAt = floor(vec2(vGroundUv.y, vGroundUv.x) * 1.5) / 1.5;
+  float lap = terrainNoise(shoreAt * 0.22 + vec2(waterTime * 0.25, 0.0));
+  float wash = swell * (0.25 + 1.1 * lap);
+  diffuseColor.rgb *= mix(0.55, 1.0, smoothstep(wash, wash + swell * 1.2 + 0.1, aboveWater));
+  float broken = step(0.36, terrainNoise(shoreAt * 1.1 - vec2(waterTime * 0.5, 0.0)));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.82, 0.78), broken * step(aboveWater, wash));
+}`,
     );
   };
 

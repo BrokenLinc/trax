@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { MODE7_DEFAULTS } from '../mode7Defaults.ts';
+import { DEFAULT_WATER_PARAMS } from '../world/waterline.ts';
 import type { World } from '../world/world.ts';
 import { prefixSum, rebuildOffsetsTangentAligned } from './bendMath.ts';
 import { ChunkStreamer } from './chunkStreamer.ts';
@@ -9,6 +10,7 @@ import {
   createGroundTexture,
   createTerrainMaterial,
   type TerrainShadowUniforms,
+  type TerrainWaterUniforms,
 } from './terrainMaterial.ts';
 import { createChunkSurfaceTexture } from './terrainSurface.ts';
 import { WorldFrame } from './worldFrame.ts';
@@ -87,6 +89,10 @@ export class TerrainMesh {
   private readonly rockTexture: THREE.Texture;
   private readonly shadowMask: ShadowMask;
   private readonly shadowUniforms: TerrainShadowUniforms;
+  private readonly waterUniforms: TerrainWaterUniforms = {
+    level: { value: DEFAULT_WATER_PARAMS.y },
+    time: { value: 0 },
+  };
   private readonly wireMaterial: THREE.MeshBasicMaterial;
   private bends: Float32Array;
   private prefix: Float32Array;
@@ -119,6 +125,7 @@ export class TerrainMesh {
       this.groundTexture,
       this.rockTexture,
       this.shadowUniforms,
+      this.waterUniforms,
     );
     this.wireMaterial = new THREE.MeshBasicMaterial({
       color: 0x9fc7ff,
@@ -195,6 +202,12 @@ export class TerrainMesh {
     this.lastShadowStrength = sun.strength * SHADOW_DEPTH;
     this.shadowUniforms.strength.value = this.shadowsEnabled ? this.lastShadowStrength : 0;
     this.shadowUniforms.tint.value.setRGB(tint.r, tint.g, tint.b);
+  }
+
+  /** Where the shore foam sits, and the water's clock that moves it. */
+  setWater(level: number, time: number): void {
+    this.waterUniforms.level.value = level;
+    this.waterUniforms.time.value = time;
   }
 
   setShadowsEnabled(on: boolean): void {

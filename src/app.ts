@@ -703,7 +703,10 @@ export class App {
     if (this.engineOn) this.engineAudio?.update(this.engine);
     const day = sampleDayNight(this.day.timeOfDay);
     this.applyDay(day);
-    this.sky.update(this.camera.camera.position.y, this.backdropSwing(), day);
+    const swing = this.backdropSwing();
+    this.sky.update(this.camera.camera.position.y, swing, day);
+    this.water.update(dt, this.terrain.mesh.matrix, day, swing);
+    this.terrain.setWater(this.water.getParams().y, this.water.getTime());
     this.topdown.update(this.player.y);
     this.refreshOverlays();
   }

@@ -143,6 +143,9 @@ shader:
   bearing, quantised so it reads as pixels and gold at low sun.
 - **Shore foam** in the terrain shader: a broken band wherever terrain height
   is within about 1 m of the water level.
+- **Done:** ripples, sky reflection by angle, glitter path, foam and wet band
+  (`src/render/waterPlane.ts`, `terrainMaterial.ts`). The sun is never drawn, so
+  the path takes its side from the time of day.
 - **Done early:** one level of −20 m everywhere (`src/world/waterline.ts`), just
   under the road's lowest dip. Trees keep 5 m above it and reeds line the shore.
   The per-region level below is still open.
