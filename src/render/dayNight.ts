@@ -73,15 +73,15 @@ const NOON_AMBIENT = 0xd7dee6;
  */
 const NIGHT_MOUNTAIN = rgb(0.12, 0.14, 0.25);
 
-/** Share of the dusk light left in the dead of night. The headlight does the rest. */
-const DEEP_NIGHT_FILL = 0.12;
-const DEEP_NIGHT_HAZE = 0.3;
+/** Share of the dusk light left in the dead of night: next to none. The headlight does the rest. */
+const DEEP_NIGHT_FILL = 0.015;
+const DEEP_NIGHT_HAZE = 0.08;
 
 const MIDNIGHT: Omit<Stop, 't'> = {
   sky: rgb(0.04, 0.06, 0.16),
-  cloud: rgb(0.05, 0.06, 0.13),
-  skyTop: rgb(0.015, 0.025, 0.075),
-  skyLow: rgb(0.04, 0.06, 0.13),
+  cloud: rgb(0.018, 0.022, 0.05),
+  skyTop: rgb(0.006, 0.01, 0.032),
+  skyLow: rgb(0.012, 0.018, 0.045),
 };
 
 const STOPS: readonly Stop[] = [

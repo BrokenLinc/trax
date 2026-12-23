@@ -122,9 +122,9 @@ export const MODE7_DEFAULTS: {
   },
   headlight: {
     color: 0xfff1d4,
-    intensity: 200,
+    intensity: 33,
     range: 106,
-    coneDeg: 16,
+    coneDeg: 23.5,
     penumbra: 1,
     decay: 0.76,
     mountHeight: 1.15,
