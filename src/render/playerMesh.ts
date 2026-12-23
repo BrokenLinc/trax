@@ -2,13 +2,14 @@ import * as THREE from 'three';
 
 import type { World } from '../world/world.ts';
 import { latticeBilinearY, signedColFromWorldX } from './meshLattice.ts';
-import { loadColorTexture } from './loadTexture.ts';
+import type { RiderGear } from './riderGear.ts';
+import { RiderTexture } from './riderTexture.ts';
 
-const RIDER_URL = '/sprites/rider.png';
 const RIDER_HEIGHT = 1.82;
-const RIDER_ASPECT = 0.72;
+/** Until the sprite has loaded. */
+const RIDER_ASPECT = 0.55;
 /** Fender height of the tail-light lens, metres above the tire contact. */
-const TAIL_LENS_Y = 0.8;
+const TAIL_LENS_Y = 0.73;
 /** World size of the glow card. The hot core is the middle of the texture. */
 const TAIL_LENS_W = 0.52;
 const TAIL_LENS_H = 0.26;
@@ -21,14 +22,6 @@ export interface PlayerMeshParams {
 export const DEFAULT_PLAYER_MESH: PlayerMeshParams = {
   height: RIDER_HEIGHT,
 };
-
-function configureRider(tex: THREE.Texture): void {
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
-  if (tex.image) tex.needsUpdate = true;
-}
 
 function contactBlobTexture(): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
@@ -75,12 +68,6 @@ function tailLightTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function imageAspect(tex: THREE.Texture, fallback: number): number {
-  const image = tex.image as { width?: number; height?: number } | undefined;
-  if (!image?.width || !image.height) return fallback;
-  return image.width / image.height;
-}
-
 /**
  * Rear-view rider card. It stays at the world origin (the road moves) and
  * faces +Z. Roll is around Z only, so the plane normal never yaws toward
@@ -92,7 +79,7 @@ export class PlayerMesh {
   private readonly card: THREE.Mesh;
   private readonly blob: THREE.Mesh;
   private readonly tail: THREE.Mesh;
-  private readonly texture: THREE.Texture;
+  private readonly rider = new RiderTexture();
   private readonly tailMap: THREE.Texture;
   private readonly cardMaterial: THREE.MeshLambertMaterial;
   private readonly blobMaterial: THREE.MeshBasicMaterial;
@@ -101,9 +88,8 @@ export class PlayerMesh {
 
   constructor(params: PlayerMeshParams = DEFAULT_PLAYER_MESH) {
     this.params = params;
-    this.texture = loadColorTexture(RIDER_URL, configureRider);
     this.cardMaterial = new THREE.MeshLambertMaterial({
-      map: this.texture,
+      map: this.rider.texture,
       alphaTest: 0.35,
       toneMapped: false,
       side: THREE.FrontSide,
@@ -150,6 +136,15 @@ export class PlayerMesh {
     this.tail.visible = on;
   }
 
+  getGear(): RiderGear {
+    return this.rider.getGear();
+  }
+
+  /** Put pieces on or take them off. Anything not named stays as it is. */
+  setGear(gear: Partial<RiderGear>): void {
+    this.rider.setGear(gear);
+  }
+
   update(
     distance: number,
     world: World,
@@ -166,7 +161,7 @@ export class PlayerMesh {
     this.mesh.position.set(0, groundY, 0);
     this.mesh.quaternion.identity();
 
-    const aspect = imageAspect(this.texture, RIDER_ASPECT);
+    const aspect = this.rider.aspect() ?? RIDER_ASPECT;
     const height = this.params.height;
     this.card.scale.set(height * aspect, height, 1);
     const cruise = Math.min(1, Math.abs(speed) / 10);
@@ -194,7 +189,7 @@ export class PlayerMesh {
     this.cardMaterial.dispose();
     this.blobMaterial.dispose();
     this.tailMaterial.dispose();
-    this.texture.dispose();
+    this.rider.dispose();
     this.tailMap.dispose();
     const blobMap = this.blobMaterial.map;
     blobMap?.dispose();

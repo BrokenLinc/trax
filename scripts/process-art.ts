@@ -311,7 +311,6 @@ async function rockFace(): Promise<void> {
 
 /** Raw source, output, output height in pixels, keying style. */
 const CUTOUTS: Array<[string, string, number, CutoutStyle]> = [
-  ['rider-raw.jpg', 'sprites/rider.png', 80, 'pixel'],
   ['tree-broadleaf-raw.jpg', 'sprites/tree-broadleaf.png', 176, 'cluster'],
   ['tree-pine-raw.jpg', 'sprites/tree-pine.png', 176, 'cluster'],
   ['shrub-raw.jpg', 'sprites/shrub.png', 48, 'pixel'],

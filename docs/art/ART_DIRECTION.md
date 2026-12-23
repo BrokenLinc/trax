@@ -72,9 +72,12 @@ Values come from k-means over refs 01–06, then hand-tuned into ramps.
   authored at pixel scale and sampled with nearest filtering.
 - **Day cycle.** Keyframe whole palettes (noon, golden hour, dusk, night) and
   blend between them, rather than only tinting lights.
-- **Rider.** A rear-view sprite set in the style of ref 07: straight, lean
-  left and right, braking. Black helmet and denim, with the taillight as an
-  emissive pixel.
+- **Rider.** A road-worn drifter from behind, bareheaded: sandy windblown
+  hair, plain stonewashed denim jacket, cream hood, brown canvas trousers,
+  black bike with a blank cream plate. Gear is earned a piece at a time, each
+  its own layer: backpack, bedroll and cup, left and right saddlebags. Cut
+  the layers with `pnpm rider-art`; `src/render/riderGear.ts` lists them.
+  Still to come: hair that moves in the wind, plate text, lean and brake poses.
 
 ## Generating preview frames
 

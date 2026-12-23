@@ -20,6 +20,7 @@
     "perf": "tsx scripts/perf.ts",
     "art-history": "tsx scripts/artHistoryServer.ts",
     "building-art": "tsx scripts/make-building-art.ts",
+    "rider-art": "tsx scripts/make-rider-art.ts",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build"

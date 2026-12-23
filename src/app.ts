@@ -7,6 +7,7 @@ import { ChaseCamera, diagnosticChaseVersusThreeLookAtDeg } from './render/camer
 import { createScene, SceneFog } from './render/scene.ts';
 import { TerrainMesh, type TerrainSnapshot } from './render/terrainMesh.ts';
 import { PlayerMesh } from './render/playerMesh.ts';
+import type { RiderGear } from './render/riderGear.ts';
 import { SkyRig, headingSwing } from './render/skyRig.ts';
 import {
   colorHex,
@@ -224,6 +225,8 @@ export class App {
           headlight: this.headlightParams,
           isHeadlightOn: () => this.headlightOn,
           onHeadlight: (on) => this.setHeadlight(on),
+          getGear: () => this.getGear(),
+          onGear: (gear) => this.setGear(gear),
           onRebakeScenery: () => this.rebakeScenery(),
           defaultsSnippet: () => this.mode7DefaultsSnippet(),
           onTimeOfDay: () => this.applyDay(sampleDayNight(this.day.timeOfDay)),
@@ -877,6 +880,15 @@ export class App {
   setHeadlight(on: boolean): void {
     this.headlightOn = on;
     this.applyDay(sampleDayNight(this.day.timeOfDay));
+    this.render();
+  }
+
+  getGear(): RiderGear {
+    return this.playerMesh.getGear();
+  }
+
+  setGear(gear: Partial<RiderGear>): void {
+    this.playerMesh.setGear(gear);
     this.render();
   }
 

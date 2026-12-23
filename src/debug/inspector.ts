@@ -1,3 +1,4 @@
+import type { RiderGear } from '../render/riderGear.ts';
 import type { App } from '../app.ts';
 import type { Mode7DefaultsSnapshot } from '../mode7Defaults.ts';
 import { whenTexturesReady } from '../render/loadTexture.ts';
@@ -76,6 +77,8 @@ export interface Mode7Inspector {
   /** 0 is midnight, 0.5 is noon. Wraps. */
   setTimeOfDay(time: number): void;
   setHeadlight(on: boolean): void;
+  /** Put rider gear on or take it off; pieces not named stay as they are. */
+  setGear(gear: Partial<RiderGear>): void;
   /** Debug: force one region everywhere, or `null` to follow the seed. Rebakes the world. */
   setRegion(kind: RegionKind | null): void;
   /** Advance `frames` frames using a fixed `dt` per frame (default 1/60). */
@@ -162,6 +165,7 @@ export function installInspector(app: App): Mode7Inspector {
     setHeadless: (h) => app.setHeadless(h),
     setTimeOfDay: (t) => app.setTimeOfDay(t),
     setHeadlight: (on) => app.setHeadlight(on),
+    setGear: (gear) => app.setGear(gear),
     setRegion: (kind) => app.setRegion(kind),
     tick: (frames = 1, dt = 1 / 60) => app.tick(frames, dt),
     dumpMesh: () => app.dumpMesh(),

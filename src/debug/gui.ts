@@ -13,6 +13,8 @@ import type { FlightParams } from '../player/flight.ts';
 import { BACKDROP_SWING_MODES, type SkyRig } from '../render/skyRig.ts';
 import type { TopDownView } from './topdownView.ts';
 import { HEADLIGHT_AIM_MODES, type HeadlightParams } from '../render/headlight.ts';
+import { GEAR_PIECES } from '../render/riderGear.ts';
+import type { GearPiece, RiderGear } from '../render/riderGear.ts';
 import { getBuildingSpawn, setBuildingSpawn } from '../world/buildings.ts';
 import { getForestTuning, setForestTuning } from '../render/forestField.ts';
 import { REGION_KINDS } from '../world/region.ts';
@@ -39,6 +41,8 @@ export function buildGui(opts: {
   headlight: HeadlightParams;
   isHeadlightOn: () => boolean;
   onHeadlight: (on: boolean) => void;
+  getGear: () => RiderGear;
+  onGear: (gear: Partial<RiderGear>) => void;
   /** Spawn and tree changes need the chunks, shrubs and buildings rebaked. */
   onRebakeScenery: () => void;
   /** The live values of every section, as a `src/mode7Defaults.ts` block. */
@@ -194,6 +198,21 @@ export function buildGui(opts: {
     .name('time of day')
     .onChange(() => opts.onTimeOfDay());
   day.add(opts.dayClock, 'dayLength', 30, 900, 1).name('day length (s)');
+
+  const gear = gui.addFolder('rider gear');
+  const gearLabels: Record<GearPiece, string> = {
+    backpack: 'backpack',
+    bedroll: 'bedroll + cup',
+    saddlebagLeft: 'left saddlebag',
+    saddlebagRight: 'right saddlebag',
+  };
+  const gearState = opts.getGear();
+  for (const piece of GEAR_PIECES) {
+    gear
+      .add(gearState, piece)
+      .name(gearLabels[piece])
+      .onChange((on: boolean) => opts.onGear({ [piece]: on }));
+  }
 
   const head = gui.addFolder('headlight');
   const hp = opts.headlight;
