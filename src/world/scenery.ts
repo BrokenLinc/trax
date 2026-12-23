@@ -1,6 +1,7 @@
 import { createRng, deriveSeed } from './rng.ts';
 import { makeNoise2D, type Noise2D } from './noise.ts';
 import type { RegionWeights } from './region.ts';
+import { wetnessAt } from './waterline.ts';
 
 export type SceneryKind =
   | 'shrub'
@@ -196,8 +197,13 @@ export function sceneryForRow(
 
   regionalPlants(seed, row, noise, w, plants);
 
-  // Rocks may sit on a face; everything that grows needs soil.
-  const rooted = plants.filter((p) => INERT.has(p.kind) || !onRock(height, row, p.localX));
+  // Rocks may sit on a face or in the shallows; everything that grows needs dry soil.
+  // The grass field plants the shore with reeds.
+  const rooted = plants.filter((p) => {
+    const wet = wetnessAt(height.at(row, p.localX));
+    if (INERT.has(p.kind)) return wet !== 'deep';
+    return wet === 'dry' && !onRock(height, row, p.localX);
+  });
   return rooted.map((plant) => ({
     kind: plant.kind,
     row,

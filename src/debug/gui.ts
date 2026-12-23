@@ -5,6 +5,7 @@ import type { ChaseCamera } from '../render/camera.ts';
 import type { SceneFog } from '../render/scene.ts';
 import type { TerrainMesh } from '../render/terrainMesh.ts';
 import type { WaterPlane } from '../render/waterPlane.ts';
+import { getWaterline, setWaterline } from '../world/waterline.ts';
 import type { World } from '../world/world.ts';
 import type { DebugDraw } from '../render/debugDraw.ts';
 import type { PlayerController } from '../player/controller.ts';
@@ -103,11 +104,18 @@ export function buildGui(opts: {
   visuals.add(pixels, 'contrast', 0, 1, 0.01).onChange(syncPixels);
   visuals.add(pixels, 'levels', 6, 64, 1).name('colour steps').onChange(syncPixels);
 
-  const wp = opts.water.getParams();
+  const wl = getWaterline();
+  // The plane follows the slider; replanting waits for the release, since it rebakes every chunk.
+  const replant = (): void => {
+    setWaterline(wl);
+    opts.onRebakeScenery();
+  };
   visuals
-    .add(wp, 'y', -200, 30, 0.5)
+    .add(wl, 'y', -200, 30, 0.5)
     .name('water height')
-    .onChange(() => opts.water.setParams(wp));
+    .onChange(() => opts.water.setParams({ ...opts.water.getParams(), y: wl.y }))
+    .onFinishChange(replant);
+  visuals.add(wl, 'treeClearM', 0, 30, 0.5).name('trees above water').onFinishChange(replant);
 
   const fog = gui.addFolder('fog');
   const fp = opts.sceneFog.getParams();

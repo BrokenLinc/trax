@@ -1,22 +1,15 @@
 import * as THREE from 'three';
-import { MODE7_DEFAULTS } from '../mode7Defaults.ts';
+import { DEFAULT_WATER_PARAMS } from '../world/waterline.ts';
 
-/** Tunable sea level exposed in MODE7_DEFAULTS / the debug UI. */
-export interface WaterParams {
-  /** Fixed sea level in scene space (metres). Below flattened road datum (~0). */
+export interface WaterPlaneParams {
+  /** Water level in scene space, metres. */
   y: number;
-}
-
-export interface WaterPlaneParams extends WaterParams {
   /** Edge length of the square plane in world units. */
   size: number;
 }
 
-/** @see MODE7_DEFAULTS.water in `src/mode7Defaults.ts` */
-export const DEFAULT_WATER_PARAMS: WaterParams = MODE7_DEFAULTS.water;
-
 export const DEFAULT_WATER_PLANE: WaterPlaneParams = {
-  ...DEFAULT_WATER_PARAMS,
+  y: DEFAULT_WATER_PARAMS.y,
   size: 2048,
 };
 
@@ -37,7 +30,7 @@ export class WaterPlane {
     this.geometry.rotateX(-Math.PI / 2);
 
     this.material = new THREE.MeshStandardMaterial({
-      color: 0x3a5a8a,
+      color: 0x2c6f78,
       roughness: 0.35,
       metalness: 0.1,
     });

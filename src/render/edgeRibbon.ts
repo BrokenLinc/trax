@@ -22,6 +22,12 @@ const WALL_CAP_M = 0.5;
 
 const TEX_W = EDGE_TILE_M * PX_PER_M;
 
+/** Texture rows of the wall's road face, then of its top. */
+const WALL_FACE_ROWS = Math.round(EDGE_HEIGHT_M.wall * PX_PER_M);
+const WALL_TOP_ROWS = Math.round(WALL_CAP_M * PX_PER_M);
+/** V where the face ends and the top begins. */
+const WALL_TOP_V = WALL_FACE_ROWS / (WALL_FACE_ROWS + WALL_TOP_ROWS);
+
 type Rgb = readonly [number, number, number];
 
 function put(data: Uint8Array, w: number, x: number, y: number, rgb: Rgb, a = 255): void {
@@ -71,12 +77,14 @@ export function paintGuardrail(): { data: Uint8Array; width: number; height: num
 
 /**
  * Dry-stone wall: irregular courses of warm grey stone with dark joints
- * and a cap course of upright stones. Fully opaque.
+ * and a cap course of upright stones. Fully opaque. The rows past
+ * `WALL_FACE_ROWS` are the wall's top seen from above: long slabs with faint
+ * seams, since the chase view squeezes the length and dark joints would strobe.
  */
 export function paintStoneWall(): { data: Uint8Array; width: number; height: number } {
   const w = TEX_W;
-  const h = Math.round(EDGE_HEIGHT_M.wall * PX_PER_M);
-  const data = new Uint8Array(w * h * 4);
+  const h = WALL_FACE_ROWS;
+  const data = new Uint8Array(w * (h + WALL_TOP_ROWS) * 4);
   const rng = createRng('edge-wall');
   const stones: Rgb[] = [
     [150, 140, 124],
@@ -126,17 +134,34 @@ export function paintStoneWall(): { data: Uint8Array; width: number; height: num
     }
     y += ch;
   }
-  return { data, width: w, height: h };
+  for (let x = 0; x < w; ) {
+    const sw = Math.min(w - x, 9 + Math.floor(rng() * 8));
+    const tone = Math.round((rng() - 0.5) * 14);
+    for (let dx = 0; dx < sw; dx++) {
+      for (let y = 0; y < WALL_TOP_ROWS; y++) {
+        const seam = dx === sw - 1 ? -26 : 0;
+        const worn = y === 0 ? 10 : y === WALL_TOP_ROWS - 1 ? -22 : 0;
+        const v = tone + seam + worn;
+        put(data, w, x + dx, h + y, [156 + v, 146 + v, 129 + v]);
+      }
+    }
+    x += sw;
+  }
+  return { data, width: w, height: h + WALL_TOP_ROWS };
 }
 
-function texture(painted: { data: Uint8Array; width: number; height: number }): THREE.DataTexture {
+function texture(
+  painted: { data: Uint8Array; width: number; height: number },
+  mipmaps = false,
+): THREE.DataTexture {
   const tex = new THREE.DataTexture(painted.data, painted.width, painted.height);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   tex.magFilter = THREE.NearestFilter;
-  tex.minFilter = THREE.NearestFilter;
-  tex.generateMipmaps = false;
+  tex.minFilter = mipmaps ? THREE.LinearMipmapLinearFilter : THREE.NearestFilter;
+  tex.generateMipmaps = mipmaps;
+  if (mipmaps) tex.anisotropy = 8;
   // Painted top-down and not flipped: row 0 is v = 0, which the quads put at the top edge.
   tex.flipY = false;
   tex.needsUpdate = true;
@@ -152,7 +177,8 @@ export function createEdgeMaterials(): Record<EdgeKind, THREE.MeshLambertMateria
       toneMapped: false,
     }),
     wall: new THREE.MeshLambertMaterial({
-      map: texture(paintStoneWall()),
+      // Opaque, so it can mip. A mipped rail would lose its posts to the alpha test.
+      map: texture(paintStoneWall(), true),
       side: THREE.DoubleSide,
       toneMapped: false,
     }),
@@ -223,6 +249,7 @@ export function bakeEdgeGeometries(
       const u0 = (r0 * bend.rowSpacing) / EDGE_TILE_M;
       const u1 = (r1 * bend.rowSpacing) / EDGE_TILE_M;
       const b = builder(kind);
+      const foot = kind === 'wall' ? WALL_TOP_V : 1;
       // The road face, lit from the road side.
       quad(
         b,
@@ -234,8 +261,8 @@ export function bakeEdgeGeometries(
         ],
         [-side, 0, 0],
         [
-          [u0, 1],
-          [u1, 1],
+          [u0, foot],
+          [u1, foot],
           [u1, 0],
           [u0, 0],
         ],
@@ -252,10 +279,10 @@ export function bakeEdgeGeometries(
           ],
           [0, 1, 0],
           [
-            [u0, 0],
-            [u1, 0],
-            [u1, 0.2],
-            [u0, 0.2],
+            [u0, WALL_TOP_V],
+            [u1, WALL_TOP_V],
+            [u1, 1],
+            [u0, 1],
           ],
         );
       }

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { bakeChunk, type ChunkParams } from '../src/render/chunkBaker.ts';
 import {
   GRASS_CLEARANCE_M,
-  bakeGrassGeometry,
+  bakeGrassGeometries,
   createGrassTuftTexture,
   grassKeepChance,
   grassPlacements,
@@ -73,7 +73,7 @@ describe('grass tufts', () => {
   it('bakes +Z quads whose roots sit on the depth sample', () => {
     const world = new World('mode7');
     const chunk = bakeChunk(world, 2, PARAMS);
-    const geometry = bakeGrassGeometry(world, chunk, PARAMS);
+    const geometry = bakeGrassGeometries(world, chunk, PARAMS).grass;
     expect(geometry).not.toBeNull();
     const position = geometry?.getAttribute('position');
     expect(position).toBeDefined();

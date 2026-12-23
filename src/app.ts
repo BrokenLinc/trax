@@ -23,6 +23,7 @@ import { getForestTuning } from './render/forestField.ts';
 import { buildingsInRange, getBuildingSpawn } from './world/buildings.ts';
 import { DEFAULT_HEADLIGHT, applyHeadlight, type HeadlightParams } from './render/headlight.ts';
 import { WaterPlane } from './render/waterPlane.ts';
+import { getWaterline } from './world/waterline.ts';
 import { shadowSunFrom } from './render/shadowMask.ts';
 import { DebugDraw } from './render/debugDraw.ts';
 import {
@@ -406,7 +407,7 @@ export class App {
         roadColSpacing: terrain.roadColSpacing,
         landscapeColSpacing: terrain.landscapeColSpacing,
       },
-      water: { y: this.water.getParams().y },
+      water: getWaterline(),
       player: { ...this.controller.getParams() },
       flight: { ...this.flightParams },
       headlight: { ...this.headlightParams },

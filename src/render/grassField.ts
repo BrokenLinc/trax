@@ -2,6 +2,7 @@ import * as THREE from 'three';
 
 import type { World } from '../world/world.ts';
 import { VALLEY_DROP_M, onRock } from '../world/scenery.ts';
+import { getWaterline, wetnessAt } from '../world/waterline.ts';
 import type { BakedChunk } from './chunkBaker.ts';
 import { cumulativeOffsetAt } from './bendMath.ts';
 import { latticeVertexY, meshLateralBounds, signedColFromWorldX } from './meshLattice.ts';
@@ -16,6 +17,12 @@ export const GRASS_CLEARANCE_M = 16;
 const GRASS_REACH_M = 150;
 
 const STEP_M = 1.25;
+
+/** Reeds grow in beds this many rows long, along this share of the shore. */
+const REED_BED_ROWS = 4;
+const REED_BED_SHARE = 0.7;
+const REED_KEEP = 0.6;
+
 const SINK_M = 0.16;
 
 const TUFT_W = 32;
@@ -46,6 +53,39 @@ export function createGrassTuftTexture(): THREE.DataTexture {
       if (y < blade.h - 6) plot(data, x + 1, y, rgb);
     }
   }
+  return tuftTexture(data);
+}
+
+/** Tall thin stems, some with a brown seed head. Same grid and roots as the grass tuft. */
+export function createReedTexture(): THREE.DataTexture {
+  const data = new Uint8Array(TUFT_W * TUFT_H * 4);
+  const stems: Array<{
+    x: number;
+    h: number;
+    lean: number;
+    rgb: [number, number, number];
+    head?: true;
+  }> = [
+    { x: 3, h: 30, lean: -1, rgb: [122, 128, 66] },
+    { x: 7, h: 43, lean: 0, rgb: [92, 112, 56], head: true },
+    { x: 10, h: 34, lean: 1, rgb: [148, 140, 78] },
+    { x: 14, h: 47, lean: 0, rgb: [104, 120, 60], head: true },
+    { x: 18, h: 38, lean: -1, rgb: [78, 100, 52] },
+    { x: 21, h: 41, lean: 1, rgb: [132, 130, 70], head: true },
+    { x: 26, h: 28, lean: 1, rgb: [96, 114, 58] },
+  ];
+  for (const stem of stems) {
+    for (let y = 0; y < stem.h; y++) {
+      const x = stem.x + Math.round((y / stem.h) * stem.lean * 3);
+      const head = stem.head && y > stem.h - 12 && y < stem.h - 3;
+      plot(data, x, y, head ? [98, 66, 42] : stem.rgb);
+      if (head || y < stem.h * 0.6) plot(data, x + 1, y, head ? [78, 52, 36] : stem.rgb);
+    }
+  }
+  return tuftTexture(data);
+}
+
+function tuftTexture(data: Uint8Array<ArrayBuffer>): THREE.DataTexture {
   const tex = new THREE.DataTexture(data, TUFT_W, TUFT_H);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.magFilter = THREE.NearestFilter;
@@ -98,6 +138,8 @@ export interface GrassTuft {
   width: number;
   flip: boolean;
   tint: number;
+  /** A reed clump at the waterline instead of grass. */
+  reed: boolean;
 }
 
 const TINTS = [0xffffff, 0xd5e6c4, 0xf0e2b8, 0xc5d6b0] as const;
@@ -115,6 +157,7 @@ export function grassPlacements(opts: {
   const reach = Math.min(GRASS_REACH_M, opts.maxX);
   if (reach <= GRASS_CLEARANCE_M) return [];
   const salt = seedSalt(opts.seed);
+  const waterY = getWaterline().y;
   const length = (opts.rowEnd - opts.rowStart) * opts.rowSpacing;
   const out: GrassTuft[] = [];
   let iz = 0;
@@ -132,17 +175,24 @@ export function grassPlacements(opts: {
         const tuftRow = row + jz / opts.rowSpacing;
         if (tuftRow < opts.rowStart || tuftRow >= opts.rowEnd) continue;
         const groundY = opts.ground.at(tuftRow, localX);
-        if (cell > grassKeepChance(groundY, roadY)) continue;
+        const wet = wetnessAt(groundY);
+        if (wet === 'deep') continue;
+        // Beds with gaps between them, so open water still reaches the bank.
+        const bed = hash(Math.floor(tuftRow / REED_BED_ROWS), side * 41, salt + 7);
+        const reed = wet === 'shore' && bed < REED_BED_SHARE;
+        if (wet === 'shore' && !reed && groundY < waterY) continue;
+        if (cell > (reed ? REED_KEEP : grassKeepChance(groundY, roadY))) continue;
         if (onRock(opts.ground, tuftRow, localX)) continue;
         const hRand = hash(iz, side * 7 + Math.round(localX), salt + 4);
-        const height = 0.48 + hRand * 0.7;
+        const height = reed ? 1.6 + hRand * 1.2 : 0.48 + hRand * 0.7;
         out.push({
           localX,
           row: tuftRow,
           height,
-          width: height * (1.15 + hRand * 0.55),
+          width: reed ? height * 0.7 : height * (1.15 + hRand * 0.55),
           flip: hash(iz, side, salt + 5) < 0.5,
           tint: TINTS[Math.floor(hash(iz, side * 3, salt + 6) * TINTS.length)] ?? 0xffffff,
+          reed,
         });
       }
     }
@@ -153,10 +203,10 @@ export function grassPlacements(opts: {
 
 /**
  * +Z-facing tuft quads in the chunk's local frame, so they inherit the
- * chunk's bend and the world-root shear. Empty when the mesh does not
- * reach past the dirt shoulder.
+ * chunk's bend and the world-root shear. A field is null when it has no
+ * tufts, as when the mesh does not reach past the dirt shoulder.
  */
-export function bakeGrassGeometry(
+export function bakeGrassGeometries(
   world: World,
   baked: BakedChunk,
   params: {
@@ -165,7 +215,7 @@ export function bakeGrassGeometry(
     roadColSpacing: number;
     landscapeColSpacing: number;
   },
-): THREE.BufferGeometry | null {
+): { grass: THREE.BufferGeometry | null; reeds: THREE.BufferGeometry | null } {
   const bounds = meshLateralBounds(params.cols, params.roadColSpacing, params.landscapeColSpacing);
   const cache = new Map<number, number>();
   const sample = (row: number, col: number): number => {
@@ -206,8 +256,23 @@ export function bakeGrassGeometry(
     ground,
   });
   const tufts = mowAroundBuildings(placed, world, baked.rowStart, baked.rowEnd, params);
-  if (tufts.length === 0) return null;
+  const bake = (reed: boolean): THREE.BufferGeometry | null =>
+    tuftGeometry(
+      tufts.filter((t) => t.reed === reed),
+      ground,
+      baked,
+      params.rowSpacing,
+    );
+  return { grass: bake(false), reeds: bake(true) };
+}
 
+function tuftGeometry(
+  tufts: readonly GrassTuft[],
+  ground: GrassGround,
+  baked: BakedChunk,
+  rowSpacing: number,
+): THREE.BufferGeometry | null {
+  if (tufts.length === 0) return null;
   const positions = new Float32Array(tufts.length * 4 * 3);
   const uvs = new Float32Array(tufts.length * 4 * 2);
   const colors = new Float32Array(tufts.length * 4 * 3);
@@ -216,7 +281,7 @@ export function bakeGrassGeometry(
     const phi = cumulativeOffsetAt(tuft.row, baked.rowStart, baked.bends, baked.prefix);
     const x = tuft.localX + phi;
     const y = ground.at(tuft.row, tuft.localX);
-    const z = -(tuft.row - baked.rowStart) * params.rowSpacing;
+    const z = -(tuft.row - baked.rowStart) * rowSpacing;
     const hw = tuft.width * 0.5;
     const left = tuft.flip ? hw : -hw;
     const right = tuft.flip ? -hw : hw;

@@ -11,6 +11,7 @@ import { loadColorTexture } from './loadTexture.ts';
 import { CARD_GAIN, depthHeight } from './spriteLayer.ts';
 import { BUILDING_TREE_MARGIN_M, buildingsInRange, insideBuildingLot } from '../world/buildings.ts';
 import { onRock } from '../world/scenery.ts';
+import { treesGrowAt } from '../world/waterline.ts';
 import type { RegionKind, RegionWeights } from '../world/region.ts';
 
 /** Trees start just past the dirt shoulder, close enough that the road is not a corridor. */
@@ -292,7 +293,7 @@ export function bakeForestGeometries(
   return out;
 }
 
-/** The trees one chunk holds, after the rock and building-lot filters. */
+/** The trees one chunk holds, after the water, rock and building-lot filters. */
 export function forestTreesForChunk(
   world: World,
   baked: BakedChunk,
@@ -314,7 +315,9 @@ export function forestTreesForChunk(
     region: world.region,
   });
   // A tree needs soil under it and a few metres around it, or it stands on the face or the lip.
-  const rooted = placed.filter((t) => !onRock(ground, t.row, t.localX, TREE_ROOT_M));
+  const rooted = placed.filter(
+    (t) => treesGrowAt(ground.at(t.row, t.localX)) && !onRock(ground, t.row, t.localX, TREE_ROOT_M),
+  );
   return clearBuildingLots(rooted, world, baked.rowStart, baked.rowEnd, params);
 }
 

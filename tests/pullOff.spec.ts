@@ -88,6 +88,7 @@ describe('mowAroundBuildings', () => {
       width: 1.2,
       flip: false,
       tint: 0xffffff,
+      reed: false,
     });
     const behind = real.side * (real.frontM + shack.depthM + 2);
     const tufts = [

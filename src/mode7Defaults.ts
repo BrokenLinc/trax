@@ -4,7 +4,7 @@ import type { HeadlightParams } from './render/headlight.ts';
 import type { BuildingSpawnParams } from './world/buildings.ts';
 import type { ChaseCameraParams } from './render/camera.ts';
 import type { SceneFogParams } from './render/scene.ts';
-import type { WaterParams } from './render/waterPlane.ts';
+import type { WaterParams } from './world/waterline.ts';
 import type { BendFieldParams } from './world/bendField.ts';
 import type { DepthMapParams } from './world/depthMap.ts';
 import type { WorldParams } from './world/world.ts';
@@ -101,7 +101,9 @@ export const MODE7_DEFAULTS: {
     landscapeColSpacing: 50,
   },
   water: {
-    y: -147.5,
+    // Just under the road's lowest dip. See `WaterParams`.
+    y: -20,
+    treeClearM: 5,
   },
   player: {
     accel: 7,
@@ -240,7 +242,7 @@ function formatTerrainInner(p: TerrainMeshSpacingParams): string {
 }
 
 function formatWaterInner(p: WaterParams): string {
-  return [`    y: ${numLiteral(p.y)},`].join('\n');
+  return [`    y: ${numLiteral(p.y)},`, `    treeClearM: ${numLiteral(p.treeClearM)},`].join('\n');
 }
 
 function formatPlayerInner(p: PlayerParams): string {

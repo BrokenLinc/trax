@@ -143,6 +143,9 @@ shader:
   bearing, quantised so it reads as pixels and gold at low sun.
 - **Shore foam** in the terrain shader: a broken band wherever terrain height
   is within about 1 m of the water level.
+- **Done early:** one level of −20 m everywhere (`src/world/waterline.ts`), just
+  under the road's lowest dip. Trees keep 5 m above it and reeds line the shore.
+  The per-region level below is still open.
 - **Sea level per region.** Coast lifts the water to around −30 m so the cliff
   falls into it; other regions keep it out of reach. The level crossfades with
   the region weights, which stay hidden by fog.
