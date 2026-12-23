@@ -82,6 +82,12 @@ const HUE_DEGREES: Record<SceneryKind, readonly number[]> = {
   nurseLog: [0],
 };
 
+/**
+ * Every other sprite is painted with light from the left. These are mirrored to
+ * match; nothing is mirrored for variety, since that turns the light around.
+ */
+const PAINTED_FROM_RIGHT: ReadonlySet<SceneryKind> = new Set(['post']);
+
 const KINDS = Object.keys(SPRITE_URL) as SceneryKind[];
 
 export interface SpriteAnchor {
@@ -357,7 +363,11 @@ export class SpriteLayer {
       );
       mesh.visible = true;
       mesh.position.set(posed.x, posed.y, posed.z);
-      mesh.scale.set(posed.flip ? -posed.width : posed.width, posed.height, 1);
+      mesh.scale.set(
+        PAINTED_FROM_RIGHT.has(inst.kind) ? -posed.width : posed.width,
+        posed.height,
+        1,
+      );
       mesh.rotation.set(0, 0, 0);
       mesh.quaternion.identity();
     }
@@ -408,7 +418,6 @@ export interface SceneryPlacement {
   z: number;
   width: number;
   height: number;
-  flip: boolean;
 }
 
 /**
@@ -438,6 +447,5 @@ export function sceneryPlacement(
     z: -inst.row * rowSpacing,
     width,
     height,
-    flip: inst.flip,
   };
 }

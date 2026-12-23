@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
-import { DEFAULT_HEADLIGHT, headlightPose, type HeadlightParams } from '../src/render/headlight.ts';
+import * as THREE from 'three';
+
+import {
+  DEFAULT_HEADLIGHT,
+  applyHeadlight,
+  headlightPose,
+  type HeadlightParams,
+} from '../src/render/headlight.ts';
 
 const params = (mode: HeadlightParams['aimMode']): HeadlightParams => ({
   ...DEFAULT_HEADLIGHT,
@@ -51,5 +58,18 @@ describe('headlightPose', () => {
     // Downhill mirrors it.
     const drop = headlightPose(p, 5, (m) => 5 - 0.25 * m);
     expect(drop.target.y - 5).toBeLessThan(p.aimHeight);
+  });
+});
+
+describe('applyHeadlight', () => {
+  it('dims to nothing without hiding, so switching on never recompiles shaders', () => {
+    const head = new THREE.SpotLight();
+    const tail = new THREE.SpotLight();
+    for (const on of [false, true, false]) {
+      applyHeadlight(head, tail, { ...DEFAULT_HEADLIGHT }, on, 0, flat);
+      expect(head.visible && tail.visible).toBe(true);
+      expect(head.intensity > 0).toBe(on);
+      expect(tail.intensity > 0).toBe(on);
+    }
   });
 });

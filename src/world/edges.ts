@@ -83,14 +83,32 @@ export function edgeRows(opts: {
   return out;
 }
 
-/** Riding limits after any structure at `row`: stop short of it on its side. */
-export function edgeRideLimits(edges: EdgeRows, row: number): { minX: number; maxX: number } {
-  const i = Math.floor(row) - edges.rowStart;
-  const hit = (list: (EdgeKind | null)[]): boolean =>
-    Boolean(list[i] ?? null) || Boolean(list[i + 1] ?? null);
+/**
+ * Rows over which the riding limit closes in ahead of a structure, and opens
+ * again behind it. About as long as a pull-off's own exit lane.
+ */
+export const EDGE_GUIDE_ROWS = 9;
+
+/**
+ * Riding limits at a fractional `row`. Beside a structure the bike stops short
+ * of it; coming up to one, the limit eases in from `openM`, so riding out of a
+ * pull-off steers the bike back onto the road before the wall resumes.
+ * `edges` should cover `EDGE_GUIDE_ROWS` + 1 rows either side of `row`.
+ */
+export function edgeRideLimits(
+  edges: EdgeRows,
+  row: number,
+  openM: number,
+): { minX: number; maxX: number } {
   const limit = EDGE_X_M - EDGE_RIDE_GAP_M;
-  return {
-    minX: hit(edges.left) ? -limit : -Infinity,
-    maxX: hit(edges.right) ? limit : Infinity,
+  const reach = (list: (EdgeKind | null)[]): number => {
+    let nearest = EDGE_GUIDE_ROWS;
+    for (let i = 0; i < list.length; i++) {
+      // A structure row also closes the row step on each side of it.
+      if (list[i]) nearest = Math.min(nearest, Math.abs(row - (edges.rowStart + i)) - 1);
+    }
+    const t = Math.max(0, nearest) / EDGE_GUIDE_ROWS;
+    return limit + Math.max(0, openM - limit) * t * t * (3 - 2 * t);
   };
+  return { minX: -reach(edges.left), maxX: reach(edges.right) };
 }

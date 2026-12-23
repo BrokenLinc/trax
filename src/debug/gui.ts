@@ -274,7 +274,7 @@ export function buildGui(opts: {
   trees.add(ft, 'hueScale', 0, 2, 0.05).name('autumn hue').onFinishChange(syncTrees);
   trees.add(ft, 'shadeSpread', 0, 1, 0.01).name('shade spread').onFinishChange(syncTrees);
   trees.add(ft, 'tiltDeg', 0, 30, 0.5).name('max tilt (deg)').onFinishChange(syncTrees);
-  trees.add(ft, 'flipChance', 0, 1, 0.01).name('flip chance').onFinishChange(syncTrees);
+  trees.add(ft, 'stretch', 0, 0.4, 0.01).name('width variety').onFinishChange(syncTrees);
 
   const chase = gui.addFolder('chase camera');
   const cp = opts.chaseCamera.getParams();

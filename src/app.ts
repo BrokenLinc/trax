@@ -32,7 +32,7 @@ import {
   signedColFromWorldX,
   type MeshLateralBounds,
 } from './render/meshLattice.ts';
-import { easementBounds } from './render/roadEasement.ts';
+import { ROAD_EASEMENT_M, easementBounds } from './render/roadEasement.ts';
 import { PlayerController } from './player/controller.ts';
 import { DEFAULT_FLIGHT, stepFlight, type FlightParams } from './player/flight.ts';
 import { createPlayerState, type PlayerState } from './player/state.ts';
@@ -52,7 +52,7 @@ import {
 } from './debug/inspector.ts';
 import { formatMode7DefaultsModuleSnippet, type Mode7DefaultsSnapshot } from './mode7Defaults.ts';
 import type { RegionKind } from './world/region.ts';
-import { edgeRideLimits, edgeRows, type EdgeRows } from './world/edges.ts';
+import { EDGE_GUIDE_ROWS, edgeRideLimits, edgeRows, type EdgeRows } from './world/edges.ts';
 import { depthHeight } from './render/spriteLayer.ts';
 
 const CAMERA_DIAGNOSE_HINTS = [
@@ -599,7 +599,7 @@ export class App {
 
   /** Asphalt and dirt shoulder only: the bike never reaches the grass. */
   /**
-   * Edge structures at `row` and the next, recomputed only when the row,
+   * Edge structures around `row`, as far as they guide the bike, recomputed only when the row,
    * the world or the mesh spacing changes. The key carries all three.
    */
   private edgesNear(row: number): EdgeRows {
@@ -611,9 +611,9 @@ export class App {
     const edges = edgeRows({
       region: this.world.region,
       height: ground,
-      buildings: buildingsInRange(this.world.getSeed(), row - 16, row + 16, ground, tp.rowSpacing),
-      rowStart: row,
-      rowEnd: row + 1,
+      buildings: buildingsInRange(this.world.getSeed(), row - 28, row + 28, ground, tp.rowSpacing),
+      rowStart: row - EDGE_GUIDE_ROWS - 1,
+      rowEnd: row + EDGE_GUIDE_ROWS + 2,
       rowSpacing: tp.rowSpacing,
     });
     this.edgeCache = { key, edges };
@@ -627,9 +627,9 @@ export class App {
     const easement = easementBounds(
       meshLateralBounds(tp.cols, tp.roadColSpacing, tp.landscapeColSpacing),
     );
-    // A wall or guardrail on either side stops the bike before it.
-    const row = Math.floor(this.player.distance);
-    const limits = edgeRideLimits(this.edgesNear(row), row);
+    // A wall or guardrail on either side stops the bike before it, and guides it in on approach.
+    const row = this.player.distance;
+    const limits = edgeRideLimits(this.edgesNear(Math.floor(row)), row, ROAD_EASEMENT_M);
     return {
       minX: Math.max(easement.minX, limits.minX),
       maxX: Math.min(easement.maxX, limits.maxX),

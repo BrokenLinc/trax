@@ -161,7 +161,7 @@ export const MODE7_DEFAULTS: {
     hueScale: 0.65,
     shadeSpread: 0.24,
     tiltDeg: 5,
-    flipChance: 0.5,
+    stretch: 0.1,
   },
 };
 
@@ -306,7 +306,7 @@ function formatForestInner(p: ForestTuning): string {
     `    hueScale: ${numLiteral(p.hueScale)},`,
     `    shadeSpread: ${numLiteral(p.shadeSpread)},`,
     `    tiltDeg: ${numLiteral(p.tiltDeg)},`,
-    `    flipChance: ${numLiteral(p.flipChance)},`,
+    `    stretch: ${numLiteral(p.stretch)},`,
   ].join('\n');
 }
 

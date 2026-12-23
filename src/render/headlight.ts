@@ -90,7 +90,12 @@ export function headlightPose(
   };
 }
 
-/** Push `params` onto the two spot lights for a bike at height `y`. */
+/**
+ * Push `params` onto the two spot lights for a bike at height `y`. Off means
+ * zero intensity, never `visible = false`: the number of visible lights is
+ * compiled into every lit shader, so hiding one stalls the game for a second
+ * the first time it comes back.
+ */
 export function applyHeadlight(
   head: THREE.SpotLight,
   tail: THREE.SpotLight,
@@ -101,7 +106,6 @@ export function applyHeadlight(
 ): void {
   head.color.setHex(params.color);
   head.intensity = on ? params.intensity : 0;
-  head.visible = on;
   head.distance = params.range;
   head.angle = THREE.MathUtils.degToRad(params.coneDeg);
   head.penumbra = params.penumbra;
@@ -112,7 +116,6 @@ export function applyHeadlight(
 
   tail.color.setHex(params.tailColor);
   tail.intensity = on ? params.tailIntensity : 0;
-  tail.visible = on;
   tail.distance = params.tailRange;
   // Mostly down, biased behind the tire. A level beam faces the camera and
   // misses the frame; this still points backward and lays a wide pool on

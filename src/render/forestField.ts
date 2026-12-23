@@ -155,8 +155,11 @@ export interface ForestTuning {
   shadeSpread: number;
   /** Maximum lean either way, degrees. */
   tiltDeg: number;
-  /** Chance a tree's sprite is mirrored. */
-  flipChance: number;
+  /**
+   * Per-tree width change either way, as a fraction. Trees are never mirrored for
+   * variety: every sprite is painted with light from the left.
+   */
+  stretch: number;
 }
 
 /** @see MODE7_DEFAULTS.forest in `src/mode7Defaults.ts` */
@@ -181,7 +184,6 @@ export interface ForestTree {
   row: number;
   height: number;
   width: number;
-  flip: boolean;
   /** Foliage hue rotation in degrees, unique to this tree. */
   hue: number;
   /** Brightness multiply, kept near 1 so it does not repaint the hue. */
@@ -247,14 +249,14 @@ export function forestPlacements(opts: {
         const hueSpan = FOREST_HUE[kind];
         const hueT = hash(iz, side * 17 + Math.round(localX * 3), salt + 8);
         const shadeT = hash(iz, side * 19 + Math.round(treeRow), salt + 9);
+        const stretchT = hash(iz, side * 37 + Math.round(localX), salt + 5);
         const tiltT = hash(iz, side * 23 + Math.round(localX), salt + 11);
         out.push({
           kind,
           localX,
           row: treeRow,
           height,
-          width: height * ASPECT[kind],
-          flip: hash(iz, side, salt + 5) < t.flipChance,
+          width: height * ASPECT[kind] * (1 + (stretchT - 0.5) * 2 * t.stretch),
           hue: (hueSpan.min + hueT * (hueSpan.max - hueSpan.min)) * t.hueScale,
           shade: 1 + (shadeT - 0.5) * t.shadeSpread,
           tilt: (tiltT - 0.5) * 2 * t.tiltDeg,
@@ -468,8 +470,8 @@ function bakeKind(
     const z = -(tree.row - bend.rowStart) * bend.rowSpacing;
     const sink = SINK[tree.kind];
     const hw = tree.width * 0.5;
-    const left = tree.flip ? hw : -hw;
-    const right = tree.flip ? -hw : hw;
+    const left = -hw;
+    const right = hw;
     const tilt = (tree.tilt * Math.PI) / 180;
     const c = Math.cos(tilt);
     const s = Math.sin(tilt);

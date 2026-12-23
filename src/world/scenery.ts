@@ -49,8 +49,6 @@ export interface SceneryInstance {
   localX: number;
   /** Sprite height in metres. */
   height: number;
-  /** Mirror the card on X. The plane still faces world +Z. */
-  flip: boolean;
   /** Index into this kind's hue stops. A grove shares one value. */
   hue: number;
 }
@@ -209,7 +207,6 @@ export function sceneryForRow(
     row,
     localX: plant.localX,
     height: plant.height,
-    flip: plant.kind === 'post' || plant.kind === 'rock' ? false : rng() < 0.5,
     hue: plant.hue,
   }));
 }

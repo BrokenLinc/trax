@@ -73,11 +73,15 @@ const NOON_AMBIENT = 0xd7dee6;
  */
 const NIGHT_MOUNTAIN = rgb(0.12, 0.14, 0.25);
 
+/** Share of the dusk light left in the dead of night. The headlight does the rest. */
+const DEEP_NIGHT_FILL = 0.12;
+const DEEP_NIGHT_HAZE = 0.3;
+
 const MIDNIGHT: Omit<Stop, 't'> = {
   sky: rgb(0.04, 0.06, 0.16),
-  cloud: rgb(0.16, 0.18, 0.32),
-  skyTop: rgb(0.04, 0.07, 0.17),
-  skyLow: rgb(0.13, 0.18, 0.32),
+  cloud: rgb(0.05, 0.06, 0.13),
+  skyTop: rgb(0.015, 0.025, 0.075),
+  skyLow: rgb(0.04, 0.06, 0.13),
 };
 
 const STOPS: readonly Stop[] = [
@@ -154,7 +158,11 @@ export function sampleDayNight(time: number): DayNightSample {
   const lightGel = skyLightTint(painted.sky, 0.85);
   const mountainGel = skyLightTint(painted.sky, 0.8);
   const mountainsLit = smoothstep(-0.45, 0.12, elevation);
-  const horizon = lerpColor(NIGHT_MOUNTAIN, mountainGel, mountainsLit);
+  // Dusk stays rideable without a lamp; the hours around midnight do not.
+  const deep = smoothstep(-0.3, -0.85, elevation);
+  const haze = lerpColor(NIGHT_MOUNTAIN, mountainGel, mountainsLit);
+  const horizon = lerpColor(haze, scaleColor(haze, DEEP_NIGHT_HAZE), deep);
+  const nightFill = 1 - (1 - DEEP_NIGHT_FILL) * deep;
   return {
     time: t,
     sunElevation: elevation,
@@ -183,13 +191,13 @@ export function sampleDayNight(time: number): DayNightSample {
       y: Math.max(0, -elevation) * 36 + 4,
       z: -8,
       color: rgb(0.72, 0.8, 0.98),
-      intensity: moon * 0.4,
+      intensity: moon * 0.4 * nightFill,
     },
     ambient: {
       color: multiplyColor(hexColor(NOON_AMBIENT), lightGel),
       // Lambert divides light by π, so about 3 in total shows a surface at its painted
       // colour. The sky and clouds are unlit; below that the land looks underexposed.
-      intensity: 0.32 + 1.54 * day,
+      intensity: (0.32 + 1.54 * day) * nightFill,
     },
   };
 }
@@ -230,6 +238,10 @@ function skyLightTint(sky: DayColor, amount: number): DayColor {
 
 function multiplyColor(a: DayColor, b: DayColor): DayColor {
   return { r: a.r * b.r, g: a.g * b.g, b: a.b * b.b };
+}
+
+function scaleColor(a: DayColor, k: number): DayColor {
+  return { r: a.r * k, g: a.g * k, b: a.b * k };
 }
 
 function lerpColor(a: DayColor, b: DayColor, u: number): DayColor {

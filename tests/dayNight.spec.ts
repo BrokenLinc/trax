@@ -36,6 +36,15 @@ describe('dayNight', () => {
     expect(night.fog.r).toBeLessThan(0.2);
   });
 
+  it('is near black around midnight but leaves dusk rideable', () => {
+    const land = (t: number): number => {
+      const s = sampleDayNight(t);
+      return s.ambient.intensity + s.moonLight.intensity;
+    };
+    expect(land(0)).toBeLessThan(land(0.5) * 0.06);
+    expect(land(0.8)).toBeGreaterThan(land(0) * 4);
+  });
+
   it('wraps the clock', () => {
     expect(wrapDayTime(1)).toBe(0);
     expect(wrapDayTime(-0.25)).toBeCloseTo(0.75);
