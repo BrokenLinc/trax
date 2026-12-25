@@ -12,7 +12,8 @@ import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import sharp from 'sharp';
 
-const RAW = resolve('assets/src');
+import { artSource } from './artSource.ts';
+
 const OUT = resolve('public/sprites/rider');
 /** Sprite height in pixels. The licence plate is about 16 wide at this size. */
 const HEIGHT = 120;
@@ -38,7 +39,7 @@ interface Raw {
 }
 
 async function load(name: string): Promise<Raw> {
-  const { data, info } = await sharp(resolve(RAW, name))
+  const { data, info } = await sharp(artSource(name))
     .ensureAlpha()
     .raw()
     .toBuffer({ resolveWithObject: true });

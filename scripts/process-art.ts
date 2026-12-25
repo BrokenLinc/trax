@@ -2,7 +2,8 @@ import { mkdir } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import sharp from 'sharp';
 
-const RAW = resolve('assets/src');
+import { artSource } from './artSource.ts';
+
 const PUBLIC = resolve('public');
 
 type Channels = 4;
@@ -271,29 +272,29 @@ async function main(): Promise<void> {
   if (only) {
     for (const [src, dest, height, style] of CUTOUTS) {
       const name = dest.replace(/^sprites\//, '').replace(/\.png$/, '');
-      if (only.has(name)) await keyMagenta(resolve(RAW, src), resolve(PUBLIC, dest), height, style);
+      if (only.has(name)) await keyMagenta(artSource(src), resolve(PUBLIC, dest), height, style);
     }
     if (only.has('rock-face')) await rockFace();
     return;
   }
   await seamless(
-    resolve(RAW, 'road-atlas.jpg'),
+    artSource('road-atlas.jpg'),
     resolve(PUBLIC, 'terrain-chunk-surface.png'),
     'v',
     1024,
     320,
   );
   await seamless(
-    resolve(RAW, 'ground-forest.jpg'),
+    artSource('ground-forest.jpg'),
     resolve(PUBLIC, 'textures/ground-forest.png'),
     'both',
     1024,
   );
   await rockFace();
-  await skyCopy(resolve(RAW, 'sky-gradient.jpg'), resolve(PUBLIC, 'sprites/sky.png'));
+  await skyCopy(artSource('sky-gradient.jpg'), resolve(PUBLIC, 'sprites/sky.png'));
 
   for (const [src, dest, height, style] of CUTOUTS) {
-    await keyMagenta(resolve(RAW, src), resolve(PUBLIC, dest), height, style);
+    await keyMagenta(artSource(src), resolve(PUBLIC, dest), height, style);
   }
   await logMountainFog(resolve(PUBLIC, 'sprites/horizon.png'));
 }
@@ -301,7 +302,7 @@ async function main(): Promise<void> {
 /** The cliff tile, at its on-screen texel count. */
 async function rockFace(): Promise<void> {
   await seamless(
-    resolve(RAW, 'rock-face-raw.png'),
+    artSource('rock-face-raw.png'),
     resolve(PUBLIC, 'textures/rock-face.png'),
     'both',
     192,

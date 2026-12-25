@@ -26,6 +26,9 @@ exact.
 - `src/app.ts` — owns the loop and exposes the inspector surface.
 - `src-tauri/` — Tauri 2 desktop shell. Loads the Vite build.
 - `scripts/` — headless Playwright runners (snapshot, introspect, perf).
+- `assets/src/` — small art originals, committed. `assets/local/` — large
+  originals (`raw/`) and preview renders (`previews/`), gitignored. Put any new
+  large image there; the art scripts read originals from both.
 - `tests/` — Vitest specs for the math and the world layer.
 
 ## The verification gate

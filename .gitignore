@@ -13,6 +13,9 @@ coverage/
 playwright-report/
 .playwright/
 
+# Large art: generated originals and preview renders. Local only, not backed up by git.
+assets/local/
+
 # Tauri / Rust
 src-tauri/target/
 src-tauri/gen/schemas/
