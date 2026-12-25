@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest';
+
+import { buildingPoi } from '../src/render/buildingLayer.ts';
+import { MODE7_DEFAULTS } from '../src/mode7Defaults.ts';
+import { BUILDING_SHAPES, type BuildingInstance } from '../src/world/buildings.ts';
+import { DEFAULT_POI, poiDistanceM, poiStage } from '../src/world/pointsOfInterest.ts';
+
+const params = { enabled: true, dotRangeM: 300, distanceRangeM: 100 };
+
+describe('poiStage', () => {
+  it('shows nothing, then a dot, then the distance, as the rider closes in', () => {
+    expect(poiStage(301, params)).toBe('hidden');
+    expect(poiStage(300, params)).toBe('dot');
+    expect(poiStage(101, params)).toBe('dot');
+    expect(poiStage(100, params)).toBe('distance');
+    expect(poiStage(0, params)).toBe('distance');
+  });
+
+  it('never shows a distance without its dot, even with the ranges swapped', () => {
+    const swapped = { ...params, dotRangeM: 100, distanceRangeM: 300 };
+    expect(poiStage(200, swapped)).toBe('hidden');
+    expect(poiStage(100, swapped)).toBe('distance');
+  });
+
+  it('hides everything when switched off', () => {
+    expect(poiStage(10, { ...params, enabled: false })).toBe('hidden');
+  });
+
+  it('defaults to a dot range wider than the distance range', () => {
+    expect(DEFAULT_POI).toEqual(MODE7_DEFAULTS.poi);
+    expect(DEFAULT_POI.dotRangeM).toBeGreaterThan(DEFAULT_POI.distanceRangeM);
+  });
+});
+
+describe('poiDistanceM', () => {
+  it('measures metres along and across the road, ahead or behind', () => {
+    const poi = { row: 110, localX: 18 };
+    expect(poiDistanceM(poi, 110, 0, 4)).toBeCloseTo(18, 9);
+    expect(poiDistanceM(poi, 104, -14, 4)).toBeCloseTo(40, 9);
+    expect(poiDistanceM(poi, 116, -14, 4)).toBeCloseTo(40, 9);
+  });
+});
+
+describe('buildingPoi', () => {
+  it('sits over the middle of the shack, above the ridge, on its own side', () => {
+    const shape = BUILDING_SHAPES.shack;
+    const flat = { at: () => 5 };
+    const left: BuildingInstance = { design: 'shack', row: 100, side: -1, frontM: 15 };
+    const poi = buildingPoi(left, flat, 4);
+    expect(poi.row).toBeCloseTo(100 + shape.lengthM / 8, 9);
+    expect(poi.localX).toBeCloseTo(-(15 + shape.depthM / 2), 9);
+    expect(poi.y).toBeGreaterThan(5 + shape.wallM + shape.ridgeM);
+    expect(buildingPoi({ ...left, side: 1 }, flat, 4).id).not.toBe(poi.id);
+  });
+});

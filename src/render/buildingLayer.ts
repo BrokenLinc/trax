@@ -18,6 +18,7 @@ import {
 import { loadColorTexture } from './loadTexture.ts';
 import { rowBreaks } from './meshLattice.ts';
 import { latticeHeight, makePullOffMesh } from './pullOffDecal.ts';
+import type { PointOfInterest } from '../world/pointsOfInterest.ts';
 import { pullOffFor } from '../world/pullOff.ts';
 import { BULB_OUT_M, StoopLights } from './stoopLight.ts';
 import { depthHeight, type SpriteAnchor } from './spriteLayer.ts';
@@ -27,6 +28,8 @@ const BUILDING_ROWS_AHEAD = 120;
 const BUILDING_ROWS_BEHIND = 18;
 /** Walls run this far below the lowest ground so a slope never shows a gap. */
 const FOUNDATION_SINK_M = 0.4;
+/** A marker floats this far above the ridge, clear of the roof up close. */
+const POI_LIFT_M = 0.8;
 /** The roof sprite tiles every this many metres. */
 const ROOF_TILE_M = 2;
 
@@ -308,9 +311,26 @@ function partMaterial(url: string, repeat: boolean, glowUrl?: string): THREE.Mes
   return mat;
 }
 
+/** The marker for a building: the middle of its plan, just above the ridge. */
+export function buildingPoi(
+  building: BuildingInstance,
+  height: SceneryHeight,
+  rowSpacing: number,
+): PointOfInterest {
+  const shape = BUILDING_SHAPES[building.design];
+  const floor = shackFloor(footprintGround(building, height, rowSpacing));
+  return {
+    id: keyOf(building),
+    row: building.row + shape.lengthM / 2 / rowSpacing,
+    localX: building.side * (building.frontM + shape.depthM / 2),
+    y: floor + shape.wallM + shape.ridgeM + POI_LIFT_M,
+  };
+}
+
 interface LiveBuilding {
   building: BuildingInstance;
   mesh: THREE.Mesh;
+  poi: PointOfInterest;
 }
 
 const keyOf = (b: BuildingInstance): string => `${b.design}:${b.row}:${b.side}`;
@@ -366,6 +386,11 @@ export class BuildingLayer {
   /** Buildings currently in the window, for the inspector. */
   getInstances(): BuildingInstance[] {
     return [...this.live.values()].map((l) => ({ ...l.building }));
+  }
+
+  /** Every building in the window, marked above the middle of its roof. */
+  getPointsOfInterest(): PointOfInterest[] {
+    return [...this.live.values()].map((l) => l.poi);
   }
 
   update(playerRow: number): void {
@@ -427,7 +452,7 @@ export class BuildingLayer {
       if (this.live.has(key)) continue;
       const mesh = this.makeMesh(building, height, params);
       this.group.add(mesh);
-      this.live.set(key, { building, mesh });
+      this.live.set(key, { building, mesh, poi: buildingPoi(building, height, params.rowSpacing) });
     }
   }
 

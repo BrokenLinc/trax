@@ -20,6 +20,8 @@ import {
 import { PixelPass } from './render/pixelPass.ts';
 import { SpriteLayer } from './render/spriteLayer.ts';
 import { BuildingLayer } from './render/buildingLayer.ts';
+import { PoiOverlay } from './render/poiOverlay.ts';
+import { DEFAULT_POI, type PoiParams } from './world/pointsOfInterest.ts';
 import { getForestTuning } from './render/forestField.ts';
 import { buildingsInRange, getBuildingSpawn } from './world/buildings.ts';
 import { DEFAULT_HEADLIGHT, applyHeadlight, type HeadlightParams } from './render/headlight.ts';
@@ -119,6 +121,8 @@ export class App {
   private devOverlays = false;
   private headlightOn = false;
   private readonly headlightParams: HeadlightParams = { ...DEFAULT_HEADLIGHT };
+  private readonly poiParams: PoiParams = { ...DEFAULT_POI };
+  private readonly pois: PoiOverlay;
   private engineOn = false;
   private readonly engine: EngineState = createEngineState();
   private readonly engineAudio: EngineAudio | null;
@@ -191,6 +195,7 @@ export class App {
     this.engineAudio = opts.headless ? null : new EngineAudio();
     this.engineOn = !opts.headless;
 
+    this.pois = new PoiOverlay(this.container, this.poiParams);
     this.hud = opts.headless ? null : new Hud(this.container);
     this.keys = opts.headless
       ? null
@@ -223,6 +228,7 @@ export class App {
           sky: this.sky,
           dayClock: this.day,
           headlight: this.headlightParams,
+          poi: this.poiParams,
           isHeadlightOn: () => this.headlightOn,
           onHeadlight: (on) => this.setHeadlight(on),
           getGear: () => this.getGear(),
@@ -290,6 +296,7 @@ export class App {
     this.resizeObserver?.disconnect();
     this.resizeObserver = null;
     this.engineAudio?.dispose();
+    this.pois.destroy();
     this.hud?.destroy();
     this.keys?.destroy();
     this.gui?.destroy();
@@ -416,6 +423,7 @@ export class App {
       headlight: { ...this.headlightParams },
       buildings: getBuildingSpawn(),
       forest: getForestTuning(),
+      poi: { ...this.poiParams },
     };
   }
 
@@ -758,6 +766,16 @@ export class App {
     this.renderer.setViewport(0, 0, width, height);
     this.pixelPass.render(this.renderer, this.scene, this.camera.camera);
     this.sampleGlViewportInto('afterMainPass');
+    this.pois.update({
+      points: this.buildings.getPointsOfInterest(),
+      playerRow: this.player.distance,
+      playerX: this.player.lateralX,
+      anchor: this.terrain,
+      root: this.terrain.mesh.matrixWorld,
+      camera: this.camera.camera,
+      width,
+      height,
+    });
 
     if (!this.skipTopdown) {
       this.topdown.render(this.renderer, this.scene, {

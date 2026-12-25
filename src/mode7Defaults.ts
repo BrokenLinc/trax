@@ -4,6 +4,7 @@ import type { HeadlightParams } from './render/headlight.ts';
 import type { BuildingSpawnParams } from './world/buildings.ts';
 import type { ChaseCameraParams } from './render/camera.ts';
 import type { SceneFogParams } from './render/scene.ts';
+import type { PoiParams } from './world/pointsOfInterest.ts';
 import type { WaterParams } from './world/waterline.ts';
 import type { BendFieldParams } from './world/bendField.ts';
 import type { DepthMapParams } from './world/depthMap.ts';
@@ -59,6 +60,7 @@ export const MODE7_DEFAULTS: {
   headlight: HeadlightParams;
   buildings: BuildingSpawnParams;
   forest: ForestTuning;
+  poi: PoiParams;
 } = {
   depth: {
     // Rolling forested hills: a few hundred metres between crests, tens of
@@ -164,6 +166,12 @@ export const MODE7_DEFAULTS: {
     shadeSpread: 0.24,
     tiltDeg: 5,
     stretch: 0.1,
+  },
+  poi: {
+    // A dot from the first range, the distance above it from the second.
+    enabled: true,
+    dotRangeM: 400,
+    distanceRangeM: 200,
   },
 };
 
@@ -312,6 +320,15 @@ function formatForestInner(p: ForestTuning): string {
   ].join('\n');
 }
 
+function formatPoiInner(p: PoiParams): string {
+  return [
+    `    // A dot from the first range, the distance above it from the second.`,
+    `    enabled: ${boolLiteral(p.enabled)},`,
+    `    dotRangeM: ${numLiteral(p.dotRangeM)},`,
+    `    distanceRangeM: ${numLiteral(p.distanceRangeM)},`,
+  ].join('\n');
+}
+
 function formatFlightInner(p: FlightParams): string {
   return [
     `    // Off: the bike stays on the road. On: crests launch and gravity pulls down.`,
@@ -355,6 +372,9 @@ function formatDefaultsExportsBlock(live: Mode7DefaultsSnapshot): string {
     `  forest: {`,
     formatForestInner(live.forest),
     `  },`,
+    `  poi: {`,
+    formatPoiInner(live.poi),
+    `  },`,
   ].join('\n');
 
   return [
@@ -374,6 +394,7 @@ function formatDefaultsExportsBlock(live: Mode7DefaultsSnapshot): string {
     `  headlight: HeadlightParams;`,
     `  buildings: BuildingSpawnParams;`,
     `  forest: ForestTuning;`,
+    `  poi: PoiParams;`,
     `} = {`,
     body,
     `};`,

@@ -16,6 +16,7 @@ import { HEADLIGHT_AIM_MODES, type HeadlightParams } from '../render/headlight.t
 import { GEAR_PIECES } from '../render/riderGear.ts';
 import type { GearPiece, RiderGear } from '../render/riderGear.ts';
 import { getBuildingSpawn, setBuildingSpawn } from '../world/buildings.ts';
+import type { PoiParams } from '../world/pointsOfInterest.ts';
 import { getForestTuning, setForestTuning } from '../render/forestField.ts';
 import { REGION_KINDS } from '../world/region.ts';
 
@@ -39,6 +40,8 @@ export function buildGui(opts: {
   dayClock: { timeOfDay: number; dayLength: number };
   /** Live headlight settings; the app applies them every frame. */
   headlight: HeadlightParams;
+  /** Live marker settings; the overlay reads them every frame. */
+  poi: PoiParams;
   isHeadlightOn: () => boolean;
   onHeadlight: (on: boolean) => void;
   getGear: () => RiderGear;
@@ -252,6 +255,12 @@ export function buildGui(opts: {
     });
   head.add(hp, 'tailIntensity', 0, 80, 0.5).name('tail intensity');
   head.add(hp, 'tailRange', 1, 60, 0.5).name('tail range (m)');
+
+  // Buildings only exist about 470 m ahead, so a longer dot range would do nothing.
+  const poi = gui.addFolder('points of interest');
+  poi.add(opts.poi, 'enabled').name('show markers');
+  poi.add(opts.poi, 'dotRangeM', 0, 470, 5).name('dot range (m)');
+  poi.add(opts.poi, 'distanceRangeM', 0, 470, 5).name('distance range (m)');
 
   // Rebaking streams every chunk again, so only do it when a slider is released.
   const buildings = gui.addFolder('building spawn');
