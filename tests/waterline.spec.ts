@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { ROAD_HALF_M } from '../src/world/road.ts';
 
 import { bakeChunk } from '../src/render/chunkBaker.ts';
 import { forestTreesForChunk } from '../src/render/forestField.ts';
@@ -25,7 +26,7 @@ function tufts(y: number) {
     rowStart: 0,
     rowEnd: 64,
     rowSpacing: 4,
-    roadColSpacing: 6,
+    roadColSpacing: ROAD_HALF_M,
     landscapeColSpacing: 50,
     maxX: 200,
     ground: { at: () => y, roadAt: () => 0 },

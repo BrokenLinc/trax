@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { ROAD_HALF_M } from '../src/world/road.ts';
 
 import { cumulativeOffsetAt, prefixSum } from '../src/render/bendMath.ts';
 import {
@@ -171,7 +172,11 @@ describe('buildBuildingGeometry', () => {
 describe('clearBuildingLots', () => {
   it('removes the trees standing in a shack, and only those', () => {
     const world = new World('mode7');
-    const spacing = { rowSpacing: ROW_SPACING, roadColSpacing: 6, landscapeColSpacing: 50 };
+    const spacing = {
+      rowSpacing: ROW_SPACING,
+      roadColSpacing: ROAD_HALF_M,
+      landscapeColSpacing: 50,
+    };
     const height = depthHeight(world, spacing.roadColSpacing, spacing.landscapeColSpacing);
     // Chunk-aligned like the game: the forest grid counts from the window start.
     const ROWS_PER_CHUNK = 64;

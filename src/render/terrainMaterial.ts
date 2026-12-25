@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 
-import { MODE7_DEFAULTS } from '../mode7Defaults.ts';
 import { loadColorTexture } from './loadTexture.ts';
 import { ROCK_TILE_METRES } from './rockTexture.ts';
 import { SHADOW_MASK_LAYOUT } from './shadowMask.ts';
 import { ASPHALT_U_MAX, ASPHALT_U_MIN } from './terrainSurface.ts';
+import { ROAD_HALF_M } from '../world/road.ts';
 
 /** World metres per repeat of the forest-floor tile. */
 export const GROUND_TILE_METRES = 13;
@@ -14,8 +14,8 @@ export const GROUND_TILE_METRES = 13;
  * centreline (metres). Past {@link ROAD_BLEND_OUTER} the tiling ground
  * takes over, so distant hills are not a stretched edge texel.
  */
-export const ROAD_BLEND_INNER = 6.8;
-export const ROAD_BLEND_OUTER = 15;
+export const ROAD_BLEND_INNER = ROAD_HALF_M + 0.8;
+export const ROAD_BLEND_OUTER = ROAD_HALF_M + 9;
 
 const GROUND_URL = '/textures/ground-forest.png';
 
@@ -84,7 +84,7 @@ export function createTerrainMaterial(
     shader.uniforms['groundTile'] = { value: GROUND_TILE_METRES };
     shader.uniforms['roadBlendInner'] = { value: ROAD_BLEND_INNER };
     shader.uniforms['roadBlendOuter'] = { value: ROAD_BLEND_OUTER };
-    shader.uniforms['roadHalf'] = { value: MODE7_DEFAULTS.terrain.roadColSpacing };
+    shader.uniforms['roadHalf'] = { value: ROAD_HALF_M };
     shader.uniforms['roadUMin'] = { value: ASPHALT_U_MIN };
     shader.uniforms['roadUMax'] = { value: ASPHALT_U_MAX };
     shader.uniforms['rockMap'] = { value: rockMap };

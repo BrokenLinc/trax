@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ROAD_HALF_M } from '../src/world/road.ts';
 import { bakeChunk, type ChunkParams } from '../src/render/chunkBaker.ts';
 import {
   GRASS_CLEARANCE_M,
@@ -15,7 +16,7 @@ const PARAMS: ChunkParams = {
   rowsPerChunk: 16,
   cols: 65,
   rowSpacing: 4,
-  roadColSpacing: 6,
+  roadColSpacing: ROAD_HALF_M,
   landscapeColSpacing: 50,
 };
 
@@ -44,7 +45,7 @@ describe('grass tufts', () => {
       rowStart: 0,
       rowEnd: 16,
       rowSpacing: 4,
-      roadColSpacing: 6,
+      roadColSpacing: ROAD_HALF_M,
       landscapeColSpacing: 50,
       maxX: 200,
       ground: flat(0),
@@ -61,7 +62,7 @@ describe('grass tufts', () => {
       rowStart: 40,
       rowEnd: 56,
       rowSpacing: 4,
-      roadColSpacing: 6,
+      roadColSpacing: ROAD_HALF_M,
       landscapeColSpacing: 50,
       maxX: 200,
     };

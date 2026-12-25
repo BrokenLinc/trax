@@ -1,5 +1,6 @@
 import { BUILDING_SHAPES, type BuildingInstance } from './buildings.ts';
 import { createRng, deriveSeed } from './rng.ts';
+import { ROAD_HALF_M } from './road.ts';
 
 /**
  * The worn dirt lane beside a building: vehicles leave the road behind it,
@@ -23,7 +24,7 @@ export interface PullOff {
 }
 
 /** The asphalt ends here; the lane starts just past it. */
-export const PULL_OFF_ROAD_EDGE_M = 6.2;
+export const PULL_OFF_ROAD_EDGE_M = ROAD_HALF_M + 0.2;
 /** Half the worn lane's width. */
 export const PULL_OFF_LANE_HALF_M = 1.8;
 /** Distance between the two tyre ruts. */

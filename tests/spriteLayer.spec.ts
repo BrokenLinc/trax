@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ROAD_HALF_M } from '../src/world/road.ts';
 import * as THREE from 'three';
 
 import type { SpriteAnchor } from '../src/render/spriteLayer.ts';
@@ -20,7 +21,7 @@ describe('SpriteLayer', () => {
       worldXAtRow: () => 3,
       getParams: () => ({
         rowSpacing: 4,
-        roadColSpacing: 6,
+        roadColSpacing: ROAD_HALF_M,
         landscapeColSpacing: 50,
         rowsAhead: 24,
         rowsBehind: 4,

@@ -97,7 +97,7 @@ export const MODE7_DEFAULTS: {
   },
   terrain: {
     rowSpacing: 4,
-    roadColSpacing: 6,
+    roadColSpacing: 4.5,
     landscapeColSpacing: 50,
   },
   water: {
@@ -139,17 +139,17 @@ export const MODE7_DEFAULTS: {
     tailRange: 18,
   },
   buildings: {
-    // Front wall past the 15 m riding limit + rider half-width + roof overhang.
+    // Front wall past the 13.5 m riding limit + rider half-width + roof overhang.
     lotRows: 48,
     chance: 0.55,
-    frontMinM: 16.5,
-    frontMaxM: 18,
+    frontMinM: 15,
+    frontMaxM: 16.5,
     maxGroundSpanM: 2.5,
     leftChance: 0.5,
     candidates: 5,
   },
   forest: {
-    minM: 18,
+    minM: 16.5,
     reachM: 280,
     nearM: 40,
     stepM: 14,
@@ -281,7 +281,7 @@ function formatHeadlightInner(p: HeadlightParams): string {
 
 function formatBuildingsInner(p: BuildingSpawnParams): string {
   return [
-    `    // Front wall past the 15 m riding limit + rider half-width + roof overhang.`,
+    `    // Front wall past the 13.5 m riding limit + rider half-width + roof overhang.`,
     `    lotRows: ${numLiteral(p.lotRows)},`,
     `    chance: ${numLiteral(p.chance)},`,
     `    frontMinM: ${numLiteral(p.frontMinM)},`,

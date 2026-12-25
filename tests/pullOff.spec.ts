@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ROAD_HALF_M } from '../src/world/road.ts';
 
 import { mowAroundBuildings, type GrassTuft } from '../src/render/grassField.ts';
 import { SHOULDER_FRACTIONS, latticeVertexY } from '../src/render/meshLattice.ts';
@@ -77,7 +78,11 @@ describe('mowAroundBuildings', () => {
     // Forest keeps the land level enough for shacks near the start; coast and alpine banks reject most sites.
     const world = new World('mode7');
     world.region.setParams({ ...DEFAULT_REGION_PARAMS, pinned: 'forest' });
-    const spacing = { rowSpacing: ROW_SPACING, roadColSpacing: 6, landscapeColSpacing: 50 };
+    const spacing = {
+      rowSpacing: ROW_SPACING,
+      roadColSpacing: ROAD_HALF_M,
+      landscapeColSpacing: 50,
+    };
     const height = depthHeight(world, spacing.roadColSpacing, spacing.landscapeColSpacing);
     const [real] = buildingsInRange('mode7', 0, 400, height, ROW_SPACING);
     if (!real) throw new Error('expected a building');

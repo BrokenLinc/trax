@@ -2,6 +2,7 @@ import { pullOffFor } from './pullOff.ts';
 import type { BuildingInstance } from './buildings.ts';
 import type { RegionField, RegionKind } from './region.ts';
 import type { SceneryHeight } from './scenery.ts';
+import { ROAD_HALF_M } from './road.ts';
 
 /**
  * A continuous structure along the road edge on the side that falls away:
@@ -12,7 +13,7 @@ export type EdgeKind = 'rail' | 'wall';
 export const EDGE_KINDS: readonly EdgeKind[] = ['rail', 'wall'];
 
 /** Road-local distance of the structure's road face, metres. */
-export const EDGE_X_M = 8;
+export const EDGE_X_M = ROAD_HALF_M + 2;
 
 /** The rider stops this far short of the structure. */
 export const EDGE_RIDE_GAP_M = 0.9;
@@ -22,8 +23,8 @@ export const EDGE_HEIGHT_M: Record<EdgeKind, number> = { rail: 0.8, wall: 0.95 }
 
 /** The structure only goes up where the ground at `FAR` sits this far below the ground at `NEAR`. */
 const DROP_TRIGGER_M = 6;
-const DROP_NEAR_M = 12;
-const DROP_FAR_M = 32;
+const DROP_NEAR_M = ROAD_HALF_M + 6;
+const DROP_FAR_M = ROAD_HALF_M + 26;
 
 /** Rows either side that vote on whether a row has a structure. Smooths out one-row flickers. */
 const VOTE_ROWS = 4;

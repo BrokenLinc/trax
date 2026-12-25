@@ -266,8 +266,8 @@ export function buildGui(opts: {
   buildings.add(bs, 'lotRows', 8, 200, 1).name('lot length (rows)').onFinishChange(syncSpawn);
   buildings.add(bs, 'leftChance', 0, 1, 0.01).name('left side chance').onFinishChange(syncSpawn);
   buildings.add(bs, 'candidates', 1, 12, 1).name('sites tried per side').onFinishChange(syncSpawn);
-  buildings.add(bs, 'frontMinM', 16, 60, 0.1).name('front min (m)').onFinishChange(syncSpawn);
-  buildings.add(bs, 'frontMaxM', 16, 60, 0.1).name('front max (m)').onFinishChange(syncSpawn);
+  buildings.add(bs, 'frontMinM', 14.5, 60, 0.1).name('front min (m)').onFinishChange(syncSpawn);
+  buildings.add(bs, 'frontMaxM', 14.5, 60, 0.1).name('front max (m)').onFinishChange(syncSpawn);
   buildings
     .add(bs, 'maxGroundSpanM', 0, 10, 0.1)
     .name('max slope drop (m)')
@@ -285,7 +285,7 @@ export function buildGui(opts: {
   trees.add(ft, 'farKeep', 0, 1, 0.01).name('density').onFinishChange(syncTrees);
   trees.add(ft, 'nearKeep', 0, 1, 0.01).name('near density').onFinishChange(syncTrees);
   trees.add(ft, 'nearM', 0, 200, 1).name('near band (m)').onFinishChange(syncTrees);
-  trees.add(ft, 'minM', 16, 80, 0.5).name('min distance (m)').onFinishChange(syncTrees);
+  trees.add(ft, 'minM', 14.5, 80, 0.5).name('min distance (m)').onFinishChange(syncTrees);
   trees.add(ft, 'reachM', 40, 600, 5).name('reach (m)').onFinishChange(syncTrees);
   trees.add(ft, 'jitter', 0, 1.5, 0.01).name('position jitter').onFinishChange(syncTrees);
   trees.add(ft, 'heightScale', 0.2, 3, 0.05).name('height scale').onFinishChange(syncTrees);

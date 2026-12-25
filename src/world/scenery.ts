@@ -2,6 +2,7 @@ import { createRng, deriveSeed } from './rng.ts';
 import { makeNoise2D, type Noise2D } from './noise.ts';
 import type { RegionWeights } from './region.ts';
 import { wetnessAt } from './waterline.ts';
+import { ROAD_HALF_M } from './road.ts';
 
 export type SceneryKind =
   | 'shrub'
@@ -59,12 +60,12 @@ export interface SceneryHeight {
 }
 
 /** Nothing is allowed inside this distance of the centreline. */
-export const SCENERY_CLEARANCE_M = 8;
+export const SCENERY_CLEARANCE_M = ROAD_HALF_M + 2;
 
 /** A spot this far below the road is a valley floor. Grass carpets it; the forest does too. */
 export const VALLEY_DROP_M = 6;
 
-const SHOULDER_MAX_M = 28;
+const SHOULDER_MAX_M = ROAD_HALF_M + 22;
 
 /**
  * Cross-slope (rise over run) where soil gives way to bare rock: tan 38°,

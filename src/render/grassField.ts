@@ -9,9 +9,10 @@ import { latticeVertexY, meshLateralBounds, signedColFromWorldX } from './meshLa
 import { CARD_GAIN, depthHeight } from './spriteLayer.ts';
 import { buildingsInRange } from '../world/buildings.ts';
 import { PULL_OFF_REACH_ROWS, grassScaleNear } from '../world/pullOff.ts';
+import { ROAD_HALF_M } from '../world/road.ts';
 
 /** Past the dirt easement. Matches the ground-tile takeover in the terrain shader. */
-export const GRASS_CLEARANCE_M = 16;
+export const GRASS_CLEARANCE_M = ROAD_HALF_M + 10;
 
 /** How far from the centreline the field is scattered. Farther than this is fog. */
 const GRASS_REACH_M = 150;

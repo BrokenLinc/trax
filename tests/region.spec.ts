@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { ROAD_HALF_M } from '../src/world/road.ts';
 import {
   DepthMap,
   DEFAULT_DEPTH_PARAMS,
@@ -204,7 +205,7 @@ describe('rock shading', () => {
       rowsPerChunk: 16,
       cols: 13,
       rowSpacing: 4,
-      roadColSpacing: 6,
+      roadColSpacing: ROAD_HALF_M,
       landscapeColSpacing: 50,
     });
     const rock = chunk.geometry.getAttribute('rock');

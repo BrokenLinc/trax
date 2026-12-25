@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { bakeEdgeGeometries, paintGuardrail, paintStoneWall } from '../src/render/edgeRibbon.ts';
 import { depthHeight } from '../src/render/spriteLayer.ts';
 import { buildingsInRange } from '../src/world/buildings.ts';
+import { ROAD_EASEMENT_M } from '../src/render/roadEasement.ts';
 import { EDGE_X_M, edgeRideLimits, edgeRows } from '../src/world/edges.ts';
 import { pullOffFor } from '../src/world/pullOff.ts';
 import { DEFAULT_REGION_PARAMS, type RegionKind } from '../src/world/region.ts';
@@ -92,7 +93,7 @@ describe('edgeRows', () => {
 });
 
 describe('edgeRideLimits', () => {
-  const OPEN_M = 15;
+  const OPEN_M = ROAD_EASEMENT_M;
   // A rail on the right for rows 0–9 and from 30 on, with a pull-off's gap between.
   const right = Array.from({ length: 50 }, (_, r) =>
     r < 10 || r >= 30 ? ('rail' as const) : null,

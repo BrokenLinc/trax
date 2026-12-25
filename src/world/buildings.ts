@@ -64,7 +64,7 @@ export interface BuildingSpawnParams {
   chance: number;
   /**
    * The front wall sits in [frontMinM, frontMaxM]: past the bike's riding
-   * limit (15 m) plus the rider's half-width and the roof overhang, so the
+   * limit (13.5 m) plus the rider's half-width and the roof overhang, so the
    * bike can't reach it. That puts the back of the shack among the trees;
    * the forest clears its lot.
    */

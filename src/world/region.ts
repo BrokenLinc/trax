@@ -1,5 +1,9 @@
+import { ROAD_HALF_M } from './road.ts';
 import { makeNoise2D, type Noise2D } from './noise.ts';
 import { createRng, deriveSeed } from './rng.ts';
+
+/** Slopes and cliffs beside the road begin at least this far from the centreline. */
+const FACE_START_M = ROAD_HALF_M + 11;
 
 /**
  * Which kind of place the road is passing through. Everything regional
@@ -61,30 +65,30 @@ export const REGION_PROFILES: Readonly<Record<RegionKind, RegionProfile>> = {
   // A gentle sidehill: the road is cut into the slope, nothing dramatic.
   forest: {
     dropM: 7,
-    dropStartM: 17,
+    dropStartM: FACE_START_M,
     dropRunM: 40,
     riseM: 9,
-    riseStartM: 17,
+    riseStartM: FACE_START_M,
     riseRunM: 45,
     wanderM: 8,
   },
   // A headland: a sheer face to the sea on one side, a cut bank on the other.
   coast: {
     dropM: 70,
-    dropStartM: 17,
+    dropStartM: FACE_START_M,
     dropRunM: 14,
     riseM: 16,
-    riseStartM: 17,
+    riseStartM: FACE_START_M,
     riseRunM: 26,
     wanderM: 9,
   },
   // A pass: a long steep fall, and a rock cut the road was blasted through.
   alpine: {
     dropM: 55,
-    dropStartM: 17,
+    dropStartM: FACE_START_M,
     dropRunM: 28,
     riseM: 32,
-    riseStartM: 17,
+    riseStartM: FACE_START_M,
     riseRunM: 27,
     wanderM: 13,
   },

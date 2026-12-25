@@ -2,7 +2,7 @@ import type { DepthMap } from '../world/depthMap.ts';
 
 /**
  * Extra lattice columns between the road edge and the first landscape
- * column, as fractions of that gap: 15 m to 48 m at the default spacing,
+ * column, as fractions of that gap: 13.5 m to 46.5 m at the default spacing,
  * closest together where cliff faces stand. Two columns could only draw a
  * face as one flat plank between two ruled edges; this many can round the
  * foot and the crest. They are columns of the mesh, not of the depth map: the depth
