@@ -1,3 +1,5 @@
+import { MODE7_DEFAULTS } from '../mode7Defaults.ts';
+
 /**
  * Automatic four-speed gearbox for the V-twin. The player has no clutch or
  * shifter, so this turns road speed and a held throttle into everything the
@@ -33,10 +35,13 @@ export const ENGINE_THROTTLE_CLOSE_PER_SEC = 10;
 export const ENGINE_LOAD_PER_SEC = 6;
 
 /**
- * RPM above idle for each row/sec of road speed, 1st through 4th. With the
- * default top speed of 30 rows/sec, 4th cruises at about 4000 RPM.
+ * RPM above idle for each row/sec of road speed, 1st through 4th. Geared to
+ * the default top speed, where 4th cruises at about 4000 RPM. The lower gears
+ * would be far past the redline there; they run out at about 30%, 50% and 90%.
  */
-export const ENGINE_GEAR_RATIOS: readonly number[] = [500, 280, 165, 105];
+export const ENGINE_GEAR_RATIOS: readonly number[] = [15000, 8400, 4950, 3150].map(
+  (rpmAtTopSpeed) => rpmAtTopSpeed / MODE7_DEFAULTS.player.maxSpeed,
+);
 
 export interface EngineInput {
   /** Rows/sec. Sign is ignored; reverse uses the same gears. */

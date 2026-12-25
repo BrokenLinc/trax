@@ -8,6 +8,8 @@ import { RiderTexture } from './riderTexture.ts';
 const RIDER_HEIGHT = 1.82;
 /** Until the sprite has loaded. */
 const RIDER_ASPECT = 0.55;
+/** Rows/sec where the ride bob reaches full height, about 40 mph. */
+const FULL_BOB_SPEED = 4.5;
 /** Fender height of the tail-light lens, metres above the tire contact. */
 const TAIL_LENS_Y = 0.73;
 /** World size of the glow card. The hot core is the middle of the texture. */
@@ -164,7 +166,7 @@ export class PlayerMesh {
     const aspect = this.rider.aspect() ?? RIDER_ASPECT;
     const height = this.params.height;
     this.card.scale.set(height * aspect, height, 1);
-    const cruise = Math.min(1, Math.abs(speed) / 10);
+    const cruise = Math.min(1, Math.abs(speed) / FULL_BOB_SPEED);
     const bob = airborne ? 0 : Math.sin(distance * 2.1) * 0.018 * cruise;
     const lift = altitude === undefined ? 0 : Math.max(0, altitude - groundY);
     this.card.position.y = height / 2 + bob + lift;

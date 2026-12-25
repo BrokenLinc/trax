@@ -58,10 +58,10 @@ export function buildGui(opts: {
   const player = gui.addFolder('player');
   const playerParams = opts.controller.getParams();
   const syncPlayer = (): void => opts.controller.setParams(playerParams);
-  player.add(playerParams, 'accel', 0, 40, 0.5).name('accel').onChange(syncPlayer);
-  player.add(playerParams, 'decel', 0, 50, 0.5).name('brake').onChange(syncPlayer);
-  player.add(playerParams, 'friction', 0, 40, 0.5).name('friction').onChange(syncPlayer);
-  player.add(playerParams, 'maxSpeed', 1, 80, 0.5).name('top speed').onChange(syncPlayer);
+  player.add(playerParams, 'accel', 0, 10, 0.1).name('accel').onChange(syncPlayer);
+  player.add(playerParams, 'decel', 0, 15, 0.1).name('brake').onChange(syncPlayer);
+  player.add(playerParams, 'friction', 0, 5, 0.1).name('friction').onChange(syncPlayer);
+  player.add(playerParams, 'maxSpeed', 1, 45, 0.5).name('top speed (rows/s)').onChange(syncPlayer);
   player.add(playerParams, 'boostFactor', 1, 4, 0.05).name('boost').onChange(syncPlayer);
   player
     .add(playerParams, 'strafeSpeedFactor', 0.05, 1.5, 0.01)

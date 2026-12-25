@@ -1,3 +1,8 @@
+import { MODE7_DEFAULTS } from '../mode7Defaults.ts';
+
+/** Speed is in rows; a row is `rowSpacing` metres. */
+const MPH_PER_ROW_PER_SEC = MODE7_DEFAULTS.terrain.rowSpacing * 2.237;
+
 /**
  * Tiny HUD overlay rendered as DOM (cheaper and more accessible than
  * drawing into the canvas). Updated each frame with `update(model)`.
@@ -51,7 +56,7 @@ export class Hud {
       `fps        ${m.fps.toFixed(0).padStart(4)}${m.paused ? '  [paused]' : ''}${m.headless ? '  [headless]' : ''}`,
       `seed       ${m.seed}`,
       `distance   ${m.distance.toFixed(2)}`,
-      `speed      ${m.speed.toFixed(2)}`,
+      `speed      ${m.speed.toFixed(2)}  (${(m.speed * MPH_PER_ROW_PER_SEC).toFixed(0)} mph)`,
       `lateral X  ${m.lateralX.toFixed(2)}`,
       `player Y   ${m.playerY.toFixed(3)}`,
       `row        ${m.rowFloor} + ${m.rowFrac.toFixed(3)}`,

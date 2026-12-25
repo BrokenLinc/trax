@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MODE7_DEFAULTS } from '../src/mode7Defaults.ts';
 
 import {
   ENGINE_DOWNSHIFT_COUPLED_RPM,
@@ -15,6 +16,10 @@ import {
   stepEngine,
   type EngineInput,
 } from '../src/audio/engine.ts';
+
+/** Top speed, and how much a 60 Hz frame adds at full boost. */
+const TOP = MODE7_DEFAULTS.player.maxSpeed;
+const STEP = (MODE7_DEFAULTS.player.accel * MODE7_DEFAULTS.player.boostFactor) / 60;
 
 const ground = (speed: number, throttle: boolean): EngineInput => ({
   speed,
@@ -43,7 +48,7 @@ describe('stepEngine', () => {
 
   it('tracks road speed through the gear under throttle once past launch', () => {
     const engine = createEngineState();
-    const speed = 6;
+    const speed = TOP * 0.2;
     expect(coupledRpm(speed, 0)).toBeGreaterThan(ENGINE_LAUNCH_RPM);
     expect(coupledRpm(speed, 0)).toBeLessThan(ENGINE_UPSHIFT_RPM);
     for (let i = 0; i < 40; i++) stepEngine(engine, ground(speed, true), 0.05);
@@ -53,7 +58,7 @@ describe('stepEngine', () => {
 
   it('settles onto the gear ratio with light load when the throttle is closed', () => {
     const engine = createEngineState();
-    const speed = 4;
+    const speed = TOP * 0.13;
     const coupled = coupledRpm(speed, 0);
     expect(coupled).toBeGreaterThan(ENGINE_IDLE_RPM + 400);
     for (let i = 0; i < 40; i++) stepEngine(engine, ground(speed, false), 0.1);
@@ -102,7 +107,7 @@ describe('stepEngine', () => {
     const engine = createEngineState();
     const gears: number[] = [];
     let peak = 0;
-    for (let speed = 0; speed <= 30; speed += 0.05) {
+    for (let speed = 0; speed <= TOP; speed += STEP) {
       stepEngine(engine, ground(speed, true), 1 / 60);
       gears.push(engine.gear);
       peak = Math.max(peak, engine.rpm);
@@ -119,10 +124,11 @@ describe('stepEngine', () => {
 
   it('steps down through the gears while coasting, never hunting', () => {
     const engine = createEngineState();
-    for (let speed = 0; speed <= 30; speed += 0.05) stepEngine(engine, ground(speed, true), 1 / 60);
+    for (let speed = 0; speed <= TOP; speed += STEP)
+      stepEngine(engine, ground(speed, true), 1 / 60);
     const topShifts = engine.shifts;
     const gears: number[] = [];
-    for (let speed = 30; speed >= 0; speed -= 0.05) {
+    for (let speed = TOP; speed >= 0; speed -= STEP) {
       stepEngine(engine, ground(speed, false), 1 / 60);
       gears.push(engine.gear);
     }
@@ -136,7 +142,7 @@ describe('stepEngine', () => {
   it('bounces off the limiter when revved in the air and holds its gear', () => {
     const engine = createEngineState();
     engine.gear = 1;
-    const air: EngineInput = { speed: 12, throttle: true, airborne: true };
+    const air: EngineInput = { speed: TOP * 0.4, throttle: true, airborne: true };
     let cuts = 0;
     let wasCut = false;
     let low = Infinity;

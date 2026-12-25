@@ -106,12 +106,14 @@ export const MODE7_DEFAULTS: {
     treeClearM: 5,
   },
   player: {
-    accel: 7,
-    decel: 22,
-    friction: 10,
-    maxSpeed: 45,
+    // Rows are 4 m, so 1 row/s is about 9 mph: 0–60 in 4 s, top speed 120 mph.
+    accel: 1.6,
+    decel: 2.4,
+    friction: 0.8,
+    maxSpeed: 13.5,
     boostFactor: 1.6,
-    strafeSpeedFactor: 0.45,
+    // The sharpest bend needs about 0.19 to hold; more makes a tap jump the lane.
+    strafeSpeedFactor: 0.3,
     strafeAccel: 220,
     driftFactor: 8.25,
   },

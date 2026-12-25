@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { MODE7_DEFAULTS } from '../src/mode7Defaults.ts';
 import { PlayerController } from '../src/player/controller.ts';
 import { createPlayerState } from '../src/player/state.ts';
 
@@ -115,5 +116,23 @@ describe('PlayerController bend drift', () => {
     c.update(player, 0.2, bounds, rowSpacing, slopeChangeRight);
     expect(player.lateralX).toBe(10);
     expect(player.lateralSpeed).toBe(0);
+  });
+});
+
+describe('default tuning', () => {
+  it('rides like a motorcycle: 0-60 mph in 3-6 s, 110-130 mph flat out', () => {
+    const mph = MODE7_DEFAULTS.terrain.rowSpacing * 2.237;
+    const c = new PlayerController();
+    c.forward = true;
+    const player = createPlayerState();
+    let to60 = 0;
+    for (let i = 0; i < 60 * 30; i++) {
+      c.update(player, 1 / 60, { minX: -5, maxX: 5 }, MODE7_DEFAULTS.terrain.rowSpacing, 0);
+      if (to60 === 0 && player.speed * mph >= 60) to60 = (i + 1) / 60;
+    }
+    expect(to60).toBeGreaterThan(3);
+    expect(to60).toBeLessThan(6);
+    expect(player.speed * mph).toBeGreaterThan(110);
+    expect(player.speed * mph).toBeLessThan(130);
   });
 });
