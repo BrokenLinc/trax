@@ -115,6 +115,8 @@ describe('PlayerController airborne lock', () => {
     const c = new PlayerController({
       accel: 20,
       decel: 20,
+      reverseAccel: 1,
+      maxReverseSpeed: 10,
       friction: 10,
       maxSpeed: 30,
       boostFactor: 1.6,

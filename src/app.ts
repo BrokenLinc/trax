@@ -805,7 +805,7 @@ export class App {
       const metres = poiDistanceM(poi, distance, lateralX, rowSpacing);
       if (!poi.stop || metres >= bestM) continue;
       if (poiStage(metres, this.poiParams, true) !== 'action') continue;
-      const plan = planPullIn(this.player, poi.stop, this.controller.getParams().decel);
+      const plan = planPullIn(this.player, poi.stop);
       if (!plan) continue;
       best = { poi, plan };
       bestM = metres;

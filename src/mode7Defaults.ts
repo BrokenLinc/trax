@@ -24,12 +24,16 @@ export interface TerrainMeshSpacingParams {
 export interface PlayerParams {
   /** Acceleration when forward is held (rows/sec²). */
   accel: number;
-  /** Acceleration when reverse is held (rows/sec²), positive value. */
+  /** Braking while rolling forward with reverse held (rows/sec²), positive value. */
   decel: number;
+  /** Pushing back with reverse held, once stopped (rows/sec²), positive value. */
+  reverseAccel: number;
   /** Passive friction toward zero speed (rows/sec², applied as drag). */
   friction: number;
-  /** Speed cap in either direction (rows/sec). */
+  /** Forward speed cap (rows/sec). */
   maxSpeed: number;
+  /** Speed cap going backwards (rows/sec), positive value. */
+  maxReverseSpeed: number;
   /** Multiplier on forward accel while Shift is held. */
   boostFactor: number;
   /**
@@ -114,9 +118,12 @@ export const MODE7_DEFAULTS: {
     treeClearM: 5,
   },
   player: {
-    // Rows are 4 m, so 1 row/s is about 9 mph: 0–60 in 4 s, top speed 120 mph.
-    accel: 1.6,
-    decel: 2.4,
+    // Rows are 4 m, so 1 row/s is about 9 mph: 0–60 in 3 s, top speed 120 mph.
+    accel: 2.5,
+    decel: 9.5,
+    // Backing up is a rider pushing with their feet: 5 mph at most.
+    reverseAccel: 0.5,
+    maxReverseSpeed: 0.56,
     friction: 0.8,
     maxSpeed: 13.5,
     boostFactor: 1.6,
@@ -296,6 +303,8 @@ function formatPlayerInner(p: PlayerParams): string {
   return [
     `    accel: ${numLiteral(p.accel)},`,
     `    decel: ${numLiteral(p.decel)},`,
+    `    reverseAccel: ${numLiteral(p.reverseAccel)},`,
+    `    maxReverseSpeed: ${numLiteral(p.maxReverseSpeed)},`,
     `    friction: ${numLiteral(p.friction)},`,
     `    maxSpeed: ${numLiteral(p.maxSpeed)},`,
     `    boostFactor: ${numLiteral(p.boostFactor)},`,

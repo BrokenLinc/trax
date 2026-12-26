@@ -10,11 +10,13 @@ import type { PlayerState } from './state.ts';
  */
 
 /**
- * Hardest the bike may brake to make a stop, rows/s². About three times the
+ * Hardest the bike may brake to make a stop, rows/s². A little under the
  * rider's own brake, so a stop is still on offer late at high speed. Past
  * this the place is not offered at all, rather than slid past.
  */
 export const PULL_IN_MAX_DECEL = 8;
+/** How it brakes with room to spare, rows/s²: an easy roll in, far softer than the rider's brake. */
+const PULL_IN_DECEL = 2.4;
 /** From a slow start, ride up at no more than this, rows/s. About 27 mph. */
 const APPROACH_SPEED = 3;
 
@@ -60,7 +62,6 @@ export interface PullIn {
 export function planPullIn(
   player: Pick<PlayerState, 'distance' | 'speed' | 'lateralX' | 'airborne'>,
   stop: PoiStop,
-  brake: number,
 ): PullIn | null {
   const { distance: row, speed } = player;
   if (player.airborne || speed < 0) return null;
@@ -71,7 +72,7 @@ export function planPullIn(
     stop,
     startRow: row,
     targetRow,
-    decel: rows > 0 ? Math.max(brake, (speed * speed) / (2 * rows)) : brake,
+    decel: rows > 0 ? Math.max(PULL_IN_DECEL, (speed * speed) / (2 * rows)) : PULL_IN_DECEL,
     startOffsetM: player.lateralX - stop.laneX(row),
     maxSpeed: Math.max(speed, APPROACH_SPEED),
   };

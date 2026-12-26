@@ -16,7 +16,7 @@ import { buildPullInPath } from '../src/render/pullInPath.ts';
 import { ROAD_EASEMENT_M } from '../src/render/roadEasement.ts';
 import type { BuildingInstance } from '../src/world/buildings.ts';
 
-const { accel, decel, maxSpeed } = MODE7_DEFAULTS.player;
+const { accel, maxSpeed } = MODE7_DEFAULTS.player;
 const DT = 1 / 60;
 const bounds = { minX: -ROAD_EASEMENT_M, maxX: ROAD_EASEMENT_M };
 
@@ -29,7 +29,7 @@ function stopAt(side: -1 | 1) {
 
 /** Ride a plan to its end, checking every step on the way. */
 function ride(player: PlayerState, side: -1 | 1): number {
-  const plan = planPullIn(player, stopAt(side), decel);
+  const plan = planPullIn(player, stopAt(side));
   if (!plan) throw new Error('expected a plan');
   for (let i = 1; i < 60 * 60; i++) {
     const before = { ...player };
@@ -63,17 +63,17 @@ describe('pulling in', () => {
   it('stops further along the pad when asked late, and not at all when too late', () => {
     const stop = stopAt(1);
     const late = createPlayerState({ distance: stop.row, speed: 4, lateralX: 6 });
-    expect(planPullIn(late, stop, decel)?.targetRow).toBeCloseTo(stop.row + 1, 9);
+    expect(planPullIn(late, stop)?.targetRow).toBeCloseTo(stop.row + 1, 9);
     const tooFast = createPlayerState({ distance: stop.row - 5, speed: maxSpeed });
-    expect(planPullIn(tooFast, stop, decel)).toBeNull();
+    expect(planPullIn(tooFast, stop)).toBeNull();
     const past = createPlayerState({ distance: stop.lastRow + 0.1 });
-    expect(planPullIn(past, stop, decel)).toBeNull();
+    expect(planPullIn(past, stop)).toBeNull();
   });
 
   it('is there at once when already parked', () => {
     const stop = stopAt(1);
     const player = createPlayerState({ distance: stop.row, lateralX: 12 });
-    const plan = planPullIn(player, stop, decel);
+    const plan = planPullIn(player, stop);
     expect(plan && stepPullIn(plan, player, DT, accel, bounds)).toBe(true);
     expect(player.lateralX).toBeCloseTo(12, 9);
   });
@@ -86,7 +86,7 @@ describe('pull-in cues', () => {
       [78, maxSpeed],
     ] as const) {
       const player = createPlayerState({ distance: row, speed, lateralX: 2 });
-      const plan = planPullIn(player, stopAt(1), decel);
+      const plan = planPullIn(player, stopAt(1));
       if (!plan) throw new Error('expected a plan');
       const estimate = pullInSecondsLeft(plan, row);
       expect(Math.abs(estimate - ride(player, 1))).toBeLessThan(0.25);
@@ -96,7 +96,7 @@ describe('pull-in cues', () => {
 
   it('paints the line the bike rides, ending in a bar where it stops', () => {
     const player = createPlayerState({ distance: 85, speed: 6.7, lateralX: 2 });
-    const plan = planPullIn(player, stopAt(1), decel);
+    const plan = planPullIn(player, stopAt(1));
     if (!plan) throw new Error('expected a plan');
     const path = buildPullInPath({
       ...plan,

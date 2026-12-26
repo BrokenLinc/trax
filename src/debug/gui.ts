@@ -73,8 +73,13 @@ export function buildGui(opts: {
   const syncPlayer = (): void => opts.controller.setParams(playerParams);
   player.add(playerParams, 'accel', 0, 10, 0.1).name('accel').onChange(syncPlayer);
   player.add(playerParams, 'decel', 0, 15, 0.1).name('brake').onChange(syncPlayer);
+  player.add(playerParams, 'reverseAccel', 0, 5, 0.05).name('reverse accel').onChange(syncPlayer);
   player.add(playerParams, 'friction', 0, 5, 0.1).name('friction').onChange(syncPlayer);
   player.add(playerParams, 'maxSpeed', 1, 45, 0.5).name('top speed (rows/s)').onChange(syncPlayer);
+  player
+    .add(playerParams, 'maxReverseSpeed', 0, 5, 0.01)
+    .name('reverse top (rows/s)')
+    .onChange(syncPlayer);
   player.add(playerParams, 'boostFactor', 1, 4, 0.05).name('boost').onChange(syncPlayer);
   player
     .add(playerParams, 'strafeSpeedFactor', 0.05, 1.5, 0.01)

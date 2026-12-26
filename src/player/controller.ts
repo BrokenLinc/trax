@@ -5,12 +5,16 @@ import type { PlayerState } from './state.ts';
 export interface ControllerParams {
   /** Acceleration when forward is held (rows/sec²). */
   accel: number;
-  /** Acceleration when reverse is held (rows/sec²), positive value. */
+  /** Braking while rolling forward with reverse held (rows/sec²), positive value. */
   decel: number;
+  /** Pushing back with reverse held, once stopped (rows/sec²), positive value. */
+  reverseAccel: number;
   /** Passive friction toward zero speed (rows/sec², applied as drag). */
   friction: number;
-  /** Speed cap in either direction (rows/sec). */
+  /** Forward speed cap (rows/sec). */
   maxSpeed: number;
+  /** Speed cap going backwards (rows/sec), positive value. */
+  maxReverseSpeed: number;
   /** Multiplier on forward accel while Shift is held. */
   boostFactor: number;
   /**
@@ -88,17 +92,19 @@ export class PlayerController {
   ): void {
     const p = this.params;
     if (!locked) {
-      let accel = 0;
-      if (this.forward) accel += p.accel * (this.boost ? p.boostFactor : 1);
-      if (this.reverse) accel -= p.decel;
       if (!this.forward && !this.reverse) {
         const drag = Math.min(Math.abs(player.speed), p.friction * dt);
         player.speed -= Math.sign(player.speed) * drag;
       } else {
-        player.speed += accel * dt;
+        if (this.forward) player.speed += p.accel * (this.boost ? p.boostFactor : 1) * dt;
+        if (this.reverse) {
+          // The brake only ever stops the bike; backing up starts from rest, and gently.
+          if (player.speed > 0) player.speed = Math.max(0, player.speed - p.decel * dt);
+          else if (!this.forward) player.speed -= p.reverseAccel * dt;
+        }
       }
       if (player.speed > p.maxSpeed) player.speed = p.maxSpeed;
-      if (player.speed < -p.maxSpeed) player.speed = -p.maxSpeed;
+      if (player.speed < -p.maxReverseSpeed) player.speed = -p.maxReverseSpeed;
     }
     const dRows = player.speed * dt;
     player.distance += dRows;

@@ -6,8 +6,10 @@ import { createPlayerState } from '../src/player/state.ts';
 const baseParams = {
   accel: 1,
   decel: 1,
+  reverseAccel: 1,
   friction: 0,
   maxSpeed: 10,
+  maxReverseSpeed: 10,
   boostFactor: 1,
   strafeSpeedFactor: 1,
   strafeAccel: 1e6,
@@ -119,8 +121,40 @@ describe('PlayerController bend drift', () => {
   });
 });
 
+describe('braking and backing up', () => {
+  const bounds = { minX: -10, maxX: 10 };
+  const params = { ...baseParams, decel: 5, reverseAccel: 0.5, maxReverseSpeed: 0.6 };
+  const step = (c: PlayerController, speed: number, seconds: number): number => {
+    const player = createPlayerState({ speed });
+    for (let i = 0; i < Math.round(seconds * 60); i++) {
+      c.update(player, 1 / 60, bounds, 4, noSlopeChange);
+    }
+    return player.speed;
+  };
+
+  it('brakes hard to a stop, then creeps back slowly up to its own limit', () => {
+    const c = new PlayerController(params);
+    c.reverse = true;
+    expect(step(c, 5, 0.5)).toBeCloseTo(2.5, 5);
+    expect(step(c, 0, 0.5)).toBeCloseTo(-0.25, 5);
+    expect(step(c, 5, 10)).toBeCloseTo(-0.6, 5);
+    // One long frame never carries the brake through zero into reverse.
+    const player = createPlayerState({ speed: 1 });
+    c.update(player, 1, bounds, 4, noSlopeChange);
+    expect(player.speed).toBe(0);
+  });
+
+  it('stands still with brake and throttle both held, and pulls away from a roll back', () => {
+    const c = new PlayerController(params);
+    c.forward = true;
+    expect(step(c, -0.6, 2)).toBeGreaterThan(1);
+    c.reverse = true;
+    expect(step(c, 5, 5)).toBe(0);
+  });
+});
+
 describe('default tuning', () => {
-  it('rides like a motorcycle: 0-60 mph in 3-6 s, 110-130 mph flat out', () => {
+  it('rides like a quick motorcycle: 0-60 mph in 2-3.5 s, 110-130 mph flat out', () => {
     const mph = MODE7_DEFAULTS.terrain.rowSpacing * 2.237;
     const c = new PlayerController();
     c.forward = true;
@@ -130,9 +164,21 @@ describe('default tuning', () => {
       c.update(player, 1 / 60, { minX: -5, maxX: 5 }, MODE7_DEFAULTS.terrain.rowSpacing, 0);
       if (to60 === 0 && player.speed * mph >= 60) to60 = (i + 1) / 60;
     }
-    expect(to60).toBeGreaterThan(3);
-    expect(to60).toBeLessThan(6);
+    expect(to60).toBeGreaterThan(2);
+    expect(to60).toBeLessThan(3.5);
     expect(player.speed * mph).toBeGreaterThan(110);
     expect(player.speed * mph).toBeLessThan(130);
+  });
+
+  it('backs up at walking pace: 4-6 mph', () => {
+    const mph = MODE7_DEFAULTS.terrain.rowSpacing * 2.237;
+    const c = new PlayerController();
+    c.reverse = true;
+    const player = createPlayerState();
+    for (let i = 0; i < 60 * 5; i++) {
+      c.update(player, 1 / 60, { minX: -5, maxX: 5 }, MODE7_DEFAULTS.terrain.rowSpacing, 0);
+    }
+    expect(-player.speed * mph).toBeGreaterThan(4);
+    expect(-player.speed * mph).toBeLessThan(6);
   });
 });
