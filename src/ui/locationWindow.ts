@@ -32,8 +32,8 @@ function ensureStyle(): void {
       align-items: center;
       justify-content: center;
       box-sizing: border-box;
-      /* Leaves the inventory in view beside it, or below it in a narrow window. */
-      padding: 0 var(--inventory-w, 0px) var(--inventory-h, 0px) 0;
+      /* Leaves the inventory in view below it. */
+      padding: 0 0 var(--inventory-h, 0px);
       background: rgba(12, 10, 8, 0.35);
       font-family: ui-monospace, 'JetBrains Mono', 'SFMono-Regular', Menlo, monospace;
     }

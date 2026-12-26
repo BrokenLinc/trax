@@ -7,7 +7,7 @@ import { ChaseCamera, diagnosticChaseVersusThreeLookAtDeg } from './render/camer
 import { createScene, SceneFog } from './render/scene.ts';
 import { TerrainMesh, type TerrainSnapshot } from './render/terrainMesh.ts';
 import { PlayerMesh } from './render/playerMesh.ts';
-import type { RiderGear } from './render/riderGear.ts';
+import { GEAR_PIECES, type RiderGear } from './render/riderGear.ts';
 import { SkyRig, headingSwing } from './render/skyRig.ts';
 import {
   colorHex,
@@ -32,6 +32,7 @@ import {
 import { LocationWindow } from './ui/locationWindow.ts';
 import { InventoryScreen } from './ui/inventoryScreen.ts';
 import { Inventory, type InventoryItem } from './inventory/inventory.ts';
+import { browserOpenMemory } from './inventory/openMemory.ts';
 import { STARTING_ITEMS, type ItemKind } from './inventory/items.ts';
 import { getForestTuning } from './render/forestField.ts';
 import { buildingsInRange, getBuildingSpawn } from './world/buildings.ts';
@@ -189,7 +190,7 @@ export class App {
   private readonly pois: PoiOverlay;
   private readonly actionInput = new ActionInput();
   private readonly locationWindow: LocationWindow;
-  private readonly inventory = new Inventory();
+  private readonly inventory = new Inventory(browserOpenMemory());
   private readonly inventoryScreen: InventoryScreen;
   private readonly pullInCues: PullInCueParams = { ...DEFAULT_PULL_IN_CUES };
   private readonly pullInHud: PullInHud;
@@ -283,9 +284,10 @@ export class App {
     this.gravelSound = opts.headless ? null : new GravelSound();
     this.locationWindow = new LocationWindow(this.container, () => this.endVisit());
     for (const kind of STARTING_ITEMS) this.inventory.add(kind);
-    this.inventoryScreen = new InventoryScreen(this.container, this.inventory, () =>
-      this.setInventoryOpen(false),
-    );
+    this.inventoryScreen = new InventoryScreen(this.container, this.inventory, {
+      close: () => this.setInventoryOpen(false),
+      moved: () => this.wearInventory(),
+    });
     this.hud = opts.headless ? null : new Hud(this.container);
     this.keys = opts.headless
       ? null
@@ -1224,9 +1226,16 @@ export class App {
   }
 
   setGear(gear: Partial<RiderGear>): void {
-    this.playerMesh.setGear(gear);
-    // What the rider is seen carrying is what there is room in.
-    this.inventory.setGear(this.playerMesh.getGear());
+    for (const piece of GEAR_PIECES) {
+      const on = gear[piece];
+      if (on !== undefined) this.inventory.setGear(piece, on);
+    }
+    this.wearInventory();
+  }
+
+  /** Show the rider with what is in the slots. */
+  private wearInventory(): void {
+    this.playerMesh.setGear(this.inventory.gear());
     this.inventoryScreen.refresh();
     this.render();
   }
@@ -1243,7 +1252,7 @@ export class App {
 
   giveItem(kind: ItemKind): boolean {
     const item = this.inventory.add(kind);
-    this.inventoryScreen.refresh();
+    this.wearInventory();
     return item !== null;
   }
 

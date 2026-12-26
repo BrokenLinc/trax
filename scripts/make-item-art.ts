@@ -1,5 +1,5 @@
 /**
- * Cuts the inventory items out of their two raw sheets and shrinks each to its
+ * Cuts the inventory items out of their raw sheets and shrinks each to its
  * grid size under public/sprites/items/, with a clear margin all round.
  *
  *   pnpm item-art
@@ -12,28 +12,47 @@ import { ITEMS, ITEM_PX, itemMargin, type ItemKind } from '../src/inventory/item
 import { cutPicture } from './cutSheet.ts';
 
 const OUT = resolve('public/sprites/items');
-const COLS = 3;
 const ROWS = 2;
-/** Each sheet's items, row by row. */
-const SHEETS: ReadonlyArray<{ src: string; items: readonly ItemKind[] }> = [
+interface Sheet {
+  src: string;
+  cols: number;
+  /** Row by row. */
+  items: readonly ItemKind[];
+}
+const SHEETS: readonly Sheet[] = [
   {
     src: 'items-pocket-raw.png',
-    items: ['wallet', 'pocketKnife', 'lighter', 'keys', 'harmonica', 'beans'],
+    cols: 3,
+    items: ['wallet', 'pocketKnife', 'lighter', 'keyring', 'harmonica', 'beans'],
   },
   {
     src: 'items-gear-raw.png',
+    cols: 3,
     items: ['flashlight', 'roadMap', 'wrench', 'canteen', 'toolRoll', 'blanket'],
   },
+  {
+    src: 'items-bags-raw.png',
+    cols: 2,
+    items: ['jacket', 'backpack', 'saddlebagRight', 'bedroll'],
+  },
+  {
+    src: 'items-small-raw.png',
+    cols: 4,
+    items: ['idCard', 'cash', 'letter', 'battery', 'bikeKey', 'houseKey', 'gasCan', 'waterBottle'],
+  },
 ];
-async function cut(src: string, index: number, kind: ItemKind): Promise<void> {
+/** The left bag is the right one seen in a mirror. */
+const MIRRORED: Partial<Record<ItemKind, ItemKind>> = { saddlebagRight: 'saddlebagLeft' };
+
+async function cut({ src, cols }: Sheet, index: number, kind: ItemKind): Promise<void> {
   const spec = ITEMS[kind];
   const margin = itemMargin(kind);
   const roomW = spec.w * ITEM_PX - margin * 2;
   const roomH = spec.h * ITEM_PX - margin * 2;
-  const [col, row] = [index % COLS, Math.floor(index / COLS)];
-  const cell = { x0: col / COLS, y0: row / ROWS, x1: (col + 1) / COLS, y1: (row + 1) / ROWS };
+  const [col, row] = [index % cols, Math.floor(index / cols)];
+  const cell = { x0: col / cols, y0: row / ROWS, x1: (col + 1) / cols, y1: (row + 1) / ROWS };
   const small = await cutPicture(src, cell, roomW, roomH);
-  await sharp({
+  const picture = await sharp({
     create: {
       width: spec.w * ITEM_PX,
       height: spec.h * ITEM_PX,
@@ -50,14 +69,20 @@ async function cut(src: string, index: number, kind: ItemKind): Promise<void> {
       },
     ])
     .png()
-    .toFile(resolve(OUT, `${kind}.png`));
+    .toBuffer();
+  await sharp(picture).toFile(resolve(OUT, `${kind}.png`));
+  const twin = MIRRORED[kind];
+  if (twin)
+    await sharp(picture)
+      .flop()
+      .toFile(resolve(OUT, `${twin}.png`));
   console.info(`[art] sprites/items/${kind}.png ${spec.w * ITEM_PX}x${spec.h * ITEM_PX}`);
 }
 
 async function main(): Promise<void> {
   await mkdir(OUT, { recursive: true });
-  for (const { src, items } of SHEETS) {
-    await Promise.all(items.map((kind, i) => cut(src, i, kind)));
+  for (const sheet of SHEETS) {
+    await Promise.all(sheet.items.map((kind, i) => cut(sheet, i, kind)));
   }
 }
 

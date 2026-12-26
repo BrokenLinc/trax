@@ -224,12 +224,17 @@ export function buildGui(opts: {
     saddlebagLeft: 'left saddlebag',
     saddlebagRight: 'right saddlebag',
   };
-  const gearState = opts.getGear();
   for (const piece of GEAR_PIECES) {
-    gear
-      .add(gearState, piece)
-      .name(gearLabels[piece])
-      .onChange((on: boolean) => opts.onGear({ [piece]: on }));
+    // Backed by the app, and listened to, so bags moved in the inventory show up here too.
+    const worn = {
+      get on(): boolean {
+        return opts.getGear()[piece];
+      },
+      set on(on: boolean) {
+        opts.onGear({ [piece]: on });
+      },
+    };
+    gear.add(worn, 'on').name(gearLabels[piece]).listen();
   }
 
   const give = gear.addFolder('give an item');
