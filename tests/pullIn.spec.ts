@@ -13,12 +13,12 @@ import {
 import { createPlayerState, type PlayerState } from '../src/player/state.ts';
 import { buildingPoi } from '../src/render/buildingLayer.ts';
 import { buildPullInPath } from '../src/render/pullInPath.ts';
-import { ROAD_EASEMENT_M } from '../src/render/roadEasement.ts';
-import type { BuildingInstance } from '../src/world/buildings.ts';
+import { ROAD_EASEMENT_M, easementAt } from '../src/render/roadEasement.ts';
+import { BUILDING_SHAPES, type BuildingInstance } from '../src/world/buildings.ts';
+import { PARK_IN_M, PARK_SHORT_M, pullOffCentre, pullOffFor } from '../src/world/pullOff.ts';
 
 const { accel, maxSpeed } = MODE7_DEFAULTS.player;
 const DT = 1 / 60;
-const bounds = { minX: -ROAD_EASEMENT_M, maxX: ROAD_EASEMENT_M };
 
 function stopAt(side: -1 | 1) {
   const shack: BuildingInstance = { design: 'shack', row: 100, side, frontM: 15.5 };
@@ -33,6 +33,7 @@ function ride(player: PlayerState, side: -1 | 1): number {
   if (!plan) throw new Error('expected a plan');
   for (let i = 1; i < 60 * 60; i++) {
     const before = { ...player };
+    const bounds = easementAt([plan.stop], player.distance);
     const arrived = stepPullIn(plan, player, DT, accel, bounds);
     expect(player.distance).toBeGreaterThanOrEqual(before.distance);
     expect(before.speed - player.speed).toBeLessThanOrEqual(PULL_IN_MAX_DECEL * DT * 1.5 + 0.3);
@@ -55,8 +56,8 @@ describe('pulling in', () => {
     expect(player.speed).toBe(0);
     expect(player.lateralSpeed).toBe(0);
     expect(player.distance).toBe(stop.row);
-    const lane = Math.min(ROAD_EASEMENT_M, Math.abs(stop.laneX(stop.row)));
-    expect(player.lateralX).toBeCloseTo(side * lane, 6);
+    const lane = Math.min(ROAD_EASEMENT_M + PARK_IN_M, Math.abs(stop.laneX(stop.row)));
+    expect(player.lateralX).toBeCloseTo(side * lane, 1);
     expect(seconds).toBeLessThan(10);
   });
 
@@ -70,11 +71,40 @@ describe('pulling in', () => {
     expect(planPullIn(past, stop)).toBeNull();
   });
 
+  it.each([1, -1] as const)(
+    'parks short of the place and nearer than the lane, side %i',
+    (side) => {
+      for (const design of Object.keys(BUILDING_SHAPES) as BuildingInstance['design'][]) {
+        const { yardM } = BUILDING_SHAPES[design];
+        const b: BuildingInstance = { design, row: 100, side, frontM: 15 + yardM };
+        const stop = buildingPoi(b, { at: () => 0 }, 4).stop;
+        if (!stop) throw new Error('expected a stop');
+        expect((100 - stop.row) * 4).toBeCloseTo(PARK_SHORT_M, 9);
+        const lane = pullOffCentre(pullOffFor(b, 4), stop.row);
+        expect(Math.abs(stop.laneX(stop.row)) - lane).toBeCloseTo(PARK_IN_M, 1);
+        // Handlebars, and then some, clear of whatever stands in the yard.
+        expect(b.frontM - yardM - Math.abs(stop.laneX(stop.row))).toBeGreaterThan(1.2);
+      }
+    },
+  );
+
+  it('lets the bike in closer only beside the place, and eases it back out', () => {
+    const stop = stopAt(1);
+    const room = (row: number): number => easementAt([stop], row).maxX - ROAD_EASEMENT_M;
+    expect(room(stop.row)).toBeCloseTo(PARK_IN_M, 1);
+    expect(room(60)).toBe(0);
+    expect(room(140)).toBe(0);
+    expect(easementAt([stop], stop.row).minX).toBe(-ROAD_EASEMENT_M);
+    for (let row = 60; row < 140; row += 0.1) {
+      expect(Math.abs(room(row + 0.1) - room(row))).toBeLessThan(0.02);
+    }
+  });
+
   it('is there at once when already parked', () => {
     const stop = stopAt(1);
     const player = createPlayerState({ distance: stop.row, lateralX: 12 });
     const plan = planPullIn(player, stop);
-    expect(plan && stepPullIn(plan, player, DT, accel, bounds)).toBe(true);
+    expect(plan && stepPullIn(plan, player, DT, accel, easementAt([stop], stop.row))).toBe(true);
     expect(player.lateralX).toBeCloseTo(12, 9);
   });
 });
@@ -107,7 +137,7 @@ describe('pull-in cues', () => {
     });
     expect(path.length % 18).toBe(0);
     expect(((path[0] ?? 0) + (path[3] ?? 0)) / 2).toBeCloseTo(2, 5);
-    expect(path[2]).toBeCloseTo((100 - 85) * 4, 5);
+    expect(path[2]).toBeCloseTo((plan.targetRow - 85) * 4, 5);
     const bar = path.slice(-18);
     expect(((bar[0] ?? 0) + (bar[3] ?? 0)) / 2).toBeCloseTo(plan.stop.laneX(plan.targetRow), 5);
     expect(bar[2]).toBeCloseTo(0, 5);

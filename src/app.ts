@@ -26,6 +26,7 @@ import {
   poiDistanceM,
   poiStage,
   type PoiParams,
+  type PoiStop,
   type PointOfInterest,
 } from './world/pointsOfInterest.ts';
 import { LocationWindow } from './ui/locationWindow.ts';
@@ -45,7 +46,7 @@ import {
   signedColFromWorldX,
   type MeshLateralBounds,
 } from './render/meshLattice.ts';
-import { ROAD_EASEMENT_M, easementBounds } from './render/roadEasement.ts';
+import { easementAt, easementBounds } from './render/roadEasement.ts';
 import { PlayerController } from './player/controller.ts';
 import { ACTION_KEY, ActionInput } from './player/actionInput.ts';
 import {
@@ -783,16 +784,21 @@ export class App {
 
   private playerLateralBounds(): MeshLateralBounds {
     const tp = this.terrain.getParams();
-    const easement = easementBounds(
-      meshLateralBounds(tp.cols, tp.roadColSpacing, tp.landscapeColSpacing),
-    );
     // A wall or guardrail on either side stops the bike before it, and guides it in on approach.
     const row = this.player.distance;
-    const limits = edgeRideLimits(this.edgesNear(Math.floor(row)), row, ROAD_EASEMENT_M);
+    const open = easementBounds(
+      meshLateralBounds(tp.cols, tp.roadColSpacing, tp.landscapeColSpacing),
+      easementAt(this.stops(), row),
+    );
+    const limits = edgeRideLimits(this.edgesNear(Math.floor(row)), row, open);
     return {
-      minX: Math.max(easement.minX, limits.minX),
-      maxX: Math.min(easement.maxX, limits.maxX),
+      minX: Math.max(open.minX, limits.minX),
+      maxX: Math.min(open.maxX, limits.maxX),
     };
+  }
+
+  private stops(): PoiStop[] {
+    return this.buildings.getPointsOfInterest().flatMap(({ stop }) => (stop ? [stop] : []));
   }
 
   /** The nearest place in action range that the bike could stop at from here. */
@@ -855,7 +861,7 @@ export class App {
       targetRow: plan.targetRow,
       rowSpacing,
       x: (row) => {
-        const { minX, maxX } = edgeRideLimits(edges, row, ROAD_EASEMENT_M);
+        const { minX, maxX } = edgeRideLimits(edges, row, easementAt([plan.stop], row));
         return Math.min(maxX, Math.max(minX, pullInX(plan, row)));
       },
       shift: (row) => centrelineShift(this.world.bend, plan.targetRow, row),

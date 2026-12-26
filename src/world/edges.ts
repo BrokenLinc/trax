@@ -96,17 +96,17 @@ export const EDGE_GUIDE_ROWS = 9;
 
 /**
  * Riding limits at a fractional `row`. Beside a structure the bike stops short
- * of it; coming up to one, the limit eases in from `openM`, so riding out of a
+ * of it; coming up to one, the limit eases in from `open`, so riding out of a
  * pull-off steers the bike back onto the road before the wall resumes.
  * `edges` should cover `EDGE_GUIDE_ROWS` + 1 rows either side of `row`.
  */
 export function edgeRideLimits(
   edges: EdgeRows,
   row: number,
-  openM: number,
+  open: { minX: number; maxX: number },
 ): { minX: number; maxX: number } {
   const limit = EDGE_X_M - EDGE_RIDE_GAP_M;
-  const reach = (list: (EdgeKind | null)[]): number => {
+  const reach = (list: (EdgeKind | null)[], openM: number): number => {
     let nearest = EDGE_GUIDE_ROWS;
     for (let i = 0; i < list.length; i++) {
       // A structure row also closes the row step on each side of it.
@@ -115,5 +115,5 @@ export function edgeRideLimits(
     const t = Math.max(0, nearest) / EDGE_GUIDE_ROWS;
     return limit + Math.max(0, openM - limit) * t * t * (3 - 2 * t);
   };
-  return { minX: -reach(edges.left), maxX: reach(edges.right) };
+  return { minX: -reach(edges.left, -open.minX), maxX: reach(edges.right, open.maxX) };
 }

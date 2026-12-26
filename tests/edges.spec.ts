@@ -94,6 +94,7 @@ describe('edgeRows', () => {
 
 describe('edgeRideLimits', () => {
   const OPEN_M = ROAD_EASEMENT_M;
+  const OPEN = { minX: -OPEN_M, maxX: OPEN_M };
   // A rail on the right for rows 0–9 and from 30 on, with a pull-off's gap between.
   const right = Array.from({ length: 50 }, (_, r) =>
     r < 10 || r >= 30 ? ('rail' as const) : null,
@@ -101,21 +102,21 @@ describe('edgeRideLimits', () => {
   const e = { rowStart: 0, left: right.map(() => null), right };
 
   it('stops the bike short of a structure on its side only', () => {
-    const limits = edgeRideLimits(e, 5, OPEN_M);
+    const limits = edgeRideLimits(e, 5, OPEN);
     expect(limits.maxX).toBeLessThan(EDGE_X_M);
     expect(limits.minX).toBe(-OPEN_M);
   });
 
   it('opens fully in the middle of a gap', () => {
-    expect(edgeRideLimits(e, 19.5, OPEN_M).maxX).toBeCloseTo(OPEN_M, 0);
+    expect(edgeRideLimits(e, 19.5, OPEN).maxX).toBeCloseTo(OPEN_M, 0);
   });
 
   it('eases the bike back in before the structure resumes, without a jump', () => {
-    const beside = edgeRideLimits(e, 5, OPEN_M).maxX;
-    expect(edgeRideLimits(e, 29, OPEN_M).maxX).toBeCloseTo(beside, 6);
-    let last = edgeRideLimits(e, 0, OPEN_M).maxX;
+    const beside = edgeRideLimits(e, 5, OPEN).maxX;
+    expect(edgeRideLimits(e, 29, OPEN).maxX).toBeCloseTo(beside, 6);
+    let last = edgeRideLimits(e, 0, OPEN).maxX;
     for (let row = 0; row < 45; row += 0.05) {
-      const now = edgeRideLimits(e, row, OPEN_M).maxX;
+      const now = edgeRideLimits(e, row, OPEN).maxX;
       // Under 1.5 m sideways per 4 m row: a lane change, not a shove.
       expect(Math.abs(now - last)).toBeLessThan(1.5 * 0.05);
       last = now;

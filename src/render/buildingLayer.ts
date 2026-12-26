@@ -30,7 +30,13 @@ import {
   type PixelSheet,
 } from './placePaint.ts';
 import type { PointOfInterest } from '../world/pointsOfInterest.ts';
-import { PULL_OFF_REACH_ROWS, pullOffCentre, pullOffFor } from '../world/pullOff.ts';
+import {
+  PULL_OFF_REACH_ROWS,
+  pullOffCentre,
+  parkingShift,
+  PARK_SHORT_M,
+  pullOffFor,
+} from '../world/pullOff.ts';
 import { BULB_OUT_M, StoopLights } from './stoopLight.ts';
 import { depthHeight, type SpriteAnchor } from './spriteLayer.ts';
 
@@ -451,10 +457,12 @@ export function buildingPoi(
     localX: building.side * (building.frontM + shape.depthM / 2),
     y: floor + shape.wallM + shape.ridgeM + (style.roofSign ? ROOF_SIGN_H_M : 0) + POI_LIFT_M,
     stop: {
-      // Level with the near gable, so the parked rider sees the place ahead rather than beside.
-      row: building.row,
+      // Short of the near gable, so the parked rider sees the place ahead rather than beside.
+      row: building.row - PARK_SHORT_M / rowSpacing,
       lastRow: pullOff.padRowEnd,
-      laneX: (row) => building.side * pullOffCentre(pullOff, row),
+      laneX: (row) => building.side * (pullOffCentre(pullOff, row) + parkingShift(pullOff, row)),
+      side: building.side,
+      extraRoomM: (row) => parkingShift(pullOff, row),
     },
   };
 }

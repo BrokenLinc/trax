@@ -12,6 +12,10 @@ export interface PoiStop {
   lastRow: number;
   /** Middle of the way in at a row, metres from the centreline, right positive. */
   laneX: (row: number) => number;
+  /** Which side of the road it is on: -1 left, 1 right. */
+  side: -1 | 1;
+  /** Metres past the usual riding limit that the way in may go at a row. */
+  extraRoomM: (row: number) => number;
 }
 
 /**

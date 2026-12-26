@@ -56,14 +56,27 @@ export function pullOffFor(b: BuildingInstance, rowSpacing: number): PullOff {
   };
 }
 
+/** How far off the road the lane is at a row: 0 at either end, 1 along the pad. */
+function laneOut(p: PullOff, row: number): number {
+  if (row <= p.rowStart || row >= p.rowEnd) return 0;
+  if (row < p.padRowStart) return ease((row - p.rowStart) / (p.padRowStart - p.rowStart));
+  if (row > p.padRowEnd) return ease((p.rowEnd - row) / (p.rowEnd - p.padRowEnd));
+  return 1;
+}
+
 /** Lane centre at a row, metres from the centreline (unsigned). Smooth in and out. */
 export function pullOffCentre(p: PullOff, row: number): number {
-  let t: number;
-  if (row <= p.rowStart || row >= p.rowEnd) t = 0;
-  else if (row < p.padRowStart) t = ease((row - p.rowStart) / (p.padRowStart - p.rowStart));
-  else if (row > p.padRowEnd) t = ease((p.rowEnd - row) / (p.rowEnd - p.padRowEnd));
-  else t = 1;
-  return p.roadM + (p.padM - p.roadM) * t;
+  return p.roadM + (p.padM - p.roadM) * laneOut(p, row);
+}
+
+/** A visitor parks this far short of the building, so its near side is in view. */
+export const PARK_SHORT_M = 1.5;
+/** And this much nearer to it than the middle of the lane. */
+export const PARK_IN_M = 1;
+
+/** How much nearer the building than the lane a visitor rides at a row, metres. */
+export function parkingShift(p: PullOff, row: number): number {
+  return PARK_IN_M * laneOut(p, row);
 }
 
 /**
