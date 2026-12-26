@@ -8,7 +8,11 @@ import {
   type SceneryInstance,
   type SceneryKind,
 } from '../world/scenery.ts';
-import { buildingsInRange, insideBuildingLot } from '../world/buildings.ts';
+import {
+  BUILDING_SHRUB_MARGIN_M,
+  buildingsInRange,
+  insideBuildingLot,
+} from '../world/buildings.ts';
 import { PULL_OFF_REACH_ROWS, insidePullOff, pullOffFor } from '../world/pullOff.ts';
 import { latticeVertexY, signedColFromWorldX } from './meshLattice.ts';
 import { loadColorTexture } from './loadTexture.ts';
@@ -289,7 +293,13 @@ export class SpriteLayer {
       const cleared = lots.length
         ? queried.filter(
             (inst) =>
-              !insideBuildingLot(lots, inst.row, inst.localX, params.rowSpacing) && !onLane(inst),
+              !insideBuildingLot(
+                lots,
+                inst.row,
+                inst.localX,
+                params.rowSpacing,
+                BUILDING_SHRUB_MARGIN_M,
+              ) && !onLane(inst),
           )
         : queried;
       const instances = capInstances(cleared, playerRow);

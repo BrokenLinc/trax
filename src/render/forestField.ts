@@ -9,7 +9,12 @@ import { cumulativeOffsetAt } from './bendMath.ts';
 import { latticeVertexY, meshLateralBounds, signedColFromWorldX } from './meshLattice.ts';
 import { loadColorTexture } from './loadTexture.ts';
 import { CARD_GAIN, depthHeight } from './spriteLayer.ts';
-import { BUILDING_TREE_MARGIN_M, buildingsInRange, insideBuildingLot } from '../world/buildings.ts';
+import {
+  BUILDING_TREE_APPROACH_M,
+  BUILDING_TREE_MARGIN_M,
+  buildingsInRange,
+  insideBuildingLot,
+} from '../world/buildings.ts';
 import { onRock } from '../world/scenery.ts';
 import { treesGrowAt } from '../world/waterline.ts';
 import type { RegionKind, RegionWeights } from '../world/region.ts';
@@ -354,16 +359,26 @@ export function clearBuildingLots(
   rowEnd: number,
   params: { rowSpacing: number; roadColSpacing: number; landscapeColSpacing: number },
 ): ForestTree[] {
+  // A building in the next chunk still clears the trees on the way up to it.
+  const approach = Math.ceil(BUILDING_TREE_APPROACH_M / params.rowSpacing) + 1;
   const lots = buildingsInRange(
     world.getSeed(),
     rowStart - 2,
-    rowEnd + 2,
+    rowEnd + approach,
     depthHeight(world, params.roadColSpacing, params.landscapeColSpacing),
     params.rowSpacing,
   );
   if (!lots.length) return trees.slice();
   return trees.filter(
-    (t) => !insideBuildingLot(lots, t.row, t.localX, params.rowSpacing, BUILDING_TREE_MARGIN_M),
+    (t) =>
+      !insideBuildingLot(
+        lots,
+        t.row,
+        t.localX,
+        params.rowSpacing,
+        BUILDING_TREE_MARGIN_M,
+        BUILDING_TREE_APPROACH_M,
+      ),
   );
 }
 

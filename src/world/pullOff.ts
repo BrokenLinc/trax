@@ -51,7 +51,7 @@ export function pullOffFor(b: BuildingInstance, rowSpacing: number): PullOff {
     padRowStart,
     padRowEnd,
     roadM: PULL_OFF_ROAD_EDGE_M - PULL_OFF_LANE_HALF_M,
-    padM: b.frontM - 2.4 - rng() * 0.8,
+    padM: b.frontM - shape.yardM - 2.4 - rng() * 0.8,
     frontM: b.frontM,
   };
 }

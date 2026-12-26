@@ -5,19 +5,30 @@ import type { BendField } from '../world/bendField.ts';
 import type { SceneryHeight } from '../world/scenery.ts';
 import {
   BUILDING_SHAPES,
-  SHACK_FACADE,
+  FACADES,
   buildingsInRange,
   footprintGround,
-  shackFloor,
+  buildingFloor,
   type FootprintGround,
   frontWallRow,
   getBuildingSpawn,
-  type BuildingDesign,
   type BuildingInstance,
 } from '../world/buildings.ts';
+import { DECOR, DECOR_SHEET, PLACE_PX_PER_M } from '../world/decor.ts';
+import { placeStyle, type DecorPlacement, type PlaceStyle } from '../world/places.ts';
 import { loadColorTexture } from './loadTexture.ts';
 import { rowBreaks } from './meshLattice.ts';
 import { latticeHeight, makePullOffMesh } from './pullOffDecal.ts';
+import {
+  ROOF_SIGN_H_M,
+  paintFront,
+  paintRoof,
+  paintRoofSign,
+  paintSide,
+  paintSteps,
+  type PaintedWall,
+  type PixelSheet,
+} from './placePaint.ts';
 import type { PointOfInterest } from '../world/pointsOfInterest.ts';
 import { PULL_OFF_REACH_ROWS, pullOffCentre, pullOffFor } from '../world/pullOff.ts';
 import { BULB_OUT_M, StoopLights } from './stoopLight.ts';
@@ -25,6 +36,12 @@ import { depthHeight, type SpriteAnchor } from './spriteLayer.ts';
 
 /** Same window as the scenery cards: past the fog a shack is a flat fog fill. */
 const BUILDING_ROWS_AHEAD = 120;
+/**
+ * Beyond this many rows a new building may take a few frames to paint, one
+ * wall a frame, so its arrival never costs a visible stutter. It is deep in
+ * the fog there. Nearer than this, after a jump, it is painted at once.
+ */
+const PAINT_AHEAD_ROWS = 90;
 /** Far enough back that the exit lane is behind the camera before it goes. */
 const BUILDING_ROWS_BEHIND = PULL_OFF_REACH_ROWS + 3;
 /** Walls run this far below the lowest ground so a slope never shows a gap. */
@@ -35,25 +52,10 @@ const POI_LIFT_M = 0.8;
 const ROOF_TILE_M = 2;
 
 /** Material slots, in geometry-group order. */
-export const BUILDING_PART = { front: 0, side: 1, roof: 2, steps: 3 } as const;
+export const BUILDING_PART = { front: 0, side: 1, roof: 2, steps: 3, sign: 4 } as const;
 type Part = keyof typeof BUILDING_PART;
 
-/** Night glow for the walls: black except window panes and the stoop bulb. */
-const GLOW_URL: Record<BuildingDesign, Partial<Record<Part, string>>> = {
-  shack: {
-    front: '/sprites/buildings/shack-front-glow.png',
-    side: '/sprites/buildings/shack-side-glow.png',
-  },
-};
-
-const SPRITE_URL: Record<BuildingDesign, Record<Part, string>> = {
-  shack: {
-    front: '/sprites/buildings/shack-front.png',
-    side: '/sprites/buildings/shack-side.png',
-    roof: '/sprites/buildings/shack-roof.png',
-    steps: '/sprites/buildings/shack-steps.png',
-  },
-};
+const DECOR_URL = '/sprites/buildings/decor.png';
 
 /** Stoop treads: at most this rise each (the footing is one step), never more than `STEP_MAX`. */
 export const STEP_RISE_M = 0.25;
@@ -67,6 +69,16 @@ const STOOP_MIN_RISE_M = 0.06;
 const STOOP_MARGIN_M = 0.2;
 /** Stoop blocks run this far under the ground so a slope never shows a gap. */
 const STOOP_SINK_M = 0.3;
+/** An awning leaves the wall this far under the eave and falls this much by its outer edge. */
+const AWNING_DROP_M = 0.28;
+const AWNING_FALL_M = 0.4;
+/** Awnings stop this far short of each end of the wall. */
+const AWNING_INSET_M = 0.3;
+const POST_W_M = 0.12;
+/** The roof sign's feet stand just inside the near gable. */
+const SIGN_BACK_M = 0.15;
+/** Decor cards run this far under the ground, so a slope shows no gap. */
+const DECOR_SINK_M = 0.04;
 
 /**
  * Centreline shift from `fromRow` to `toRow`: ∫ slope, where `bend.sample(i)`
@@ -102,6 +114,10 @@ export interface BuildingGeometryInput {
    * highest ground and there is no stoop.
    */
   ground: Pick<FootprintGround, 'min' | 'max'> & Partial<Pick<FootprintGround, 'door' | 'stoop'>>;
+  /** How far a front awning reaches toward the road, metres; none when 0 or left out. */
+  awningM?: number;
+  /** Size of the sign standing on the ridge, metres. */
+  sign?: { w: number; h: number } | null;
 }
 
 export interface BuildingGeometry {
@@ -125,14 +141,15 @@ export interface BuildingGeometry {
  * the renderer only has to move the origin each frame.
  */
 export function buildBuildingGeometry(input: BuildingGeometryInput): BuildingGeometry {
-  const { building: b, rowSpacing, shift, ground } = input;
+  const { building: b, rowSpacing, shift, ground, awningM = 0, sign = null } = input;
   const shape = BUILDING_SHAPES[b.design];
+  const facade = FACADES[b.design];
   const s = b.side;
   const r0 = b.row;
   const r1 = r0 + shape.lengthM / rowSpacing;
   const baseY = ground.min - FOUNDATION_SINK_M;
   const doorGround = ground.door ?? ground.max;
-  const floorY = shackFloor({ max: ground.max, door: doorGround }) - baseY;
+  const floorY = buildingFloor({ max: ground.max, door: doorGround }) - baseY;
   const eaveY = floorY + shape.wallM;
   const ridgeY = eaveY + shape.ridgeM;
   // The wall sprite's foot sits on the floor; below it the foundation row smears down.
@@ -223,12 +240,8 @@ export function buildBuildingGeometry(input: BuildingGeometryInput): BuildingGeo
     const n = Math.min(STEP_MAX, Math.max(1, Math.ceil(rise / STEP_RISE_M)));
     const h = rise / n;
     const bottom = Math.min(ground.stoop ?? doorGround, doorGround) - baseY - STOOP_SINK_M;
-    const ra = frontWallRow(b, rowSpacing, SHACK_FACADE.doorAlongM - STOOP_MARGIN_M);
-    const rb = frontWallRow(
-      b,
-      rowSpacing,
-      SHACK_FACADE.doorAlongM + SHACK_FACADE.doorWidthM + STOOP_MARGIN_M,
-    );
+    const ra = frontWallRow(b, rowSpacing, facade.doorAlongM - STOOP_MARGIN_M);
+    const rb = frontWallRow(b, rowSpacing, facade.doorAlongM + facade.doorWidthM + STOOP_MARGIN_M);
     const lo = Math.min(ra, rb);
     const hi = Math.max(ra, rb);
     const breaks = rowBreaks(lo, hi);
@@ -269,13 +282,112 @@ export function buildBuildingGeometry(input: BuildingGeometryInput): BuildingGeo
     }
   });
 
-  const bulbRow = frontWallRow(b, rowSpacing, SHACK_FACADE.lampAlongM);
+  if (awningM > 0) {
+    const inset = AWNING_INSET_M / rowSpacing;
+    const [ra, rb] = [r0 + inset, r1 - inset];
+    const top = eaveY - AWNING_DROP_M;
+    const low = top - AWNING_FALL_M;
+    const outer = front - s * awningM;
+    group('roof', () => {
+      const breaks = rowBreaks(ra, rb);
+      const along = (row: number): number => ((row - r0) * rowSpacing) / ROOF_TILE_M;
+      for (let i = 0; i + 1 < breaks.length; i++) {
+        const a = breaks[i] ?? ra;
+        const z = breaks[i + 1] ?? rb;
+        quad(
+          [a, outer, low, along(a), 0],
+          [z, outer, low, along(z), 0],
+          [z, front, top, along(z), awningM / ROOF_TILE_M],
+          [a, front, top, along(a), awningM / ROOF_TILE_M],
+        );
+      }
+    });
+    // Posts face the rider, like the gable.
+    group('steps', () => {
+      const span = (rb - ra) * rowSpacing;
+      const n = Math.max(1, Math.round(span / 3.2));
+      for (let i = 0; i <= n; i++) {
+        const row = ra + ((rb - ra) * i) / n;
+        const xi = outer + s * POST_W_M;
+        quad(
+          [row, outer, 0, 0, 0],
+          [row, xi, 0, POST_W_M, 0],
+          [row, xi, low, POST_W_M, low],
+          [row, outer, low, 0, low],
+        );
+      }
+    });
+  }
+
+  if (sign) {
+    group('sign', () => {
+      const row = r0 + SIGN_BACK_M / rowSpacing;
+      const mid = s * (b.frontM + shape.depthM / 2);
+      quad(
+        [row, mid - sign.w / 2, ridgeY, 0, 0],
+        [row, mid + sign.w / 2, ridgeY, 1, 0],
+        [row, mid + sign.w / 2, ridgeY + sign.h, 1, 1],
+        [row, mid - sign.w / 2, ridgeY + sign.h, 0, 1],
+      );
+    });
+  }
+
+  const bulbRow = frontWallRow(b, rowSpacing, facade.lampAlongM);
   const bulb = {
     x: shift(bulbRow) + s * (b.frontM - BULB_OUT_M),
-    y: wallBottomV + SHACK_FACADE.lampUpM,
+    y: wallBottomV + facade.lampUpM,
     z: -(bulbRow - r0) * rowSpacing,
   };
   return { baseY, positions: new Float32Array(pos), uvs: new Float32Array(uv), groups, bulb };
+}
+
+export interface DecorGeometryInput {
+  building: BuildingInstance;
+  decor: readonly DecorPlacement[];
+  rowSpacing: number;
+  shift: (row: number) => number;
+  /** World Y of the building mesh's origin, whose frame these share. */
+  baseY: number;
+  /** Terrain height, world Y. */
+  ground: (row: number, localX: number) => number;
+}
+
+/** Upright cards for the things around a building, all cut from the one decor sheet. */
+export function buildDecorGeometry(input: DecorGeometryInput): {
+  positions: Float32Array;
+  uvs: Float32Array;
+} {
+  const { building: b, decor, rowSpacing, shift, baseY, ground } = input;
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  for (const d of decor) {
+    const { w, h } = DECOR[d.kind];
+    const rect = DECOR_SHEET.rects[d.kind];
+    const row = b.row + d.alongM / rowSpacing;
+    const mid = b.side * d.outM;
+    const [xa, xb] = [mid - w / 2, mid + w / 2];
+    // The lower end rests on the ground; the other digs in.
+    const y0 = Math.min(ground(row, xa), ground(row, xb)) - DECOR_SINK_M - baseY;
+    const dx = shift(row);
+    const z = -d.alongM;
+    const left = rect.x / DECOR_SHEET.width;
+    const right = (rect.x + rect.w) / DECOR_SHEET.width;
+    const [ua, ub] = d.mirrored ? [right, left] : [left, right];
+    const v1 = 1 - rect.y / DECOR_SHEET.height;
+    const v0 = 1 - (rect.y + rect.h) / DECOR_SHEET.height;
+    const corners = [
+      [xa, y0, ua, v0],
+      [xb, y0, ub, v0],
+      [xb, y0 + h, ub, v1],
+      [xa, y0 + h, ua, v1],
+    ] as const;
+    for (const i of [0, 1, 2, 0, 2, 3] as const) {
+      const [x, y, u, v] = corners[i];
+      positions.push(dx + x, y, z);
+      uvs.push(u, v);
+    }
+  }
+  return { positions: new Float32Array(positions), uvs: new Float32Array(uvs) };
 }
 
 function configureSprite(tex: THREE.Texture, repeat: boolean): void {
@@ -289,27 +401,36 @@ function configureSprite(tex: THREE.Texture, repeat: boolean): void {
   if (tex.image) tex.needsUpdate = true;
 }
 
-function partMaterial(url: string, repeat: boolean, glowUrl?: string): THREE.MeshLambertMaterial {
-  const mat = new THREE.MeshLambertMaterial({
+function spriteMaterial(map: THREE.Texture | null): THREE.MeshLambertMaterial {
+  return new THREE.MeshLambertMaterial({
+    map,
     alphaTest: 0.5,
     side: THREE.DoubleSide,
     toneMapped: false,
   });
-  mat.map = loadColorTexture(url, (tex) => {
-    configureSprite(tex, repeat);
-    mat.needsUpdate = true;
-  });
-  configureSprite(mat.map, repeat);
-  if (glowUrl) {
+}
+
+function sheetTexture(sheet: PixelSheet, repeat: boolean): THREE.DataTexture {
+  const tex = new THREE.DataTexture(sheet.data, sheet.width, sheet.height);
+  configureSprite(tex, repeat);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function paintedMaterial(sheet: PixelSheet, repeat: boolean, glow?: PixelSheet) {
+  const mat = spriteMaterial(sheetTexture(sheet, repeat));
+  if (glow) {
     mat.emissive.setRGB(1, 1, 1);
     mat.emissiveIntensity = 0;
-    mat.emissiveMap = loadColorTexture(glowUrl, (tex) => {
-      configureSprite(tex, repeat);
-      mat.needsUpdate = true;
-    });
-    configureSprite(mat.emissiveMap, repeat);
+    mat.emissiveMap = sheetTexture(glow, repeat);
   }
   return mat;
+}
+
+function disposeMaterial(mat: THREE.MeshLambertMaterial): void {
+  mat.map?.dispose();
+  mat.emissiveMap?.dispose();
+  mat.dispose();
 }
 
 /** The marker for a building: the middle of its plan, just above the ridge. */
@@ -319,16 +440,18 @@ export function buildingPoi(
   rowSpacing: number,
 ): PointOfInterest {
   const shape = BUILDING_SHAPES[building.design];
-  const floor = shackFloor(footprintGround(building, height, rowSpacing));
+  const floor = buildingFloor(footprintGround(building, height, rowSpacing));
   const pullOff = pullOffFor(building, rowSpacing);
+  const style = placeStyle(building);
   return {
     id: keyOf(building),
     kind: building.design,
+    name: style.name,
     row: building.row + shape.lengthM / 2 / rowSpacing,
     localX: building.side * (building.frontM + shape.depthM / 2),
-    y: floor + shape.wallM + shape.ridgeM + POI_LIFT_M,
+    y: floor + shape.wallM + shape.ridgeM + (style.roofSign ? ROOF_SIGN_H_M : 0) + POI_LIFT_M,
     stop: {
-      // Level with the near gable, so the parked rider sees the shack ahead rather than beside.
+      // Level with the near gable, so the parked rider sees the place ahead rather than beside.
       row: building.row,
       lastRow: pullOff.padRowEnd,
       laneX: (row) => building.side * pullOffCentre(pullOff, row),
@@ -339,7 +462,42 @@ export function buildingPoi(
 interface LiveBuilding {
   building: BuildingInstance;
   mesh: THREE.Mesh;
+  /** Painted for this building alone, in material-slot order. */
+  own: THREE.MeshLambertMaterial[];
   poi: PointOfInterest;
+}
+
+/** A building's sheets, painted one step at a time. */
+class PaintJob {
+  readonly style: PlaceStyle;
+  private front: PaintedWall | null = null;
+  private side: PaintedWall | null = null;
+  private roof: PixelSheet | null = null;
+
+  constructor(readonly building: BuildingInstance) {
+    this.style = placeStyle(building);
+  }
+
+  /** Paint the next sheet. False once there is nothing left to paint. */
+  step(): boolean {
+    const { design } = this.building;
+    if (!this.front) this.front = paintFront(design, this.style);
+    else if (!this.side) this.side = paintSide(design, this.style);
+    else if (!this.roof) this.roof = paintRoof(this.style.roof, this.style);
+    else return false;
+    return true;
+  }
+
+  /** Everything, painting whatever is still missing. */
+  finish(): { front: PaintedWall; side: PaintedWall; roof: PixelSheet; sign: PaintedWall | null } {
+    const { design } = this.building;
+    return {
+      front: this.front ?? paintFront(design, this.style),
+      side: this.side ?? paintSide(design, this.style),
+      roof: this.roof ?? paintRoof(this.style.roof, this.style),
+      sign: paintRoofSign(this.style),
+    };
+  }
 }
 
 const keyOf = (b: BuildingInstance): string => `${b.design}:${b.row}:${b.side}`;
@@ -352,9 +510,11 @@ const keyOf = (b: BuildingInstance): string => `${b.design}:${b.row}:${b.side}`;
 export class BuildingLayer {
   readonly group = new THREE.Group();
   private world: World;
-  private readonly materials: Record<BuildingDesign, THREE.MeshLambertMaterial[]>;
+  private readonly steps = paintedMaterial(paintSteps(), true);
+  private readonly decor: THREE.MeshLambertMaterial;
   private readonly lamps = new StoopLights();
   private live = new Map<string, LiveBuilding>();
+  private readonly painting = new Map<string, PaintJob>();
   /** Seed, spacing and world params: when this changes every building reshapes. */
   private shapeKey = '';
   private windowKey = '';
@@ -367,24 +527,22 @@ export class BuildingLayer {
     this.world = world;
     this.group.name = 'buildings';
     parent.add(this.group);
-    const urls = SPRITE_URL.shack;
-    const glow = GLOW_URL.shack;
-    this.materials = {
-      shack: [
-        partMaterial(urls.front, false, glow.front),
-        partMaterial(urls.side, false, glow.side),
-        partMaterial(urls.roof, true, glow.roof),
-        partMaterial(urls.steps, true),
-      ],
-    };
+    const decor = spriteMaterial(null);
+    decor.map = loadColorTexture(DECOR_URL, (tex) => {
+      configureSprite(tex, false);
+      decor.needsUpdate = true;
+    });
+    this.decor = decor;
   }
 
   /** Windows and stoop lamps, 0 by day to 1 at night: `DayNightSample.lamps`. */
   setLampLevel(level: number): void {
     this.lamps.setLevel(level);
-    for (const list of Object.values(this.materials)) {
-      for (const mat of list) if (mat.emissiveMap) mat.emissiveIntensity = this.lamps.getLevel();
-    }
+    for (const l of this.live.values()) this.light(l.own);
+  }
+
+  private light(own: readonly THREE.MeshLambertMaterial[]): void {
+    for (const mat of own) if (mat.emissiveMap) mat.emissiveIntensity = this.lamps.getLevel();
   }
 
   setWorld(world: World): void {
@@ -425,6 +583,7 @@ export class BuildingLayer {
       this.sync(start, end, params);
       this.windowKey = windowKey;
     }
+    this.paintNext(playerRow, params);
     for (const { building, mesh } of this.live.values()) {
       let x = this.anchor.worldXAtRow(building.row);
       if (x === null && building.row < playerRow) {
@@ -441,13 +600,8 @@ export class BuildingLayer {
 
   dispose(): void {
     this.clear();
-    for (const list of Object.values(this.materials)) {
-      for (const mat of list) {
-        mat.map?.dispose();
-        mat.emissiveMap?.dispose();
-        mat.dispose();
-      }
-    }
+    disposeMaterial(this.steps);
+    disposeMaterial(this.decor);
     this.lamps.dispose();
     this.group.removeFromParent();
   }
@@ -456,38 +610,69 @@ export class BuildingLayer {
     const height = depthHeight(this.world, params.roadColSpacing, params.landscapeColSpacing);
     const wanted = buildingsInRange(this.world.getSeed(), start, end, height, params.rowSpacing);
     const wantedKeys = new Set(wanted.map(keyOf));
+    for (const key of this.painting.keys()) if (!wantedKeys.has(key)) this.painting.delete(key);
     for (const [key, l] of this.live) {
       if (wantedKeys.has(key)) continue;
-      disposeBuilding(l.mesh);
+      disposeBuilding(l);
       this.live.delete(key);
     }
     for (const building of wanted) {
       const key = keyOf(building);
-      if (this.live.has(key)) continue;
-      const mesh = this.makeMesh(building, height, params);
-      this.group.add(mesh);
-      this.live.set(key, { building, mesh, poi: buildingPoi(building, height, params.rowSpacing) });
+      if (this.live.has(key) || this.painting.has(key)) continue;
+      this.painting.set(key, new PaintJob(building));
     }
   }
 
+  /** One step of one far building, plus the whole of any that is already near. */
+  private paintNext(playerRow: number, params: ReturnType<SpriteAnchor['getParams']>): void {
+    let stepped = false;
+    for (const [key, job] of this.painting) {
+      const far = job.building.row > playerRow + PAINT_AHEAD_ROWS;
+      if (far) {
+        if (stepped) continue;
+        stepped = true;
+        if (job.step()) continue;
+      }
+      this.painting.delete(key);
+      this.raise(key, job, params);
+    }
+  }
+
+  private raise(key: string, job: PaintJob, params: ReturnType<SpriteAnchor['getParams']>): void {
+    const { building } = job;
+    const height = depthHeight(this.world, params.roadColSpacing, params.landscapeColSpacing);
+    const { mesh, own } = this.makeMesh(job, height, params);
+    this.group.add(mesh);
+    const poi = buildingPoi(building, height, params.rowSpacing);
+    this.live.set(key, { building, mesh, own, poi });
+  }
+
   private clear(): void {
-    for (const l of this.live.values()) disposeBuilding(l.mesh);
+    for (const l of this.live.values()) disposeBuilding(l);
     this.live.clear();
+    this.painting.clear();
   }
 
   private makeMesh(
-    building: BuildingInstance,
+    job: PaintJob,
     height: SceneryHeight,
     params: ReturnType<SpriteAnchor['getParams']>,
-  ): THREE.Mesh {
+  ): Pick<LiveBuilding, 'mesh' | 'own'> {
+    const { building, style } = job;
     const { rowSpacing, roadColSpacing, landscapeColSpacing } = params;
     const bend = this.world.bend;
     const shift = (row: number): number => centrelineShift(bend, building.row, row);
+    const { front, side, roof, sign } = job.finish();
     const built = buildBuildingGeometry({
       building,
       rowSpacing,
       shift,
       ground: footprintGround(building, height, rowSpacing),
+      awningM: style.awningM,
+      sign: sign && {
+        w: sign.color.width / PLACE_PX_PER_M,
+        h: sign.color.height / PLACE_PX_PER_M,
+      },
     });
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(built.positions, 3));
@@ -495,10 +680,37 @@ export class BuildingLayer {
     for (const g of built.groups) geometry.addGroup(g.start, g.count, g.materialIndex);
     geometry.computeVertexNormals();
     geometry.computeBoundingSphere();
-    const mesh = new THREE.Mesh(geometry, this.materials[building.design]);
+    const own = [
+      paintedMaterial(front.color, false, front.glow),
+      paintedMaterial(side.color, false, side.glow),
+      paintedMaterial(roof, true),
+      ...(sign ? [paintedMaterial(sign.color, false, sign.glow)] : []),
+    ];
+    this.light(own);
+    // Slot order is `BUILDING_PART`; the planks are the same everywhere, so they are shared.
+    const slots = [...own.slice(0, 3), this.steps, ...own.slice(3)];
+    const mesh = new THREE.Mesh(geometry, slots);
     mesh.name = `building-${keyOf(building)}`;
     mesh.position.y = built.baseY;
     const world = this.world;
+    const ground = (row: number, localX: number): number =>
+      latticeHeight(world, row, localX, roadColSpacing, landscapeColSpacing);
+    const cards = buildDecorGeometry({
+      building,
+      decor: style.decor,
+      rowSpacing,
+      shift,
+      baseY: built.baseY,
+      ground,
+    });
+    const decorGeometry = new THREE.BufferGeometry();
+    decorGeometry.setAttribute('position', new THREE.BufferAttribute(cards.positions, 3));
+    decorGeometry.setAttribute('uv', new THREE.BufferAttribute(cards.uvs, 2));
+    decorGeometry.computeVertexNormals();
+    const decor = new THREE.Mesh(decorGeometry, this.decor);
+    decor.name = 'decor';
+    decor.userData['sharedMaterial'] = true;
+    mesh.add(decor);
     const lane = makePullOffMesh(
       {
         pullOff: pullOffFor(building, rowSpacing),
@@ -506,8 +718,7 @@ export class BuildingLayer {
         originY: built.baseY,
         rowSpacing,
         shift,
-        ground: (row, localX) =>
-          latticeHeight(world, row, localX, roadColSpacing, landscapeColSpacing),
+        ground,
       },
       building.row * 31 + building.side,
       // Lanes of neighbouring lots can overlap; which one is on top must not flicker.
@@ -522,20 +733,20 @@ export class BuildingLayer {
         originY: built.baseY,
         rowSpacing,
         shift,
-        ground: (row, localX) =>
-          latticeHeight(world, row, localX, roadColSpacing, landscapeColSpacing),
+        ground,
       }),
     );
-    return mesh;
+    return { mesh, own };
   }
 }
 
 /**
- * The building's own geometry and its children's: the pull-off's geometry,
+ * The building's own geometry and paint, and its children's: the pull-off's geometry,
  * material and painted texture, and the stoop pool's geometry. Stoop
  * materials are shared, and sprites share one built-in quad, so those stay.
  */
-function disposeBuilding(mesh: THREE.Mesh): void {
+function disposeBuilding({ mesh, own }: LiveBuilding): void {
+  for (const mat of own) disposeMaterial(mat);
   mesh.geometry.dispose();
   for (const child of mesh.children) {
     const decal = child as THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>;

@@ -1,14 +1,20 @@
 import type { PoiKind, PointOfInterest } from '../world/pointsOfInterest.ts';
 
 /**
- * What a kind of place shows on arrival. All placeholders for now: this is
+ * What a kind of place says on arrival. All placeholders for now: this is
  * where trade, a minigame or a puzzle plugs in, one per kind.
  */
-const CONTENT: Record<PoiKind, { title: string; body: string }> = {
-  shack: {
-    title: 'Roadside shack',
-    body: 'The door is shut and nobody answers. Placeholder: trading, a puzzle or a minigame could go here.',
-  },
+const CONTENT: Record<PoiKind, string> = {
+  shack:
+    'The door is shut and nobody answers. Placeholder: a puzzle or something hidden could go here.',
+  diner:
+    'Coffee on the burner, a jukebox in the corner, one stool free. Placeholder: food, rumours and small jobs could go here.',
+  bait: 'Live worms, block ice, and a wall of old lures. Placeholder: fishing gear and a fishing minigame could go here.',
+  produce:
+    'Crates of whatever came up this week, and ferns in coffee cans. Placeholder: buying and trading food and plants could go here.',
+  garage:
+    'A radio plays under somebody’s truck. Placeholder: fuel, repairs and bike parts could go here.',
+  junk: 'Everything is for sale and nothing has a price on it. Placeholder: bartering with what is in your bags could go here.',
 };
 
 const STYLE_ID = 'mode7-location-style';
@@ -100,9 +106,8 @@ export class LocationWindow {
   }
 
   open(poi: PointOfInterest): void {
-    const content = CONTENT[poi.kind];
-    this.title.textContent = content.title;
-    this.body.textContent = content.body;
+    this.title.textContent = poi.name;
+    this.body.textContent = CONTENT[poi.kind];
     this.el.classList.add('is-open');
     this.leave.focus();
   }

@@ -159,6 +159,7 @@ export const MODE7_DEFAULTS: {
     maxGroundSpanM: 2.5,
     leftChance: 0.5,
     candidates: 5,
+    design: 'mix',
   },
   forest: {
     minM: 16.5,
@@ -337,6 +338,7 @@ function formatBuildingsInner(p: BuildingSpawnParams): string {
     `    maxGroundSpanM: ${numLiteral(p.maxGroundSpanM)},`,
     `    leftChance: ${numLiteral(p.leftChance)},`,
     `    candidates: ${numLiteral(p.candidates)},`,
+    `    design: '${p.design}',`,
   ].join('\n');
 }
 

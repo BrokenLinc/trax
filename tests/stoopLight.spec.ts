@@ -10,9 +10,9 @@ import {
 } from '../src/render/stoopLight.ts';
 import {
   BUILDING_SHAPES,
-  SHACK_FACADE,
+  FACADES,
   frontWallRow,
-  shackFloor,
+  buildingFloor,
   type BuildingInstance,
 } from '../src/world/buildings.ts';
 
@@ -51,12 +51,12 @@ describe('stoop bulb', () => {
       const ground = { min: 2, max: 2.6 };
       const g = buildBuildingGeometry({ building: b, rowSpacing: ROW_SPACING, shift, ground });
       const row = b.row - g.bulb.z / ROW_SPACING;
-      expect(row).toBeCloseTo(frontWallRow(b, ROW_SPACING, SHACK_FACADE.lampAlongM), 9);
+      expect(row).toBeCloseTo(frontWallRow(b, ROW_SPACING, FACADES.shack.lampAlongM), 9);
       expect(g.bulb.x - shift(row)).toBeCloseTo(b.side * (b.frontM - BULB_OUT_M), 9);
       // y is mesh-local; the wall sprite's foot sits on the floor.
-      const floor = shackFloor({ max: ground.max, door: ground.max });
-      expect(g.bulb.y + g.baseY).toBeCloseTo(floor + SHACK_FACADE.lampUpM, 9);
-      expect(SHACK_FACADE.lampUpM).toBeGreaterThan(SHACK_FACADE.doorHeightM);
+      const floor = buildingFloor({ max: ground.max, door: ground.max });
+      expect(g.bulb.y + g.baseY).toBeCloseTo(floor + FACADES.shack.lampUpM, 9);
+      expect(FACADES.shack.lampUpM).toBeGreaterThan(FACADES.shack.doorHeightM);
     }
   });
 });
@@ -69,7 +69,7 @@ describe('light pool', () => {
       expect(p.x1).toBeLessThan(b.frontM + 0.5);
       expect(p.x0).toBeGreaterThan(6);
       expect((p.rowEnd - p.rowStart) * ROW_SPACING).toBeCloseTo(2 * POOL_RADIUS_M, 9);
-      const lampRow = frontWallRow(b, ROW_SPACING, SHACK_FACADE.lampAlongM);
+      const lampRow = frontWallRow(b, ROW_SPACING, FACADES.shack.lampAlongM);
       expect(Math.abs(p.centreRow - lampRow) * ROW_SPACING).toBeLessThan(1);
     }
   });

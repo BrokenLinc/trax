@@ -13,6 +13,7 @@ import { clearBuildingLots, forestPlacements } from '../src/render/forestField.t
 import { ROAD_EASEMENT_M } from '../src/render/roadEasement.ts';
 import { depthHeight } from '../src/render/spriteLayer.ts';
 import {
+  BUILDING_TREE_APPROACH_M,
   BUILDING_TREE_MARGIN_M,
   BUILDING_FRONT_BAND,
   BUILDING_LOT_ROWS,
@@ -20,14 +21,14 @@ import {
   BURY_MAX_M,
   DEFAULT_BUILDING_SPAWN,
   FLOOR_LIFT_M,
-  SHACK_FACADE,
+  FACADES,
   buildingForLot,
   buildingsInRange,
   footprintGround,
   frontWallRow,
   insideBuildingLot,
   setBuildingSpawn,
-  shackFloor,
+  buildingFloor,
   stoopRise,
   type BuildingInstance,
 } from '../src/world/buildings.ts';
@@ -187,7 +188,7 @@ describe('buildBuildingGeometry', () => {
       const maxY = Math.max(...all.map((v) => v.y)) + geo.baseY;
       expect(minY).toBeLessThan(ground.min);
       // No door height given: the floor sits a footing above the highest ground.
-      const floor = shackFloor({ max: ground.max, door: ground.max });
+      const floor = buildingFloor({ max: ground.max, door: ground.max });
       expect(floor).toBeCloseTo(ground.max + FLOOR_LIFT_M, 9);
       expect(maxY).toBeCloseTo(floor + shack.wallM + shack.ridgeM, 5);
       for (const v of groupOf('roof')) {
@@ -221,7 +222,14 @@ describe('clearBuildingLots', () => {
         maxX: 300,
       });
       const inLot = (t: { row: number; localX: number }): boolean =>
-        insideBuildingLot([b], t.row, t.localX, ROW_SPACING, BUILDING_TREE_MARGIN_M);
+        insideBuildingLot(
+          [b],
+          t.row,
+          t.localX,
+          ROW_SPACING,
+          BUILDING_TREE_MARGIN_M,
+          BUILDING_TREE_APPROACH_M,
+        );
       return { rowStart, rowEnd, trees, inLot };
     };
     // The near woods are sparse, so take the first shack that actually has trees to clear.
@@ -239,10 +247,10 @@ describe('clearBuildingLots', () => {
 
 describe('shack floor', () => {
   it('sits a footing above the door, rising only when the uphill side would bury too deep', () => {
-    expect(shackFloor({ door: 3, max: 3.5 })).toBeCloseTo(3 + FLOOR_LIFT_M, 9);
+    expect(buildingFloor({ door: 3, max: 3.5 })).toBeCloseTo(3 + FLOOR_LIFT_M, 9);
     expect(stoopRise({ door: 3, max: 3.5 })).toBeCloseTo(FLOOR_LIFT_M, 9);
     // Door well downhill: the floor holds the back's burial to BURY_MAX_M; the stoop grows.
-    expect(shackFloor({ door: 3, max: 5 })).toBeCloseTo(5 - BURY_MAX_M, 9);
+    expect(buildingFloor({ door: 3, max: 5 })).toBeCloseTo(5 - BURY_MAX_M, 9);
     expect(stoopRise({ door: 3, max: 5 })).toBeCloseTo(2 - BURY_MAX_M, 9);
   });
 });
@@ -277,7 +285,7 @@ describe('site choice', () => {
     const doorRow = frontWallRow(
       b,
       ROW_SPACING,
-      SHACK_FACADE.doorAlongM + SHACK_FACADE.doorWidthM / 2,
+      FACADES.shack.doorAlongM + FACADES.shack.doorWidthM / 2,
     );
     const g = footprintGround(b, { at: (row, x) => row * 100 + x }, ROW_SPACING);
     expect(g.door).toBeCloseTo(doorRow * 100 + 17 - 0.3, 6);
@@ -307,7 +315,7 @@ describe('stoop', () => {
     it(`climbs from the ground to the sill in even steps, toward the road (side ${side})`, () => {
       const ground = { min: 3, max: 4.5, door: 3, stoop: 2.9 };
       const v = steps(ground);
-      const floor = shackFloor(ground);
+      const floor = buildingFloor(ground);
       const rise = floor - ground.door;
       const n = Math.ceil(rise / STEP_RISE_M);
       expect(v.length).toBeGreaterThan(0);
@@ -328,7 +336,7 @@ describe('stoop', () => {
       const doorRow = frontWallRow(
         b,
         ROW_SPACING,
-        SHACK_FACADE.doorAlongM + SHACK_FACADE.doorWidthM / 2,
+        FACADES.shack.doorAlongM + FACADES.shack.doorWidthM / 2,
       );
       const rows = v.map((p) => p.row);
       expect((Math.min(...rows) + Math.max(...rows)) / 2).toBeCloseTo(doorRow, 6);

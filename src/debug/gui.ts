@@ -18,7 +18,7 @@ import { HEADLIGHT_AIM_MODES, type HeadlightParams } from '../render/headlight.t
 import { ITEMS, ITEM_KINDS, type ItemKind } from '../inventory/items.ts';
 import { GEAR_PIECES } from '../render/riderGear.ts';
 import type { GearPiece, RiderGear } from '../render/riderGear.ts';
-import { getBuildingSpawn, setBuildingSpawn } from '../world/buildings.ts';
+import { BUILDING_DESIGNS, getBuildingSpawn, setBuildingSpawn } from '../world/buildings.ts';
 import type { PullInCueParams } from '../player/pullIn.ts';
 import type { PoiParams } from '../world/pointsOfInterest.ts';
 import { getForestTuning, setForestTuning } from '../render/forestField.ts';
@@ -321,6 +321,10 @@ export function buildGui(opts: {
     buildings.controllersRecursive().forEach((c) => c.updateDisplay());
     opts.onRebakeScenery();
   };
+  buildings
+    .add(bs, 'design', ['mix', ...BUILDING_DESIGNS])
+    .name('kind')
+    .onChange(syncSpawn);
   buildings.add(bs, 'chance', 0, 1, 0.01).name('chance per lot').onFinishChange(syncSpawn);
   buildings.add(bs, 'lotRows', 8, 200, 1).name('lot length (rows)').onFinishChange(syncSpawn);
   buildings.add(bs, 'minGapM', 0, 600, 5).name('min gap (m)').onFinishChange(syncSpawn);

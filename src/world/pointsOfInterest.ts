@@ -1,7 +1,8 @@
 import { MODE7_DEFAULTS } from '../mode7Defaults.ts';
+import type { BuildingDesign } from './buildings.ts';
 
 /** Decides what happens on arrival, not how the place is marked. */
-export type PoiKind = 'shack';
+export type PoiKind = BuildingDesign;
 
 /** Where the bike pulls in, in road-local terms. */
 export interface PoiStop {
@@ -21,6 +22,8 @@ export interface PointOfInterest {
   /** Stable while the place exists; the overlay keys its marker on this. */
   id: string;
   kind: PoiKind;
+  /** What the sign says, in capitals. */
+  name: string;
   /** Absolute row, may be fractional. */
   row: number;
   /** Metres from the centreline, right positive. */

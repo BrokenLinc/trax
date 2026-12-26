@@ -8,6 +8,7 @@ import {
   pullOffCentre,
   type PullOff,
 } from '../world/pullOff.ts';
+import { BAYER, hash, noise, smoothstep } from './pixelNoise.ts';
 import { latticeVertexY, rowBreaks, signedColFromWorldX } from './meshLattice.ts';
 
 /** Decal texels per metre: chunky, like the ground tile it sits on. */
@@ -67,30 +68,6 @@ const DIRT: Rgb = [160, 134, 94];
 const GRAVEL: Rgb = [146, 114, 66];
 const RUT: Rgb = [112, 88, 60];
 const PEBBLE: Rgb = [190, 172, 138];
-const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
-
-function hash(a: number, b: number, salt: number): number {
-  let x = Math.imul(a | 0, 0x9e3779b1) ^ Math.imul(b | 0, 0x85ebca6b) ^ salt;
-  x = Math.imul(x ^ (x >>> 16), 0x7feb352d);
-  x = Math.imul(x ^ (x >>> 15), 0x846ca68b);
-  return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
-}
-
-/** Smooth 0..1 noise with features about one unit across. */
-function noise(x: number, y: number, salt: number): number {
-  const i = Math.floor(x);
-  const j = Math.floor(y);
-  const u = smoothstep(0, 1, x - i);
-  const v = smoothstep(0, 1, y - j);
-  const near = hash(i, j, salt) * (1 - u) + hash(i + 1, j, salt) * u;
-  const far = hash(i, j + 1, salt) * (1 - u) + hash(i + 1, j + 1, salt) * u;
-  return near * (1 - v) + far * v;
-}
-
-function smoothstep(lo: number, hi: number, x: number): number {
-  const t = Math.min(1, Math.max(0, (x - lo) / (hi - lo)));
-  return t * t * (3 - 2 * t);
-}
 
 /**
  * Paint the lane, its pad and the tyre ruts. Texel rows run along the road

@@ -19,7 +19,7 @@
     "introspect": "tsx scripts/introspect.ts",
     "perf": "tsx scripts/perf.ts",
     "art-history": "tsx scripts/artHistoryServer.ts",
-    "building-art": "tsx scripts/make-building-art.ts",
+    "decor-art": "tsx scripts/make-decor-art.ts",
     "rider-art": "tsx scripts/make-rider-art.ts",
     "item-art": "tsx scripts/make-item-art.ts",
     "tauri": "tauri",

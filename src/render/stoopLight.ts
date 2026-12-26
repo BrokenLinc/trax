@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-import { SHACK_FACADE, frontWallRow, type BuildingInstance } from '../world/buildings.ts';
+import { FACADES, frontWallRow, type BuildingInstance } from '../world/buildings.ts';
 import { buildGroundPatch, groundPatchGeometry, type GroundPatchInput } from './pullOffDecal.ts';
 
 /**
@@ -15,8 +15,8 @@ import { buildGroundPatch, groundPatchGeometry, type GroundPatchInput } from './
 export const POOL_RADIUS_M = 3.2;
 /** Pool centre: this far out from the wall toward the road. */
 const POOL_OUT_M = 1.5;
-/** Pool centre along the wall: between the door and the lamp. */
-const POOL_ALONG_M = SHACK_FACADE.lampAlongM - 0.3;
+/** Pool centre along the wall: this far from the lamp toward the door. */
+const POOL_TOWARD_DOOR_M = 0.3;
 /** The pool stops just past the wall line; the lamp can't light behind it. */
 const POOL_PAST_WALL_M = 0.1;
 /** Above the pull-off, which sits at 0.04. */
@@ -44,7 +44,9 @@ export function lightPoolPatch(
   b: BuildingInstance,
   rowSpacing: number,
 ): { rowStart: number; rowEnd: number; x0: number; x1: number; centreRow: number } {
-  const centreRow = frontWallRow(b, rowSpacing, POOL_ALONG_M);
+  const { lampAlongM, doorAlongM } = FACADES[b.design];
+  const poolAlong = lampAlongM + Math.sign(doorAlongM - lampAlongM) * POOL_TOWARD_DOOR_M;
+  const centreRow = frontWallRow(b, rowSpacing, poolAlong);
   const cx = b.frontM - POOL_OUT_M;
   const rows = POOL_RADIUS_M / rowSpacing;
   return {

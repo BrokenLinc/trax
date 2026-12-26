@@ -7,6 +7,7 @@ import {
   setForestTuning,
 } from '../src/render/forestField.ts';
 import {
+  BUILDING_SHAPES,
   DEFAULT_BUILDING_SPAWN,
   buildingsInRange,
   getBuildingSpawn,
@@ -38,8 +39,10 @@ describe('building spawn tuning', () => {
     expect(all.length).toBeGreaterThanOrEqual(100);
     for (const b of all) {
       expect(b.side).toBe(-1);
-      expect(b.frontM).toBeGreaterThanOrEqual(30);
-      expect(b.frontM).toBeLessThanOrEqual(31);
+      // The band is for the lane; a place with a yard sets its wall back by that much more.
+      const nominal = b.frontM - BUILDING_SHAPES[b.design].yardM;
+      expect(nominal).toBeGreaterThanOrEqual(30 - 1e-9);
+      expect(nominal).toBeLessThanOrEqual(31 + 1e-9);
     }
   });
 
@@ -49,9 +52,9 @@ describe('building spawn tuning', () => {
     expect(s.lotRows).toBe(4);
     expect(s.minGapM).toBe(0);
     expect(s.frontMaxM).toBe(20);
-    // A lot has to hold its shack and the gap after it.
+    // A lot has to hold the longest kind of place, 10 m, and the gap after it.
     setBuildingSpawn({ lotRows: 10, minGapM: 200 });
-    expect(getBuildingSpawn().lotRows).toBe(52);
+    expect(getBuildingSpawn().lotRows).toBe(53);
   });
 });
 
