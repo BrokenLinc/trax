@@ -31,6 +31,7 @@ import {
   stoopRise,
   type BuildingInstance,
 } from '../src/world/buildings.ts';
+import { DEFAULT_POI } from '../src/world/pointsOfInterest.ts';
 import { flatHeight } from '../src/world/scenery.ts';
 import { World } from '../src/world/world.ts';
 
@@ -58,6 +59,35 @@ describe('building placement', () => {
       expect(b.frontM - shack.overhangM).toBeGreaterThan(ROAD_EASEMENT_M + 0.5);
     }
     expect(BUILDING_FRONT_BAND.min).toBeLessThan(BUILDING_FRONT_BAND.max);
+  });
+
+  it('keeps the minimum gap between neighbours, whichever side they are on', () => {
+    const smallestGap = (): number => {
+      let least = Infinity;
+      for (const seed of ['mode7', 'other-day', 'third']) {
+        const all = buildingsInRange(seed, 0, 20000, flat, ROW_SPACING);
+        for (let i = 1; i < all.length; i++) {
+          const between = (all[i]?.row ?? 0) - (all[i - 1]?.row ?? 0);
+          least = Math.min(least, between * ROW_SPACING - shack.lengthM);
+        }
+      }
+      return least;
+    };
+    try {
+      expect(DEFAULT_BUILDING_SPAWN.minGapM).toBeGreaterThan(2 * DEFAULT_POI.actionRangeM - 1);
+      expect(smallestGap()).toBeGreaterThanOrEqual(DEFAULT_BUILDING_SPAWN.minGapM);
+      // Holds with every lot built, and when the lot asked for is too short for the gap.
+      for (const [lotRows, minGapM] of [
+        [72, 200],
+        [48, 90],
+        [20, 150],
+      ] as const) {
+        setBuildingSpawn({ chance: 1, lotRows, minGapM });
+        expect(smallestGap()).toBeGreaterThanOrEqual(minGapM);
+      }
+    } finally {
+      setBuildingSpawn(DEFAULT_BUILDING_SPAWN);
+    }
   });
 
   it('skips lots on ground too steep to stand on', () => {

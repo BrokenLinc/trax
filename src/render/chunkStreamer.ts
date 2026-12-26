@@ -18,7 +18,7 @@ import {
   type ForestTree,
 } from './forestField.ts';
 import { bakeEdgeGeometries, createEdgeMaterials } from './edgeRibbon.ts';
-import { EDGE_KINDS, edgeRows, type EdgeKind } from '../world/edges.ts';
+import { EDGE_KINDS, EDGE_LOT_REACH_ROWS, edgeRows, type EdgeKind } from '../world/edges.ts';
 import { BUILDING_SHAPES, buildingsInRange } from '../world/buildings.ts';
 import { castsIntoMask, type ShadowCaster, type ShadowMask } from './shadowMask.ts';
 import { depthHeight } from './spriteLayer.ts';
@@ -432,8 +432,8 @@ export class ChunkStreamer {
       height: ground,
       buildings: buildingsInRange(
         this.world.getSeed(),
-        baked.rowStart - 16,
-        baked.rowEnd + 16,
+        baked.rowStart - EDGE_LOT_REACH_ROWS,
+        baked.rowEnd + EDGE_LOT_REACH_ROWS,
         ground,
         p.rowSpacing,
       ),

@@ -14,8 +14,15 @@ import { latticeVertexY, rowBreaks, signedColFromWorldX } from './meshLattice.ts
 const PX_PER_M = 8;
 /** Lift off the terrain; polygon offset does the rest of the depth work. */
 const LIFT_M = 0.04;
-/** Reach under the front wall so the pad has no seam against it. */
-const UNDER_WALL_M = 0.5;
+/** Reach past the front wall, so the pad has no seam against it and can fade beside it. */
+const UNDER_WALL_M = 1.6;
+/** The lane's edge thins out over this far either side of its nominal width. */
+const LANE_FEATHER_M = 1.2;
+const PAD_FEATHER_M = 1.6;
+/** Share of each taper over which the wear builds up from the road. */
+const END_FADE = 0.45;
+/** Wear on the hump between the ruts, next to 1 in them. */
+const HUMP_WEAR = 0.62;
 const STEP_M = 1;
 const STEP_ROWS = 0.5;
 
@@ -55,9 +62,11 @@ export interface PulledOffTexture {
 }
 
 type Rgb = readonly [number, number, number];
-const DIRT: Rgb = [166, 144, 110];
-const RUT: Rgb = [108, 88, 66];
-const PEBBLE: Rgb = [196, 182, 156];
+const DIRT: Rgb = [160, 134, 94];
+/** The road shoulder's own colour, which the lane fades into at its ends. */
+const GRAVEL: Rgb = [146, 114, 66];
+const RUT: Rgb = [112, 88, 60];
+const PEBBLE: Rgb = [190, 172, 138];
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
 
 function hash(a: number, b: number, salt: number): number {
@@ -67,10 +76,30 @@ function hash(a: number, b: number, salt: number): number {
   return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
 }
 
+/** Smooth 0..1 noise with features about one unit across. */
+function noise(x: number, y: number, salt: number): number {
+  const i = Math.floor(x);
+  const j = Math.floor(y);
+  const u = smoothstep(0, 1, x - i);
+  const v = smoothstep(0, 1, y - j);
+  const near = hash(i, j, salt) * (1 - u) + hash(i + 1, j, salt) * u;
+  const far = hash(i, j + 1, salt) * (1 - u) + hash(i + 1, j + 1, salt) * u;
+  return near * (1 - v) + far * v;
+}
+
+function smoothstep(lo: number, hi: number, x: number): number {
+  const t = Math.min(1, Math.max(0, (x - lo) / (hi - lo)));
+  return t * t * (3 - 2 * t);
+}
+
 /**
  * Paint the lane, its pad and the tyre ruts. Texel rows run along the road
- * (v = 0 at `rowStart`), columns outward from the road edge. Edges are
- * ordered-dithered so the alpha test leaves pixel-art fringes, not a blur.
+ * (v = 0 at `rowStart`), columns outward from the road edge.
+ *
+ * Every texel gets a wear, 0 untouched to 1 bare, and is painted where the
+ * wear beats a dither threshold. Wheels wear it: most in the ruts, less on
+ * the hump between them, thinning over a metre or so outside, and thinnest
+ * at the road ends where every vehicle takes its own line.
  */
 export function paintPullOff(p: PullOff, rowSpacing: number, salt = 0): PulledOffTexture {
   const x0 = PULL_OFF_ROAD_EDGE_M;
@@ -83,28 +112,48 @@ export function paintPullOff(p: PullOff, rowSpacing: number, salt = 0): PulledOf
   for (let j = 0; j < height; j++) {
     const alongM = (j + 0.5) / PX_PER_M;
     const row = p.rowStart + alongM / rowSpacing;
-    const centre = pullOffCentre(p, row);
+    // The ruts wander a little, as tracks do.
+    const centre = pullOffCentre(p, row) + (noise(alongM * 0.22, 0, salt + 5) - 0.5) * 0.5;
     const padRowDist = Math.max(p.padRowStart - row, row - p.padRowEnd) * rowSpacing;
-    for (let i = 0; i < width; i++) {
+    const taper =
+      row < p.padRowStart
+        ? (row - p.rowStart) / (p.padRowStart - p.rowStart)
+        : (p.rowEnd - row) / (p.rowEnd - p.padRowEnd);
+    const use = smoothstep(0, END_FADE, taper);
+    // Only visit texels the lane or pad can reach: most of the box is untouched field.
+    const onPad = padRowDist < PAD_FEATHER_M;
+    const reach = PULL_OFF_LANE_HALF_M + LANE_FEATHER_M;
+    const iMin = Math.max(0, Math.floor((centre - reach - x0) * PX_PER_M));
+    const iMax = onPad ? width : Math.min(width, Math.ceil((centre + reach - x0) * PX_PER_M));
+    for (let i = iMin; i < iMax; i++) {
       const x = x0 + (i + 0.5) / PX_PER_M;
       const dx = x - centre;
-      const lane = Math.abs(dx) - PULL_OFF_LANE_HALF_M;
-      const pad = Math.max(p.padM - x, x - x1, padRowDist);
-      // Coarse wobble so the worn edge is ragged, not ruled.
-      const wobble = (hash(i >> 2, j >> 2, salt + 1) - 0.5) * 0.7;
-      const edge = Math.min(lane, pad) + wobble;
-      const coverage = 1 - (edge + 0.35) / 0.9;
-      const threshold = ((BAYER[(j % 4) * 4 + (i % 4)] ?? 0) + 0.5) / 16;
-      if (coverage <= threshold) continue;
+      const rutM = Math.abs(Math.abs(dx) - PULL_OFF_GAUGE_M / 2);
+      const body =
+        1 -
+        smoothstep(
+          PULL_OFF_LANE_HALF_M - LANE_FEATHER_M,
+          PULL_OFF_LANE_HALF_M + LANE_FEATHER_M,
+          Math.abs(dx),
+        );
+      const tread = Math.exp(-((rutM / 0.55) ** 2));
+      const lane = body * use * (HUMP_WEAR + (1 - HUMP_WEAR) * tread);
+      const padM = Math.max(p.padM - x, x - p.frontM, padRowDist);
+      const pad = onPad ? 1 - smoothstep(-0.6, PAD_FEATHER_M, padM) : 0;
+      let wear = Math.max(lane, pad);
+      if (wear <= 0.02) continue;
+      // Patches a metre across, then a few texels across, so no edge runs straight.
+      const patchy =
+        noise(x * 0.9, alongM * 0.9, salt + 1) * 0.6 + hash(i >> 1, j >> 1, salt) * 0.4;
+      wear += (patchy - 0.5) * 0.7 * Math.min(1, wear * 3) * (1.15 - wear);
+      const bayer = ((BAYER[(j % 4) * 4 + (i % 4)] ?? 0) + 0.5) / 16;
+      if (wear <= bayer * 0.65 + hash(i, j, salt + 6) * 0.35) continue;
 
-      const rut = Math.min(
-        Math.abs(dx - PULL_OFF_GAUGE_M / 2),
-        Math.abs(dx + PULL_OFF_GAUGE_M / 2),
-      );
-      const onRut = lane < 0 && rut < 0.17 && hash(i, j >> 1, salt + 2) > 0.12;
-      const grain = 0.88 + hash(i, j, salt + 3) * 0.2;
-      let rgb: Rgb = onRut ? RUT : DIRT;
-      if (!onRut && hash(i, j, salt + 4) > 0.965) rgb = PEBBLE;
+      const rut = Math.exp(-((rutM / 0.2) ** 2)) * use * 0.95;
+      const onRut = rut * (0.7 + patchy * 0.6) > 0.2 + hash(i, j >> 1, salt + 2) * 0.7;
+      const grain = 0.86 + hash(i, j, salt + 3) * 0.2;
+      let rgb: Rgb = onRut ? RUT : hash(i, j, salt + 7) < use * 0.75 ? DIRT : GRAVEL;
+      if (!onRut && hash(i, j, salt + 4) > 0.97) rgb = PEBBLE;
       const k = (j * width + i) * 4;
       for (let c = 0; c < 3; c++) {
         const v = Math.min(255, (rgb[c] ?? 0) * grain);
@@ -228,6 +277,7 @@ export function groundPatchGeometry(built: GroundPatch): THREE.BufferGeometry {
 export function makePullOffMesh(
   input: Omit<PullOffGeometryInput, 'x0' | 'x1'>,
   salt: number,
+  over = false,
 ): THREE.Mesh {
   const painted = paintPullOff(input.pullOff, input.rowSpacing, salt);
   const geometry = groundPatchGeometry(
@@ -246,7 +296,7 @@ export function makePullOffMesh(
     toneMapped: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,
-    polygonOffsetUnits: -4,
+    polygonOffsetUnits: over ? -8 : -4,
   });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.name = 'pull-off';

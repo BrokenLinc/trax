@@ -1,3 +1,5 @@
+import type { InventoryItem } from '../inventory/inventory.ts';
+import type { ItemKind } from '../inventory/items.ts';
 import type { RiderGear } from '../render/riderGear.ts';
 import type { App } from '../app.ts';
 import type { Mode7DefaultsSnapshot } from '../mode7Defaults.ts';
@@ -71,6 +73,8 @@ export interface Mode7Inspector {
   setSeed(seed: string): void;
   setDistance(distance: number): void;
   setSpeed(speed: number): void;
+  /** Press the action button: stop at the place on offer, or leave the current one. */
+  interact(): void;
   setLateralX(lateralX: number): void;
   setPaused(paused: boolean): void;
   setHeadless(headless: boolean): void;
@@ -79,6 +83,11 @@ export interface Mode7Inspector {
   setHeadlight(on: boolean): void;
   /** Put rider gear on or take it off; pieces not named stay as they are. */
   setGear(gear: Partial<RiderGear>): void;
+  setInventoryOpen(open: boolean): void;
+  /** Put an item in the first free place. False when there is no room. */
+  giveItem(kind: ItemKind): boolean;
+  /** Everything within reach, and where it lies. */
+  dumpInventory(): InventoryItem[];
   /** Debug: force one region everywhere, or `null` to follow the seed. Rebakes the world. */
   setRegion(kind: RegionKind | null): void;
   /** Advance `frames` frames using a fixed `dt` per frame (default 1/60). */
@@ -114,6 +123,8 @@ export interface Mode7State {
   fps: number;
   paused: boolean;
   headless: boolean;
+  /** Stopping at, or stopped at, a point of interest. */
+  visit: 'pulling-in' | 'stopped' | null;
   rowFloor: number;
   rowFrac: number;
   /** Heaviest region under the player. */
@@ -160,12 +171,16 @@ export function installInspector(app: App): Mode7Inspector {
     setSeed: (seed) => app.setSeed(seed),
     setDistance: (d) => app.setDistance(d),
     setSpeed: (s) => app.setSpeed(s),
+    interact: () => app.interact(),
     setLateralX: (x) => app.setLateralX(x),
     setPaused: (p) => app.setPaused(p),
     setHeadless: (h) => app.setHeadless(h),
     setTimeOfDay: (t) => app.setTimeOfDay(t),
     setHeadlight: (on) => app.setHeadlight(on),
     setGear: (gear) => app.setGear(gear),
+    setInventoryOpen: (open) => app.setInventoryOpen(open),
+    giveItem: (kind) => app.giveItem(kind),
+    dumpInventory: () => app.dumpInventory(),
     setRegion: (kind) => app.setRegion(kind),
     tick: (frames = 1, dt = 1 / 60) => app.tick(frames, dt),
     dumpMesh: () => app.dumpMesh(),

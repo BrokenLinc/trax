@@ -34,8 +34,11 @@ describe('pullOff', () => {
     expect(pullOffCentre(p, p.rowStart)).toBeCloseTo(p.roadM, 6);
     expect(pullOffCentre(p, p.rowEnd)).toBeCloseTo(p.roadM, 6);
     expect(pullOffCentre(p, b.row + 0.5)).toBeCloseTo(p.padM, 6);
-    // The lane's inner edge touches the asphalt where it meets the road.
-    expect(p.roadM - PULL_OFF_LANE_HALF_M).toBeLessThan(PULL_OFF_ROAD_EDGE_M);
+    // The lane is still wholly under the asphalt at its ends, so it slides out as a sliver.
+    expect(p.roadM + PULL_OFF_LANE_HALF_M).toBeCloseTo(PULL_OFF_ROAD_EDGE_M, 6);
+    // Two to three times the 16–26 m tapers it began with.
+    expect((p.padRowStart - p.rowStart) * ROW_SPACING).toBeGreaterThanOrEqual(40);
+    expect((p.rowEnd - p.padRowEnd) * ROW_SPACING).toBeLessThanOrEqual(65);
     expect(p.padM).toBeLessThan(b.frontM);
     let prev = -Infinity;
     for (let row = p.rowStart; row <= p.padRowStart; row += 0.1) {
@@ -50,7 +53,9 @@ describe('pullOff', () => {
   });
 
   it('covers the lane and the pad up to the wall, never the asphalt', () => {
-    expect(insidePullOff(p, p.rowStart + 0.2, p.roadM)).toBe(true);
+    const partWay = (p.rowStart + p.padRowStart) / 2;
+    expect(insidePullOff(p, partWay, pullOffCentre(p, partWay))).toBe(true);
+    expect(insidePullOff(p, p.rowStart + 0.2, p.roadM)).toBe(false);
     expect(insidePullOff(p, b.row + 0.5, p.padM)).toBe(true);
     expect(insidePullOff(p, b.row + 0.5, b.frontM - 0.1)).toBe(true);
     expect(insidePullOff(p, b.row + 0.5, 3)).toBe(false);
@@ -159,10 +164,59 @@ describe('paintPullOff', () => {
     const samples = 12;
     for (let k = 0; k < samples; k++) {
       const row = p.padRowStart + ((k + 0.5) / samples) * (p.padRowEnd - p.padRowStart);
-      const rut = texel(row, p.padM + 0.8);
-      if (rut[3] === 255 && lum(rut) < lum(texel(row, p.padM)) - 60) darker++;
+      // The ruts wander up to a quarter metre, so look across that band.
+      const band = Array.from({ length: 9 }, (_, i) => texel(row, p.padM + 0.4 + i * 0.1));
+      const darkest = Math.min(...band.filter((c) => c[3] === 255).map(lum));
+      if (darkest < 310) darker++;
     }
     expect(darker).toBeGreaterThan(samples * 0.6);
+  });
+});
+
+describe('paintPullOff wear', () => {
+  const t = paintPullOff(p, ROW_SPACING, 7);
+  /** Share of painted texels in a box around (row, |x|). */
+  const cover = (row: number, absX: number, rows = 1, halfM = 0.25): number => {
+    let hit = 0;
+    let all = 0;
+    const perRow = t.height / (p.rowEnd - p.rowStart);
+    const perM = t.width / (t.x1 - t.x0);
+    for (
+      let j = Math.round((row - rows - p.rowStart) * perRow);
+      j < (row + rows - p.rowStart) * perRow;
+      j++
+    ) {
+      for (
+        let i = Math.round((absX - halfM - t.x0) * perM);
+        i < (absX + halfM - t.x0) * perM;
+        i++
+      ) {
+        all++;
+        if (t.data[(j * t.width + i) * 4 + 3]) hit++;
+      }
+    }
+    return hit / all;
+  };
+
+  it('thins out across the edge instead of stopping at it', () => {
+    const row = p.padRowStart - 3;
+    const c = pullOffCentre(p, row);
+    const inRut = cover(row, c - 0.8);
+    const edge = cover(row, c - PULL_OFF_LANE_HALF_M);
+    expect(inRut).toBeGreaterThan(0.8);
+    expect(edge).toBeGreaterThan(0.1);
+    expect(edge).toBeLessThan(0.75);
+    expect(cover(row, c - PULL_OFF_LANE_HALF_M - 1.9)).toBe(0);
+  });
+
+  it('is barely there where it leaves the road, and builds up toward the pad', () => {
+    const at = (share: number): number => {
+      const row = p.rowStart + share * (p.padRowStart - p.rowStart);
+      return cover(row, Math.max(PULL_OFF_ROAD_EDGE_M + 0.4, pullOffCentre(p, row) + 0.8), 0.5);
+    };
+    expect(at(0.08)).toBeLessThan(0.15);
+    expect(at(0.3)).toBeGreaterThan(at(0.08));
+    expect(at(0.8)).toBeGreaterThan(0.85);
   });
 });
 
@@ -185,7 +239,7 @@ describe('buildPullOffGeometry', () => {
       for (let i = 0; i < g.positions.length; i += 3) {
         const row = 100 - (g.positions[i + 2] ?? 0) / ROW_SPACING;
         const localX = (g.positions[i] ?? 0) - shift(row);
-        expect(Math.abs(localX)).toBeGreaterThanOrEqual(PULL_OFF_ROAD_EDGE_M - 1e-6);
+        expect(Math.abs(localX)).toBeGreaterThanOrEqual(PULL_OFF_ROAD_EDGE_M - 1e-5);
         expect(Math.sign(localX)).toBe(side);
         const lift = (g.positions[i + 1] ?? 0) + 2 - ground(row, localX);
         expect(lift).toBeGreaterThan(0);

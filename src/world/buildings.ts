@@ -60,6 +60,13 @@ export interface BuildingInstance {
 export interface BuildingSpawnParams {
   /** One lot every this many rows; each lot holds at most one building. */
   lotRows: number;
+  /**
+   * Clear road between one building and the next, on either side of it, wall
+   * to wall in metres. Every lot keeps this much of its far end empty, so the
+   * gap holds without any lot knowing what its neighbour built. Lots grow to
+   * fit it.
+   */
+  minGapM: number;
   /** Chance a lot holds a building, before the slope check. */
   chance: number;
   /**
@@ -100,7 +107,10 @@ export function getBuildingSpawn(): BuildingSpawnParams {
 
 export function setBuildingSpawn(params: Partial<BuildingSpawnParams>): void {
   const next = { ...spawn, ...params };
-  next.lotRows = Math.max(4, Math.round(next.lotRows));
+  next.minGapM = Math.max(0, next.minGapM);
+  const longest = Math.max(...Object.values(BUILDING_SHAPES).map((s) => s.lengthM));
+  const needed = Math.ceil((longest + next.minGapM) / MODE7_DEFAULTS.terrain.rowSpacing);
+  next.lotRows = Math.max(4, needed, Math.round(next.lotRows));
   next.candidates = Math.max(1, Math.round(next.candidates));
   next.frontMaxM = Math.max(next.frontMinM, next.frontMaxM);
   spawn = next;
@@ -150,7 +160,8 @@ export function buildingForLot(
   const design: BuildingDesign = 'shack';
   const shape = BUILDING_SHAPES[design];
   const lengthRows = shape.lengthM / rowSpacing;
-  const room = Math.max(0, spawn.lotRows - lengthRows - 2);
+  const emptyRows = Math.max(2, spawn.minGapM / rowSpacing);
+  const room = Math.max(0, spawn.lotRows - lengthRows - emptyRows);
   const preferred: -1 | 1 = rng() < spawn.leftChance ? -1 : 1;
   const frontM = spawn.frontMinM + rng() * (spawn.frontMaxM - spawn.frontMinM);
   const offset = rng();

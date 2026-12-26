@@ -19,13 +19,14 @@ import { loadColorTexture } from './loadTexture.ts';
 import { rowBreaks } from './meshLattice.ts';
 import { latticeHeight, makePullOffMesh } from './pullOffDecal.ts';
 import type { PointOfInterest } from '../world/pointsOfInterest.ts';
-import { pullOffFor } from '../world/pullOff.ts';
+import { PULL_OFF_REACH_ROWS, pullOffCentre, pullOffFor } from '../world/pullOff.ts';
 import { BULB_OUT_M, StoopLights } from './stoopLight.ts';
 import { depthHeight, type SpriteAnchor } from './spriteLayer.ts';
 
 /** Same window as the scenery cards: past the fog a shack is a flat fog fill. */
 const BUILDING_ROWS_AHEAD = 120;
-const BUILDING_ROWS_BEHIND = 18;
+/** Far enough back that the exit lane is behind the camera before it goes. */
+const BUILDING_ROWS_BEHIND = PULL_OFF_REACH_ROWS + 3;
 /** Walls run this far below the lowest ground so a slope never shows a gap. */
 const FOUNDATION_SINK_M = 0.4;
 /** A marker floats this far above the ridge, clear of the roof up close. */
@@ -319,11 +320,19 @@ export function buildingPoi(
 ): PointOfInterest {
   const shape = BUILDING_SHAPES[building.design];
   const floor = shackFloor(footprintGround(building, height, rowSpacing));
+  const pullOff = pullOffFor(building, rowSpacing);
   return {
     id: keyOf(building),
+    kind: building.design,
     row: building.row + shape.lengthM / 2 / rowSpacing,
     localX: building.side * (building.frontM + shape.depthM / 2),
     y: floor + shape.wallM + shape.ridgeM + POI_LIFT_M,
+    stop: {
+      // Level with the near gable, so the parked rider sees the shack ahead rather than beside.
+      row: building.row,
+      lastRow: pullOff.padRowEnd,
+      laneX: (row) => building.side * pullOffCentre(pullOff, row),
+    },
   };
 }
 
@@ -396,7 +405,7 @@ export class BuildingLayer {
   update(playerRow: number): void {
     const params = this.anchor.getParams();
     const lo = Math.floor(playerRow);
-    const start = lo - Math.min(params.rowsBehind, BUILDING_ROWS_BEHIND);
+    const start = lo - BUILDING_ROWS_BEHIND;
     const end = lo + Math.min(params.rowsAhead, BUILDING_ROWS_AHEAD);
     const shapeKey = [
       this.world.getSeed(),
@@ -417,7 +426,12 @@ export class BuildingLayer {
       this.windowKey = windowKey;
     }
     for (const { building, mesh } of this.live.values()) {
-      const x = this.anchor.worldXAtRow(building.row);
+      let x = this.anchor.worldXAtRow(building.row);
+      if (x === null && building.row < playerRow) {
+        // The road under the shack has streamed out, but its exit lane still reaches the bike.
+        const here = this.anchor.worldXAtRow(playerRow);
+        if (here !== null) x = here - centrelineShift(this.world.bend, building.row, playerRow);
+      }
       mesh.visible = x !== null;
       if (x === null) continue;
       mesh.position.x = x;
@@ -496,6 +510,8 @@ export class BuildingLayer {
           latticeHeight(world, row, localX, roadColSpacing, landscapeColSpacing),
       },
       building.row * 31 + building.side,
+      // Lanes of neighbouring lots can overlap; which one is on top must not flicker.
+      Math.floor(building.row / getBuildingSpawn().lotRows) % 2 === 0,
     );
     mesh.add(lane);
     mesh.add(

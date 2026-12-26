@@ -5,7 +5,7 @@ import { MODE7_DEFAULTS } from '../src/mode7Defaults.ts';
 import { BUILDING_SHAPES, type BuildingInstance } from '../src/world/buildings.ts';
 import { DEFAULT_POI, poiDistanceM, poiStage } from '../src/world/pointsOfInterest.ts';
 
-const params = { enabled: true, dotRangeM: 300, distanceRangeM: 100 };
+const params = { enabled: true, dotRangeM: 300, distanceRangeM: 100, actionRangeM: 40 };
 
 describe('poiStage', () => {
   it('shows nothing, then a dot, then the distance, as the rider closes in', () => {
@@ -22,13 +22,21 @@ describe('poiStage', () => {
     expect(poiStage(100, swapped)).toBe('distance');
   });
 
+  it('adds the action up close, only where the bike could stop', () => {
+    expect(poiStage(41, params, true)).toBe('distance');
+    expect(poiStage(40, params, true)).toBe('action');
+    expect(poiStage(40, params, false)).toBe('distance');
+    expect(poiStage(120, { ...params, actionRangeM: 200 }, true)).toBe('dot');
+  });
+
   it('hides everything when switched off', () => {
     expect(poiStage(10, { ...params, enabled: false })).toBe('hidden');
   });
 
-  it('defaults to a dot range wider than the distance range', () => {
+  it('defaults to ranges that nest', () => {
     expect(DEFAULT_POI).toEqual(MODE7_DEFAULTS.poi);
     expect(DEFAULT_POI.dotRangeM).toBeGreaterThan(DEFAULT_POI.distanceRangeM);
+    expect(DEFAULT_POI.distanceRangeM).toBeGreaterThan(DEFAULT_POI.actionRangeM);
   });
 });
 

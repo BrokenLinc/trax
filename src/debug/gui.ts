@@ -1,5 +1,7 @@
 import type { PixelPass } from '../render/pixelPass.ts';
 import GUI from 'lil-gui';
+import type { RiderMotionParams } from '../render/riderMotion.ts';
+import type { DirtParams } from '../world/road.ts';
 
 import type { ChaseCamera } from '../render/camera.ts';
 import type { SceneFog } from '../render/scene.ts';
@@ -13,9 +15,11 @@ import type { FlightParams } from '../player/flight.ts';
 import { BACKDROP_SWING_MODES, type SkyRig } from '../render/skyRig.ts';
 import type { TopDownView } from './topdownView.ts';
 import { HEADLIGHT_AIM_MODES, type HeadlightParams } from '../render/headlight.ts';
+import { ITEMS, ITEM_KINDS, type ItemKind } from '../inventory/items.ts';
 import { GEAR_PIECES } from '../render/riderGear.ts';
 import type { GearPiece, RiderGear } from '../render/riderGear.ts';
 import { getBuildingSpawn, setBuildingSpawn } from '../world/buildings.ts';
+import type { PullInCueParams } from '../player/pullIn.ts';
 import type { PoiParams } from '../world/pointsOfInterest.ts';
 import { getForestTuning, setForestTuning } from '../render/forestField.ts';
 import { REGION_KINDS } from '../world/region.ts';
@@ -42,10 +46,16 @@ export function buildGui(opts: {
   headlight: HeadlightParams;
   /** Live marker settings; the overlay reads them every frame. */
   poi: PoiParams;
+  /** Live too: each switch takes effect on the next frame. */
+  pullInCues: PullInCueParams;
+  dirt: DirtParams;
+  riderMotion: RiderMotionParams;
   isHeadlightOn: () => boolean;
   onHeadlight: (on: boolean) => void;
   getGear: () => RiderGear;
   onGear: (gear: Partial<RiderGear>) => void;
+  /** Put an item in the first free place. False when there is no room. */
+  onGiveItem: (kind: ItemKind) => boolean;
   /** Spawn and tree changes need the chunks, shrubs and buildings rebaked. */
   onRebakeScenery: () => void;
   /** The live values of every section, as a `src/mode7Defaults.ts` block. */
@@ -217,6 +227,19 @@ export function buildGui(opts: {
       .onChange((on: boolean) => opts.onGear({ [piece]: on }));
   }
 
+  const give = gear.addFolder('give an item');
+  const giving: { item: ItemKind } = { item: 'beans' };
+  give.add(giving, 'item', Object.fromEntries(ITEM_KINDS.map((k) => [ITEMS[k].name, k])));
+  const giveButton = give.add(
+    {
+      give: () => {
+        const taken = opts.onGiveItem(giving.item);
+        giveButton.name(taken ? 'give' : 'give (no room for that)');
+      },
+    },
+    'give',
+  );
+
   const head = gui.addFolder('headlight');
   const hp = opts.headlight;
   const headState = {
@@ -261,6 +284,33 @@ export function buildGui(opts: {
   poi.add(opts.poi, 'enabled').name('show markers');
   poi.add(opts.poi, 'dotRangeM', 0, 470, 5).name('dot range (m)');
   poi.add(opts.poi, 'distanceRangeM', 0, 470, 5).name('distance range (m)');
+  poi.add(opts.poi, 'actionRangeM', 0, 470, 5).name('action range (m)');
+
+  const cues = gui.addFolder('pull-in cues');
+  cues.add(opts.pullInCues, 'buttonPress').name('button press');
+  cues.add(opts.pullInCues, 'stoppingLabel').name('"Stopping" label');
+  cues.add(opts.pullInCues, 'sound').name('sound');
+  cues.add(opts.pullInCues, 'letterbox').name('letterbox bars');
+  cues.add(opts.pullInCues, 'cameraTurn').name('camera turn');
+  cues.add(opts.pullInCues, 'paintedPath').name('painted path');
+  cues.add(opts.pullInCues, 'cancelPrompt').name('"Keep riding" prompt');
+  cues.add(opts.pullInCues, 'progressRing').name('progress ring');
+  cues.add(opts.pullInCues, 'cancelWithAction').name('action button cancels');
+  cues.add(opts.pullInCues, 'cancelWithRiding').name('steer/throttle cancels');
+
+  const dirt = gui.addFolder('riding on dirt');
+  dirt.add(opts.dirt, 'sound').name('gravel sound');
+  dirt.add(opts.dirt, 'volume', 0, 3, 0.05).name('gravel volume');
+  dirt.add(opts.dirt, 'dust').name('dust');
+  dirt.add(opts.dirt, 'dustAmount', 0, 3, 0.05).name('dust amount');
+
+  const motion = gui.addFolder('rider motion');
+  motion.add(opts.riderMotion, 'hair').name('hair in the wind');
+  motion.add(opts.riderMotion, 'hairStrength', 0, 2.5, 0.05).name('hair strength');
+  motion.add(opts.riderMotion, 'hairTempo', 0.1, 3, 0.05).name('hair speed');
+  motion.add(opts.riderMotion, 'hairFps', 4, 60, 1).name('hair frames/s');
+  motion.add(opts.riderMotion, 'wheel').name('wheel turns');
+  motion.add(opts.riderMotion, 'treadContrast', 0, 3, 0.05).name('tread contrast');
 
   // Rebaking streams every chunk again, so only do it when a slider is released.
   const buildings = gui.addFolder('building spawn');
@@ -273,6 +323,7 @@ export function buildGui(opts: {
   };
   buildings.add(bs, 'chance', 0, 1, 0.01).name('chance per lot').onFinishChange(syncSpawn);
   buildings.add(bs, 'lotRows', 8, 200, 1).name('lot length (rows)').onFinishChange(syncSpawn);
+  buildings.add(bs, 'minGapM', 0, 600, 5).name('min gap (m)').onFinishChange(syncSpawn);
   buildings.add(bs, 'leftChance', 0, 1, 0.01).name('left side chance').onFinishChange(syncSpawn);
   buildings.add(bs, 'candidates', 1, 12, 1).name('sites tried per side').onFinishChange(syncSpawn);
   buildings.add(bs, 'frontMinM', 14.5, 60, 0.1).name('front min (m)').onFinishChange(syncSpawn);

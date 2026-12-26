@@ -33,7 +33,7 @@ export const DEFAULT_PIXEL_PASS: Readonly<PixelPassParams> = {
 };
 
 /** Scene samples per cell on each axis. Averaging them keeps thin branches from flickering. */
-const SAMPLES = 2;
+export const SAMPLES = 2;
 
 export interface PixelGrid {
   /** Drawing-buffer pixels per cell. Whole, so every cell is the same size. */

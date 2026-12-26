@@ -205,6 +205,56 @@ async function save(name: string, data: Buffer, width: number): Promise<void> {
   console.info(`[art] sprites/rider/${name} ${width}x${HEIGHT}`);
 }
 
+/**
+ * The hair in the shrunk sprite: [row, first, last] pixel columns, traced by
+ * eye because it shares its colours with the hood below it.
+ */
+const HAIR_SPANS: ReadonlyArray<readonly [number, number, number]> = [
+  [0, 31, 33],
+  [1, 27, 36],
+  [2, 26, 38],
+  [3, 26, 38],
+  [4, 26, 39],
+  [5, 25, 42],
+  [6, 25, 40],
+  [7, 26, 45],
+  [8, 28, 44],
+  [9, 28, 44],
+  [10, 28, 47],
+  [11, 28, 48],
+  [12, 29, 49],
+  [13, 35, 45],
+  [14, 36, 45],
+  [15, 41, 45],
+  [16, 42, 47],
+];
+/** Hair up to this column lies on the head. It stays on the rider too, so moving hair never bares it. */
+const SCALP_X = 37;
+/** Last column of the hood behind the hair, by row. */
+const HOOD_BEHIND = new Map([
+  [13, 38],
+  [14, 40],
+  [15, 41],
+  [16, 43],
+]);
+const HOOD_SHADE = [156, 132, 115] as const;
+
+/** Lift the hair off the rider into its own layer, and paint in what was behind it. */
+function splitHair(rider: { data: Buffer; width: number }): Buffer {
+  const hair = Buffer.alloc(rider.data.length);
+  for (const [y, first, last] of HAIR_SPANS) {
+    for (let x = first; x <= last; x++) {
+      const i = (y * rider.width + x) * 4;
+      rider.data.copy(hair, i, i, i + 4);
+      const hood = HOOD_BEHIND.get(y);
+      if (hood === undefined && x <= SCALP_X) continue;
+      rider.data.fill(0, i, i + 4);
+      if (hood !== undefined && x <= hood) rider.data.set([...HOOD_SHADE, 255], i);
+    }
+  }
+  return hair;
+}
+
 type Side = 'left' | 'right';
 
 const GEAR: ReadonlyArray<{ src: string; dest: string; side?: Side }> = [
@@ -228,7 +278,9 @@ async function main(): Promise<void> {
   const crop = sharedCrop([plain, ...gear], axis);
 
   const base = await shrink(plain, crop);
+  const hair = splitHair(base);
   await save('base.png', base.data, base.width);
+  await save('hair.png', hair, base.width);
 
   for (const [k, { dest, side }] of GEAR.entries()) {
     const raw = gear[k];

@@ -19,7 +19,9 @@ export const NO_GEAR: Readonly<RiderGear> = {
   bedroll: false,
 };
 
+/** Without the loose hair, which is a layer of its own so the wind can move it. */
 export const RIDER_BASE_URL = '/sprites/rider/base.png';
+export const RIDER_HAIR_URL = '/sprites/rider/hair.png';
 
 export const GEAR_URLS: Readonly<Record<GearPiece, string>> = {
   backpack: '/sprites/rider/backpack.png',

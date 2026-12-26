@@ -1,8 +1,10 @@
 import * as THREE from 'three';
 
 import type { World } from '../world/world.ts';
+import { PLATE_TEXT, PlateOnGrid } from './licensePlate.ts';
 import { latticeBilinearY, signedColFromWorldX } from './meshLattice.ts';
 import type { RiderGear } from './riderGear.ts';
+import type { RiderMotionParams } from './riderMotion.ts';
 import { RiderTexture } from './riderTexture.ts';
 
 const RIDER_HEIGHT = 1.82;
@@ -10,6 +12,11 @@ const RIDER_HEIGHT = 1.82;
 const RIDER_ASPECT = 0.55;
 /** Rows/sec where the ride bob reaches full height, about 40 mph. */
 const FULL_BOB_SPEED = 4.5;
+/** Lean per m/s of sideways speed, radians. About 6 degrees steering hard at top speed. */
+const LEAN_PER_MPS = 0.007;
+const MAX_LEAN = 0.32;
+/** How quickly the bike tips over and comes back up, per second. Steering itself is almost instant. */
+const LEAN_RATE = 9;
 /** Fender height of the tail-light lens, metres above the tire contact. */
 const TAIL_LENS_Y = 0.73;
 /** World size of the glow card. The hot core is the middle of the texture. */
@@ -82,6 +89,9 @@ export class PlayerMesh {
   private readonly blob: THREE.Mesh;
   private readonly tail: THREE.Mesh;
   private readonly rider = new RiderTexture();
+  private readonly plate = new PlateOnGrid(PLATE_TEXT);
+  private lean = 0;
+  private leanTarget = 0;
   private readonly tailMap: THREE.Texture;
   private readonly cardMaterial: THREE.MeshLambertMaterial;
   private readonly blobMaterial: THREE.MeshBasicMaterial;
@@ -96,7 +106,11 @@ export class PlayerMesh {
       toneMapped: false,
       side: THREE.FrontSide,
     });
+    this.plate.patch(this.cardMaterial);
     this.card = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), this.cardMaterial);
+    this.card.onBeforeRender = (renderer, _scene, camera) => {
+      this.plate.aim(renderer, camera, this.card);
+    };
     this.card.castShadow = false;
     this.card.position.y = params.height / 2;
     this.card.frustumCulled = false;
@@ -147,6 +161,16 @@ export class PlayerMesh {
     this.rider.setGear(gear);
   }
 
+  getMotion(): RiderMotionParams {
+    return this.rider.motion.params;
+  }
+
+  /** Hair and rear wheel. `speed` in rows/s; the wheel free-wheels in the air. */
+  animate(dt: number, speed: number, rowSpacing: number): void {
+    this.rider.animate(dt, speed, rowSpacing);
+    this.lean += (this.leanTarget - this.lean) * (1 - Math.exp(-Math.max(0, dt) * LEAN_RATE));
+  }
+
   update(
     distance: number,
     world: World,
@@ -169,9 +193,11 @@ export class PlayerMesh {
     const cruise = Math.min(1, Math.abs(speed) / FULL_BOB_SPEED);
     const bob = airborne ? 0 : Math.sin(distance * 2.1) * 0.018 * cruise;
     const lift = altitude === undefined ? 0 : Math.max(0, altitude - groundY);
-    this.card.position.y = height / 2 + bob + lift;
-    const lean = THREE.MathUtils.clamp(-lateralSpeed * 0.0035, -0.16, 0.16);
-    this.card.rotation.set(0, 0, lean);
+    this.leanTarget = THREE.MathUtils.clamp(-lateralSpeed * LEAN_PER_MPS, -MAX_LEAN, MAX_LEAN);
+    // Tip about the tyre, not the middle of the picture, or the wheel would slide out sideways.
+    this.card.position.x = (-Math.sin(this.lean) * height) / 2;
+    this.card.position.y = (Math.cos(this.lean) * height) / 2 + bob + lift;
+    this.card.rotation.set(0, 0, this.lean);
     // Undo the card scale so the lens stays a fixed size on the fender.
     const width = height * aspect;
     this.tail.scale.set(TAIL_LENS_W / width, TAIL_LENS_H / height, 1);
@@ -192,6 +218,7 @@ export class PlayerMesh {
     this.blobMaterial.dispose();
     this.tailMaterial.dispose();
     this.rider.dispose();
+    this.plate.dispose();
     this.tailMap.dispose();
     const blobMap = this.blobMaterial.map;
     blobMap?.dispose();

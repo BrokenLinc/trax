@@ -1,6 +1,8 @@
+import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { World } from '../src/world/world.ts';
 import {
+  ChaseCamera,
   computeChaseRig,
   computeLevelRig,
   SPHERE_CENTRE_OFFSET,
@@ -83,5 +85,22 @@ describe('computeChaseRig', () => {
     expect(aim.z).toBeCloseTo(0, 10);
     expect(eye.x).toBeCloseTo(0, 10);
     expect(eye.z).toBeCloseTo(0, 10);
+  });
+});
+
+describe('ChaseCamera lift', () => {
+  it('slides the picture up without changing the view, and puts it back exactly', () => {
+    const chase = new ChaseCamera(1.6);
+    chase.camera.updateMatrixWorld(true);
+    const at = (): THREE.Vector3 => new THREE.Vector3(1, 0, -20).project(chase.camera);
+    const before = at();
+    chase.setLift(0.08);
+    // NDC spans 2 over the height.
+    expect(at().y - before.y).toBeCloseTo(0.16, 6);
+    expect(at().x).toBeCloseTo(before.x, 6);
+    chase.setAspect(1.6);
+    expect(at().x).toBeCloseTo(before.x, 6);
+    chase.setLift(0);
+    expect(at().y).toBeCloseTo(before.y, 9);
   });
 });

@@ -1,4 +1,4 @@
-import { pullOffFor } from './pullOff.ts';
+import { PULL_OFF_REACH_ROWS, pullOffFor } from './pullOff.ts';
 import type { BuildingInstance } from './buildings.ts';
 import type { RegionField, RegionKind } from './region.ts';
 import type { SceneryHeight } from './scenery.ts';
@@ -28,6 +28,9 @@ const DROP_FAR_M = ROAD_HALF_M + 26;
 
 /** Rows either side that vote on whether a row has a structure. Smooths out one-row flickers. */
 const VOTE_ROWS = 4;
+
+/** `edgeRows` needs every building this many rows past its own range: their lanes open gaps in it. */
+export const EDGE_LOT_REACH_ROWS = PULL_OFF_REACH_ROWS + 1;
 
 /** Which structure a region builds. Forest has nurse logs instead (scenery cards). */
 const EDGE_FOR_REGION: Record<RegionKind, EdgeKind | null> = {
@@ -86,7 +89,8 @@ export function edgeRows(opts: {
 
 /**
  * Rows over which the riding limit closes in ahead of a structure, and opens
- * again behind it. About as long as a pull-off's own exit lane.
+ * again behind it. Shorter than a pull-off's exit lane, which brings the bike
+ * most of the way back by itself.
  */
 export const EDGE_GUIDE_ROWS = 9;
 

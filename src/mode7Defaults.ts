@@ -1,10 +1,13 @@
 import type { FlightParams } from './player/flight.ts';
+import type { PullInCueParams } from './player/pullIn.ts';
 import type { ForestTuning } from './render/forestField.ts';
+import type { RiderMotionParams } from './render/riderMotion.ts';
 import type { HeadlightParams } from './render/headlight.ts';
 import type { BuildingSpawnParams } from './world/buildings.ts';
 import type { ChaseCameraParams } from './render/camera.ts';
 import type { SceneFogParams } from './render/scene.ts';
 import type { PoiParams } from './world/pointsOfInterest.ts';
+import type { DirtParams } from './world/road.ts';
 import type { WaterParams } from './world/waterline.ts';
 import type { BendFieldParams } from './world/bendField.ts';
 import type { DepthMapParams } from './world/depthMap.ts';
@@ -61,6 +64,9 @@ export const MODE7_DEFAULTS: {
   buildings: BuildingSpawnParams;
   forest: ForestTuning;
   poi: PoiParams;
+  pullInCues: PullInCueParams;
+  dirt: DirtParams;
+  riderMotion: RiderMotionParams;
 } = {
   depth: {
     // Rolling forested hills: a few hundred metres between crests, tens of
@@ -144,8 +150,10 @@ export const MODE7_DEFAULTS: {
   },
   buildings: {
     // Front wall past the 13.5 m riding limit + rider half-width + roof overhang.
-    lotRows: 48,
-    chance: 0.55,
+    lotRows: 72,
+    // Room for both side roads, and one place's button is gone before the next one's shows.
+    minGapM: 200,
+    chance: 0.82,
     frontMinM: 15,
     frontMaxM: 16.5,
     maxGroundSpanM: 2.5,
@@ -168,10 +176,38 @@ export const MODE7_DEFAULTS: {
     stretch: 0.1,
   },
   poi: {
-    // A dot from the first range, the distance above it from the second.
+    // A dot from the first range, its distance from the second, a stop button from the third.
     enabled: true,
     dotRangeM: 400,
     distanceRangeM: 200,
+    actionRangeM: 100,
+  },
+  pullInCues: {
+    buttonPress: true,
+    stoppingLabel: true,
+    sound: true,
+    letterbox: true,
+    cameraTurn: true,
+    paintedPath: true,
+    cancelPrompt: true,
+    progressRing: true,
+    cancelWithAction: true,
+    // Off: a rider still correcting the steering would cancel by accident.
+    cancelWithRiding: false,
+  },
+  dirt: {
+    sound: true,
+    volume: 1,
+    dust: true,
+    dustAmount: 1,
+  },
+  riderMotion: {
+    hair: true,
+    hairStrength: 1,
+    hairTempo: 1,
+    hairFps: 12,
+    wheel: true,
+    treadContrast: 1,
   },
 };
 
@@ -293,6 +329,8 @@ function formatBuildingsInner(p: BuildingSpawnParams): string {
   return [
     `    // Front wall past the 13.5 m riding limit + rider half-width + roof overhang.`,
     `    lotRows: ${numLiteral(p.lotRows)},`,
+    `    // Room for both side roads, and one place's button is gone before the next one's shows.`,
+    `    minGapM: ${numLiteral(p.minGapM)},`,
     `    chance: ${numLiteral(p.chance)},`,
     `    frontMinM: ${numLiteral(p.frontMinM)},`,
     `    frontMaxM: ${numLiteral(p.frontMaxM)},`,
@@ -322,10 +360,47 @@ function formatForestInner(p: ForestTuning): string {
 
 function formatPoiInner(p: PoiParams): string {
   return [
-    `    // A dot from the first range, the distance above it from the second.`,
+    `    // A dot from the first range, its distance from the second, a stop button from the third.`,
     `    enabled: ${boolLiteral(p.enabled)},`,
     `    dotRangeM: ${numLiteral(p.dotRangeM)},`,
     `    distanceRangeM: ${numLiteral(p.distanceRangeM)},`,
+    `    actionRangeM: ${numLiteral(p.actionRangeM)},`,
+  ].join('\n');
+}
+
+function formatPullInCuesInner(p: PullInCueParams): string {
+  return [
+    `    buttonPress: ${boolLiteral(p.buttonPress)},`,
+    `    stoppingLabel: ${boolLiteral(p.stoppingLabel)},`,
+    `    sound: ${boolLiteral(p.sound)},`,
+    `    letterbox: ${boolLiteral(p.letterbox)},`,
+    `    cameraTurn: ${boolLiteral(p.cameraTurn)},`,
+    `    paintedPath: ${boolLiteral(p.paintedPath)},`,
+    `    cancelPrompt: ${boolLiteral(p.cancelPrompt)},`,
+    `    progressRing: ${boolLiteral(p.progressRing)},`,
+    `    cancelWithAction: ${boolLiteral(p.cancelWithAction)},`,
+    `    // Off: a rider still correcting the steering would cancel by accident.`,
+    `    cancelWithRiding: ${boolLiteral(p.cancelWithRiding)},`,
+  ].join('\n');
+}
+
+function formatDirtInner(p: DirtParams): string {
+  return [
+    `    sound: ${boolLiteral(p.sound)},`,
+    `    volume: ${numLiteral(p.volume)},`,
+    `    dust: ${boolLiteral(p.dust)},`,
+    `    dustAmount: ${numLiteral(p.dustAmount)},`,
+  ].join('\n');
+}
+
+function formatRiderMotionInner(p: RiderMotionParams): string {
+  return [
+    `    hair: ${boolLiteral(p.hair)},`,
+    `    hairStrength: ${numLiteral(p.hairStrength)},`,
+    `    hairTempo: ${numLiteral(p.hairTempo)},`,
+    `    hairFps: ${numLiteral(p.hairFps)},`,
+    `    wheel: ${boolLiteral(p.wheel)},`,
+    `    treadContrast: ${numLiteral(p.treadContrast)},`,
   ].join('\n');
 }
 
@@ -375,6 +450,15 @@ function formatDefaultsExportsBlock(live: Mode7DefaultsSnapshot): string {
     `  poi: {`,
     formatPoiInner(live.poi),
     `  },`,
+    `  pullInCues: {`,
+    formatPullInCuesInner(live.pullInCues),
+    `  },`,
+    `  dirt: {`,
+    formatDirtInner(live.dirt),
+    `  },`,
+    `  riderMotion: {`,
+    formatRiderMotionInner(live.riderMotion),
+    `  },`,
   ].join('\n');
 
   return [
@@ -395,6 +479,9 @@ function formatDefaultsExportsBlock(live: Mode7DefaultsSnapshot): string {
     `  buildings: BuildingSpawnParams;`,
     `  forest: ForestTuning;`,
     `  poi: PoiParams;`,
+    `  pullInCues: PullInCueParams;`,
+    `  dirt: DirtParams;`,
+    `  riderMotion: RiderMotionParams;`,
     `} = {`,
     body,
     `};`,

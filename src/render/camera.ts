@@ -115,6 +115,8 @@ export class ChaseCamera {
   readonly camera: THREE.PerspectiveCamera;
   private params: ChaseCameraParams;
   private mode: CameraMode = 'level';
+  private turn = 0;
+  private lift = 0;
   private readonly rig: ChaseRig = { eye: new THREE.Vector3(), aim: new THREE.Vector3() };
 
   constructor(aspect: number, initial?: ChaseCameraParams) {
@@ -150,9 +152,36 @@ export class ChaseCamera {
     return this.mode;
   }
 
+  /** Radians to turn the view from straight ahead, right positive. Applied on the next update. */
+  setTurn(turn: number): void {
+    this.turn = turn;
+  }
+
+  /**
+   * Slide the picture up by this share of its height, without tilting the
+   * view: makes room for a bar along the bottom that would cover the bike.
+   */
+  setLift(lift: number): void {
+    if (lift === this.lift) return;
+    this.lift = lift;
+    this.applyLift();
+  }
+
   setAspect(aspect: number): void {
     this.camera.aspect = aspect;
-    this.camera.updateProjectionMatrix();
+    this.applyLift();
+  }
+
+  private applyLift(): void {
+    const cam = this.camera;
+    if (this.lift === 0) {
+      cam.clearViewOffset();
+      return;
+    }
+    // Only the ratios matter, but the width has to match: this also sets the aspect.
+    const h = 1000;
+    const w = h * cam.aspect;
+    cam.setViewOffset(w, h, 0, h * this.lift, w, h);
   }
 
   setParams(params: ChaseCameraParams): void {
@@ -170,6 +199,7 @@ export class ChaseCamera {
       this.camera.position.copy(this.rig.eye);
       this.camera.up.copy(_up);
       this.camera.quaternion.identity();
+      this.camera.rotateY(-this.turn);
       return;
     }
     computeChaseRig(ctx.playerGroundY, ctx.distance, ctx.world, p, ctx.rowSpacing, this.rig);
@@ -177,6 +207,7 @@ export class ChaseCamera {
     _aim.copy(this.rig.aim);
     _lookM.lookAt(_eye, _aim, _up);
     this.camera.quaternion.setFromRotationMatrix(_lookM);
+    this.camera.rotateY(-this.turn);
     this.camera.position.copy(_eye);
     this.camera.up.copy(_up);
   }

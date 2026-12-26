@@ -19,9 +19,19 @@ import {
 } from './render/dayNight.ts';
 import { PixelPass } from './render/pixelPass.ts';
 import { SpriteLayer } from './render/spriteLayer.ts';
-import { BuildingLayer } from './render/buildingLayer.ts';
+import { BuildingLayer, centrelineShift } from './render/buildingLayer.ts';
 import { PoiOverlay } from './render/poiOverlay.ts';
-import { DEFAULT_POI, type PoiParams } from './world/pointsOfInterest.ts';
+import {
+  DEFAULT_POI,
+  poiDistanceM,
+  poiStage,
+  type PoiParams,
+  type PointOfInterest,
+} from './world/pointsOfInterest.ts';
+import { LocationWindow } from './ui/locationWindow.ts';
+import { InventoryScreen } from './ui/inventoryScreen.ts';
+import { Inventory, type InventoryItem } from './inventory/inventory.ts';
+import { STARTING_ITEMS, type ItemKind } from './inventory/items.ts';
 import { getForestTuning } from './render/forestField.ts';
 import { buildingsInRange, getBuildingSpawn } from './world/buildings.ts';
 import { DEFAULT_HEADLIGHT, applyHeadlight, type HeadlightParams } from './render/headlight.ts';
@@ -37,6 +47,23 @@ import {
 } from './render/meshLattice.ts';
 import { ROAD_EASEMENT_M, easementBounds } from './render/roadEasement.ts';
 import { PlayerController } from './player/controller.ts';
+import { ACTION_KEY, ActionInput } from './player/actionInput.ts';
+import {
+  DEFAULT_PULL_IN_CUES,
+  planPullIn,
+  pullInSecondsLeft,
+  pullInX,
+  stepPullIn,
+  type PullIn,
+  type PullInCueParams,
+} from './player/pullIn.ts';
+import { PullInHud } from './ui/pullInHud.ts';
+import { PullInPath } from './render/pullInPath.ts';
+import { latticeHeight } from './render/pullOffDecal.ts';
+import { CueSound } from './audio/cueSound.ts';
+import { GravelSound } from './audio/gravelSound.ts';
+import { DustLayer } from './render/dust.ts';
+import { DEFAULT_DIRT, dirtUnder, type DirtParams } from './world/road.ts';
 import { DEFAULT_FLIGHT, stepFlight, type FlightParams } from './player/flight.ts';
 import { createPlayerState, type PlayerState } from './player/state.ts';
 import { createEngineState, stepEngine, type EngineState } from './audio/engine.ts';
@@ -55,7 +82,13 @@ import {
 } from './debug/inspector.ts';
 import { formatMode7DefaultsModuleSnippet, type Mode7DefaultsSnapshot } from './mode7Defaults.ts';
 import type { RegionKind } from './world/region.ts';
-import { EDGE_GUIDE_ROWS, edgeRideLimits, edgeRows, type EdgeRows } from './world/edges.ts';
+import {
+  EDGE_GUIDE_ROWS,
+  EDGE_LOT_REACH_ROWS,
+  edgeRideLimits,
+  edgeRows,
+  type EdgeRows,
+} from './world/edges.ts';
 import { depthHeight } from './render/spriteLayer.ts';
 
 const CAMERA_DIAGNOSE_HINTS = [
@@ -65,6 +98,36 @@ const CAMERA_DIAGNOSE_HINTS = [
   'Compare Safari/Firefox vs Chromium/Tauri; confirm browser zoom 100%.',
   'If viewport ≠ drawingBuffer or buffer ≠ client×DPR, resize sync is broken.',
 ] as const;
+
+/** How far the view turns toward a place on the way in, and how long that takes. */
+const VISIT_TURN_RAD = 0.14;
+const VISIT_TURN_IN_SEC = 1.4;
+const VISIT_TURN_OUT_SEC = 0.5;
+/** Share of the view the picture slides up while the letterbox bars are in. */
+const LETTERBOX_LIFT = 0.08;
+const LETTERBOX_IN_SEC = 0.45;
+const LETTERBOX_OUT_SEC = 0.2;
+/** The action button does not cancel this soon, so a double tap still stops the bike. */
+const CANCEL_GRACE_SEC = 0.35;
+
+/** A stop the rider asked for, from the press until they leave. */
+interface Visit {
+  poi: PointOfInterest;
+  /** Null once the bike stands still. */
+  plan: PullIn | null;
+  elapsed: number;
+  /** 0 at the press, 1 when stopped. */
+  progress: number;
+  /** Riding keys down on the last step: only a new press cancels. */
+  held: RidingKeys;
+}
+
+interface RidingKeys {
+  brake: boolean;
+  throttle: boolean;
+  left: boolean;
+  right: boolean;
+}
 
 export interface AppOptions {
   container: HTMLElement;
@@ -123,6 +186,22 @@ export class App {
   private readonly headlightParams: HeadlightParams = { ...DEFAULT_HEADLIGHT };
   private readonly poiParams: PoiParams = { ...DEFAULT_POI };
   private readonly pois: PoiOverlay;
+  private readonly actionInput = new ActionInput();
+  private readonly locationWindow: LocationWindow;
+  private readonly inventory = new Inventory();
+  private readonly inventoryScreen: InventoryScreen;
+  private readonly pullInCues: PullInCueParams = { ...DEFAULT_PULL_IN_CUES };
+  private readonly pullInHud: PullInHud;
+  private readonly pullInPath: PullInPath;
+  private readonly cueSound: CueSound | null;
+  private readonly dirtParams: DirtParams = { ...DEFAULT_DIRT };
+  private readonly dust: DustLayer;
+  private readonly gravelSound: GravelSound | null;
+  private visit: Visit | null = null;
+  /** 0 straight ahead, 1 fully turned; the side is kept so it can ease back. */
+  private readonly turn = { amount: 0, side: 1 };
+  /** 0 bars out, 1 bars in. */
+  private letterbox = 0;
   private engineOn = false;
   private readonly engine: EngineState = createEngineState();
   private readonly engineAudio: EngineAudio | null;
@@ -195,7 +274,17 @@ export class App {
     this.engineAudio = opts.headless ? null : new EngineAudio();
     this.engineOn = !opts.headless;
 
-    this.pois = new PoiOverlay(this.container, this.poiParams);
+    this.pois = new PoiOverlay(this.container, this.poiParams, this.pullInCues);
+    this.pullInHud = new PullInHud(this.container, this.pullInCues);
+    this.pullInPath = new PullInPath(this.terrain.mesh, this.terrain);
+    this.cueSound = opts.headless ? null : new CueSound();
+    this.dust = new DustLayer(this.terrain.mesh, this.terrain);
+    this.gravelSound = opts.headless ? null : new GravelSound();
+    this.locationWindow = new LocationWindow(this.container, () => this.endVisit());
+    for (const kind of STARTING_ITEMS) this.inventory.add(kind);
+    this.inventoryScreen = new InventoryScreen(this.container, this.inventory, () =>
+      this.setInventoryOpen(false),
+    );
     this.hud = opts.headless ? null : new Hud(this.container);
     this.keys = opts.headless
       ? null
@@ -208,6 +297,7 @@ export class App {
           onCamera: () => this.toggleCameraMode(),
           onHeadlight: () => this.toggleHeadlight(),
           onEngine: () => this.toggleEngine(),
+          onInventory: () => this.setInventoryOpen(!this.inventoryScreen.isOpen()),
         });
     // Always create the top-down: it's useful in headless screenshots too.
     // Pass a parent only when we actually have a visible DOM container.
@@ -229,10 +319,14 @@ export class App {
           dayClock: this.day,
           headlight: this.headlightParams,
           poi: this.poiParams,
+          pullInCues: this.pullInCues,
+          dirt: this.dirtParams,
+          riderMotion: this.playerMesh.getMotion(),
           isHeadlightOn: () => this.headlightOn,
           onHeadlight: (on) => this.setHeadlight(on),
           getGear: () => this.getGear(),
           onGear: (gear) => this.setGear(gear),
+          onGiveItem: (kind) => this.giveItem(kind),
           onRebakeScenery: () => this.rebakeScenery(),
           defaultsSnippet: () => this.mode7DefaultsSnippet(),
           onTimeOfDay: () => this.applyDay(sampleDayNight(this.day.timeOfDay)),
@@ -270,7 +364,8 @@ export class App {
     const frame = (t: number): void => {
       const dt = Math.min(0.1, (t - this.lastTimeMs) / 1000);
       this.lastTimeMs = t;
-      if (!this.paused) this.simulate(dt);
+      this.pollGamepads();
+      if (!this.paused && !this.inventoryScreen.isOpen()) this.simulate(dt);
       else this.refreshOverlays();
       this.render();
       this.updateFps(dt);
@@ -297,6 +392,13 @@ export class App {
     this.resizeObserver = null;
     this.engineAudio?.dispose();
     this.pois.destroy();
+    this.pullInHud.destroy();
+    this.pullInPath.dispose();
+    this.cueSound?.dispose();
+    this.gravelSound?.dispose();
+    this.dust.dispose();
+    this.locationWindow.destroy();
+    this.inventoryScreen.destroy();
     this.hud?.destroy();
     this.keys?.destroy();
     this.gui?.destroy();
@@ -327,13 +429,16 @@ export class App {
   }
 
   setSeed(seed: string): void {
+    this.endVisit();
     this.world.reseed(seed);
     this.terrain.setWorld(this.world);
+    this.dust.clear();
     this.simulate(0);
     this.render();
   }
 
   setRegion(kind: RegionKind | null): void {
+    this.endVisit();
     this.world.region.setParams({ ...this.world.region.getParams(), pinned: kind });
     this.rebakeScenery();
     this.simulate(0);
@@ -341,6 +446,11 @@ export class App {
   }
 
   setDistance(distance: number): void {
+    this.endVisit();
+    // A jump is not a ride: the view starts straight ahead.
+    this.turn.amount = 0;
+    this.letterbox = 0;
+    this.dust.clear();
     this.player.distance = distance;
     this.player.prevGroundY = null;
     this.simulate(0);
@@ -364,6 +474,26 @@ export class App {
     this.render();
   }
 
+  /**
+   * The action button: stop at the place on offer, or leave the one the bike
+   * is at. On the way in it hands the bike back, if set to.
+   */
+  interact(): void {
+    if (this.paused || this.inventoryScreen.isOpen()) return;
+    if (this.visit) {
+      if (!this.visit.plan) this.endVisit();
+      else if (this.pullInCues.cancelWithAction && this.visit.elapsed >= CANCEL_GRACE_SEC) {
+        this.cancelPullIn();
+      }
+      return;
+    }
+    const offer = this.stopOnOffer();
+    if (!offer) return;
+    this.visit = { ...offer, elapsed: 0, progress: 0, held: this.ridingKeys() };
+    this.showPath(offer.plan);
+    this.playCue('confirm');
+  }
+
   getState(): Mode7State {
     const lo = Math.floor(this.player.distance);
     return {
@@ -375,6 +505,7 @@ export class App {
       fps: this.fps,
       paused: this.paused,
       headless: this.headless,
+      visit: this.visit ? (this.visit.plan ? 'pulling-in' : 'stopped') : null,
       rowFloor: lo,
       rowFrac: this.player.distance - lo,
       region: this.world.region.dominant(this.player.distance),
@@ -424,6 +555,9 @@ export class App {
       buildings: getBuildingSpawn(),
       forest: getForestTuning(),
       poi: { ...this.poiParams },
+      pullInCues: { ...this.pullInCues },
+      dirt: { ...this.dirtParams },
+      riderMotion: { ...this.playerMesh.getMotion() },
     };
   }
 
@@ -618,17 +752,31 @@ export class App {
     const r = this.world.region.getParams();
     const key = `${row}|${this.world.getSeed()}|${r.pinned}|${tp.rowSpacing}|${tp.roadColSpacing}|${tp.landscapeColSpacing}`;
     if (this.edgeCache?.key === key) return this.edgeCache.edges;
-    const ground = depthHeight(this.world, tp.roadColSpacing, tp.landscapeColSpacing);
-    const edges = edgeRows({
-      region: this.world.region,
-      height: ground,
-      buildings: buildingsInRange(this.world.getSeed(), row - 28, row + 28, ground, tp.rowSpacing),
-      rowStart: row - EDGE_GUIDE_ROWS - 1,
-      rowEnd: row + EDGE_GUIDE_ROWS + 2,
-      rowSpacing: tp.rowSpacing,
-    });
+    const edges = this.edgesBetween(row, row + 1);
     this.edgeCache = { key, edges };
     return edges;
+  }
+
+  /** Edge structures that guide the bike anywhere in `[from, to]`, whole rows. */
+  private edgesBetween(from: number, to: number): EdgeRows {
+    const tp = this.terrain.getParams();
+    const ground = depthHeight(this.world, tp.roadColSpacing, tp.landscapeColSpacing);
+    const rowStart = from - EDGE_GUIDE_ROWS - 1;
+    const rowEnd = to + EDGE_GUIDE_ROWS + 1;
+    return edgeRows({
+      region: this.world.region,
+      height: ground,
+      buildings: buildingsInRange(
+        this.world.getSeed(),
+        rowStart - EDGE_LOT_REACH_ROWS,
+        rowEnd + EDGE_LOT_REACH_ROWS,
+        ground,
+        tp.rowSpacing,
+      ),
+      rowStart,
+      rowEnd,
+      rowSpacing: tp.rowSpacing,
+    });
   }
 
   private edgeCache: { key: string; edges: EdgeRows } | null = null;
@@ -647,10 +795,119 @@ export class App {
     };
   }
 
+  /** The nearest place in action range that the bike could stop at from here. */
+  private stopOnOffer(): { poi: PointOfInterest; plan: PullIn } | null {
+    const { distance, lateralX } = this.player;
+    const { rowSpacing } = this.terrain.getParams();
+    let best: { poi: PointOfInterest; plan: PullIn } | null = null;
+    let bestM = Infinity;
+    for (const poi of this.buildings.getPointsOfInterest()) {
+      const metres = poiDistanceM(poi, distance, lateralX, rowSpacing);
+      if (!poi.stop || metres >= bestM) continue;
+      if (poiStage(metres, this.poiParams, true) !== 'action') continue;
+      const plan = planPullIn(this.player, poi.stop, this.controller.getParams().decel);
+      if (!plan) continue;
+      best = { poi, plan };
+      bestM = metres;
+    }
+    return best;
+  }
+
+  private stepVisit(visit: Visit, dt: number, bounds: MeshLateralBounds): void {
+    if (!visit.plan) return;
+    const now = this.ridingKeys();
+    const was = visit.held;
+    const rode =
+      (now.throttle && !was.throttle) || (now.left && !was.left) || (now.right && !was.right);
+    if ((now.brake && !was.brake) || (rode && this.pullInCues.cancelWithRiding)) {
+      this.cancelPullIn();
+      return;
+    }
+    visit.held = now;
+    visit.elapsed += dt;
+    if (!stepPullIn(visit.plan, this.player, dt, this.controller.getParams().accel, bounds)) {
+      const left = pullInSecondsLeft(visit.plan, this.player.distance);
+      // The estimate shifts a little from a slow start; the ring should never run backwards.
+      visit.progress = Math.max(visit.progress, visit.elapsed / (visit.elapsed + left));
+      return;
+    }
+    visit.plan = null;
+    visit.progress = 1;
+    this.pullInPath.hide();
+    this.locationWindow.open(visit.poi);
+  }
+
+  private ridingKeys(): RidingKeys {
+    const c = this.controller;
+    return { brake: c.reverse, throttle: c.forward, left: c.strafeLeft, right: c.strafeRight };
+  }
+
+  private playCue(cue: 'confirm' | 'cancel'): void {
+    if (this.pullInCues.sound) this.cueSound?.play(cue);
+  }
+
+  private showPath(plan: PullIn): void {
+    const { rowSpacing, roadColSpacing, landscapeColSpacing } = this.terrain.getParams();
+    // Walls hold the bike off the lane in places, so the line has to respect them too.
+    const edges = this.edgesBetween(Math.floor(plan.startRow), Math.ceil(plan.targetRow));
+    this.pullInPath.show({
+      startRow: plan.startRow,
+      targetRow: plan.targetRow,
+      rowSpacing,
+      x: (row) => {
+        const { minX, maxX } = edgeRideLimits(edges, row, ROAD_EASEMENT_M);
+        return Math.min(maxX, Math.max(minX, pullInX(plan, row)));
+      },
+      shift: (row) => centrelineShift(this.world.bend, plan.targetRow, row),
+      ground: (row, localX) =>
+        latticeHeight(this.world, row, localX, roadColSpacing, landscapeColSpacing),
+    });
+  }
+
+  /** Hand the bike back before it has stopped. */
+  private cancelPullIn(): void {
+    this.playCue('cancel');
+    this.endVisit();
+  }
+
+  /** Turn the view toward the place being visited and clear the bars, and back once it is left. */
+  private easeVisitView(dt: number): void {
+    const on = this.visit !== null && this.pullInCues.cameraTurn;
+    if (on && this.visit) this.turn.side = Math.sign(this.visit.poi.localX) || 1;
+    const step = on ? dt / VISIT_TURN_IN_SEC : -dt / VISIT_TURN_OUT_SEC;
+    this.turn.amount = clamp01(this.turn.amount + step);
+    this.camera.setTurn(this.turn.side * VISIT_TURN_RAD * ease(this.turn.amount));
+
+    const bars = this.visit !== null && this.pullInCues.letterbox;
+    this.letterbox = clamp01(
+      this.letterbox + (bars ? dt / LETTERBOX_IN_SEC : -dt / LETTERBOX_OUT_SEC),
+    );
+    this.camera.setLift(LETTERBOX_LIFT * ease(this.letterbox));
+  }
+
+  private endVisit(): void {
+    this.visit = null;
+    this.pullInPath.hide();
+    this.locationWindow.close();
+  }
+
+  private pollGamepads(): void {
+    // Browsers leave this out on plain-http pages other than localhost.
+    if (!('getGamepads' in navigator)) return;
+    const pressed = this.actionInput.poll(navigator.getGamepads());
+    if (pressed.back && this.inventoryScreen.isOpen()) this.setInventoryOpen(false);
+    else if (pressed.action) this.interact();
+    else if (pressed.back && this.visit && !this.paused) {
+      if (this.visit.plan) this.cancelPullIn();
+      else this.endVisit();
+    }
+  }
+
   private simulate(dt: number): void {
     const tp = this.terrain.getParams();
     const bounds = this.playerLateralBounds();
-    if (dt > 0) {
+    if (dt > 0 && this.visit) this.stepVisit(this.visit, dt, bounds);
+    else if (dt > 0) {
       const bendSlopeChange = tangentSlopeChangeAtRow(this.player.distance, this.world.bend);
       this.controller.update(
         this.player,
@@ -671,6 +928,7 @@ export class App {
     this.terrain.update(this.player.distance, this.player.lateralX);
     this.sprites.update(this.player.distance);
     this.buildings.update(this.player.distance);
+    this.playerMesh.animate(dt, this.player.speed, tp.rowSpacing);
     this.playerMesh.update(
       this.player.distance,
       this.world,
@@ -695,7 +953,10 @@ export class App {
       camParams.aimElevation,
       this.terrain.getParams().rowSpacing,
     );
+    this.rideOnDirt(dt, groundY);
+    this.easeVisitView(dt);
     this.camera.update(this.chaseRigContext());
+    this.pullInPath.update(this.player.distance, this.pullInCues.paintedPath);
     this.debugDraw.setAimVisible(this.camera.getMode() === 'aim');
     if (dt > 0) {
       this.day.timeOfDay = wrapDayTime(this.day.timeOfDay + dt / Math.max(1, this.day.dayLength));
@@ -705,7 +966,7 @@ export class App {
         this.engine,
         {
           speed: this.player.speed,
-          throttle: this.controller.forward || this.controller.boost,
+          throttle: !this.visit && (this.controller.forward || this.controller.boost),
           airborne: this.player.airborne,
         },
         dt,
@@ -720,6 +981,20 @@ export class App {
     this.terrain.setWater(this.water.getParams().y, this.water.getTime());
     this.topdown.update(this.player.y);
     this.refreshOverlays();
+  }
+
+  /** Dust and gravel noise from the shoulder and the pull-offs. */
+  private rideOnDirt(dt: number, groundY: number): void {
+    const { distance, lateralX, speed, airborne } = this.player;
+    const { sound, volume, dust, dustAmount } = this.dirtParams;
+    const dirt = airborne ? 0 : dirtUnder(lateralX);
+    const { rowSpacing } = this.terrain.getParams();
+    this.dust.update(
+      dt,
+      { row: distance, localX: lateralX, groundY, speed, dirt, rowSpacing },
+      dust ? dustAmount : 0,
+    );
+    if (dt > 0) this.gravelSound?.update(speed, dirt, sound ? volume : 0);
   }
 
   /** HUD and keycaps. Runs while paused so a held key still reads as pressed. */
@@ -750,6 +1025,7 @@ export class App {
       cameraLevel: this.camera.getMode() === 'level',
       headlight: this.headlightOn,
       engine: this.engineOn,
+      inventory: this.inventoryScreen.isOpen(),
     });
   }
 
@@ -766,6 +1042,12 @@ export class App {
     this.renderer.setViewport(0, 0, width, height);
     this.pixelPass.render(this.renderer, this.scene, this.camera.camera);
     this.sampleGlViewportInto('afterMainPass');
+    const target = this.visit?.plan ? this.visit : this.visit ? null : this.stopOnOffer();
+    this.pullInHud.update({
+      state: !this.visit ? 'riding' : this.visit.plan ? 'pulling-in' : 'parked',
+      progress: this.visit?.progress ?? 0,
+      cancel: this.actionInput.getCancelPrompt(this.pullInCues.cancelWithAction),
+    });
     this.pois.update({
       points: this.buildings.getPointsOfInterest(),
       playerRow: this.player.distance,
@@ -773,6 +1055,11 @@ export class App {
       anchor: this.terrain,
       root: this.terrain.mesh.matrixWorld,
       camera: this.camera.camera,
+      action: target && {
+        id: target.poi.id,
+        prompt: this.actionInput.getPrompt(),
+        pressed: this.visit !== null,
+      },
       width,
       height,
     });
@@ -849,6 +1136,7 @@ export class App {
   private readonly startAudioOnGesture = (): void => {
     this.removeAudioGestureListeners();
     if (this.engineOn) this.engineAudio?.setEnabled(true);
+    this.gravelSound?.start();
   };
 
   private removeAudioGestureListeners(): void {
@@ -858,6 +1146,28 @@ export class App {
 
   private readonly handleHotkey = (e: KeyboardEvent): void => {
     if (e.repeat) return;
+    this.actionInput.noteKeyboard();
+    const typing = e.target instanceof HTMLElement && e.target.matches('input, textarea, select');
+    if (!typing && e.code === 'KeyI') {
+      this.setInventoryOpen(!this.inventoryScreen.isOpen());
+      return;
+    }
+    if (!typing && this.inventoryScreen.isOpen() && e.code !== 'Backquote') {
+      if (e.code === 'KeyR') this.inventoryScreen.turnHeld();
+      else if (e.code === 'Escape') {
+        e.preventDefault();
+        if (!this.inventoryScreen.putBack()) this.setInventoryOpen(false);
+      }
+      return;
+    }
+    // At a stop the keys belong to the window: only leaving it does anything.
+    if (this.visit && !this.visit.plan && !this.paused) {
+      if (e.code === 'Escape' || e.code === ACTION_KEY.code) {
+        e.preventDefault();
+        this.endVisit();
+      }
+      return;
+    }
     const target = e.target;
     if (target instanceof HTMLElement) {
       const tag = target.tagName;
@@ -869,6 +1179,8 @@ export class App {
     if (e.code === 'Escape') {
       e.preventDefault();
       this.setPaused(!this.paused);
+    } else if (e.code === ACTION_KEY.code) {
+      this.interact();
     } else if (e.code === 'KeyR') {
       this.reseed();
     } else if (e.code === 'KeyG') {
@@ -907,7 +1219,30 @@ export class App {
 
   setGear(gear: Partial<RiderGear>): void {
     this.playerMesh.setGear(gear);
+    // What the rider is seen carrying is what there is room in.
+    this.inventory.setGear(this.playerMesh.getGear());
+    this.inventoryScreen.refresh();
     this.render();
+  }
+
+  /** The ride holds still while the inventory is open, engine and all. */
+  setInventoryOpen(open: boolean): void {
+    if (open === this.inventoryScreen.isOpen()) return;
+    if (open) this.inventoryScreen.open();
+    else this.inventoryScreen.close();
+    if (this.engineOn) this.engineAudio?.setEnabled(!open);
+    if (open) this.gravelSound?.update(0, 0, 0);
+    this.refreshOverlays();
+  }
+
+  giveItem(kind: ItemKind): boolean {
+    const item = this.inventory.add(kind);
+    this.inventoryScreen.refresh();
+    return item !== null;
+  }
+
+  dumpInventory(): InventoryItem[] {
+    return this.inventory.list();
   }
 
   private toggleWireframe(): void {
@@ -975,13 +1310,16 @@ export class App {
   /** Rebake everything that places scenery around buildings: chunks (grass, forest), shrubs, buildings. */
   private rebakeScenery(): void {
     this.terrain.setWorld(this.world);
+    this.dust.clear();
     this.sprites.setWorld(this.world);
     this.buildings.setWorld(this.world);
   }
 
   private reseed(): void {
+    this.endVisit();
     this.world.reseed(`${this.world.getSeed()}+${Math.floor(Math.random() * 1e6)}`);
     this.terrain.setWorld(this.world);
+    this.dust.clear();
   }
 
   /** Raw HUD and the lil-gui panel. The key strip stays up. */
@@ -989,6 +1327,8 @@ export class App {
     this.devOverlays = on;
     this.hud?.setVisible(on);
     if (!this.gui) return;
+    this.container.style.setProperty('--dev-panel-w', on ? '316px' : '0px');
+    this.inventoryScreen.fit();
     if (on) this.gui.show();
     else this.gui.hide();
   }
@@ -1023,4 +1363,12 @@ export function bootstrap(opts: AppOptions): App {
   const app = new App(opts);
   installInspector(app);
   return app;
+}
+
+function clamp01(t: number): number {
+  return Math.min(1, Math.max(0, t));
+}
+
+function ease(t: number): number {
+  return t * t * (3 - 2 * t);
 }

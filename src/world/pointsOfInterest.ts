@@ -1,19 +1,34 @@
 import { MODE7_DEFAULTS } from '../mode7Defaults.ts';
 
+/** Decides what happens on arrival, not how the place is marked. */
+export type PoiKind = 'shack';
+
+/** Where the bike pulls in, in road-local terms. */
+export interface PoiStop {
+  /** The row to stop at. */
+  row: number;
+  /** Still counts as stopping there up to this row, for a rider who asks late. */
+  lastRow: number;
+  /** Middle of the way in at a row, metres from the centreline, right positive. */
+  laneX: (row: number) => number;
+}
+
 /**
  * Somewhere worth marking on screen. Road-local like everything else beside
- * the road, and deliberately free of what the place is, so anything that can
- * name a spot can be marked.
+ * the road, so anything that can name a spot can be marked.
  */
 export interface PointOfInterest {
   /** Stable while the place exists; the overlay keys its marker on this. */
   id: string;
+  kind: PoiKind;
   /** Absolute row, may be fractional. */
   row: number;
   /** Metres from the centreline, right positive. */
   localX: number;
   /** World Y the marker sits at. */
   y: number;
+  /** Left out for a place that can be seen but not visited. */
+  stop?: PoiStop;
 }
 
 export interface PoiParams {
@@ -22,12 +37,14 @@ export interface PoiParams {
   dotRangeM: number;
   /** The distance joins the dot from this far away, metres. Never without the dot. */
   distanceRangeM: number;
+  /** The action button joins them from this far away, metres. Never without the distance. */
+  actionRangeM: number;
 }
 
 /** @see MODE7_DEFAULTS.poi in `src/mode7Defaults.ts` */
 export const DEFAULT_POI: Readonly<PoiParams> = MODE7_DEFAULTS.poi;
 
-export type PoiStage = 'hidden' | 'dot' | 'distance';
+export type PoiStage = 'hidden' | 'dot' | 'distance' | 'action';
 
 /**
  * Metres from the rider to the place, measured in road space: along the road
@@ -43,7 +60,9 @@ export function poiDistanceM(
   return Math.hypot((poi.row - playerRow) * rowSpacing, poi.localX - playerX);
 }
 
-export function poiStage(distanceM: number, params: PoiParams): PoiStage {
+/** `canStop`: the rider could pull in there from where they are now. */
+export function poiStage(distanceM: number, params: PoiParams, canStop = false): PoiStage {
   if (!params.enabled || distanceM > params.dotRangeM) return 'hidden';
-  return distanceM <= params.distanceRangeM ? 'distance' : 'dot';
+  if (distanceM > params.distanceRangeM) return 'dot';
+  return canStop && distanceM <= params.actionRangeM ? 'action' : 'distance';
 }

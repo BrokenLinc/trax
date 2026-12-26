@@ -6,6 +6,7 @@ import {
   GEAR_URLS,
   NO_GEAR,
   RIDER_BASE_URL,
+  RIDER_HAIR_URL,
   gearLayers,
 } from '../src/render/riderGear.ts';
 
@@ -36,6 +37,7 @@ describe('rider gear', () => {
 
   it('has a layer for every piece, the same size as the rider', () => {
     const base = pngSize(RIDER_BASE_URL);
+    expect(pngSize(RIDER_HAIR_URL)).toEqual(base);
     for (const piece of GEAR_PIECES) expect(pngSize(GEAR_URLS[piece])).toEqual(base);
   });
 });

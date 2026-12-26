@@ -15,7 +15,11 @@ export interface PullOff {
   /** Rows where the lane runs flat along the building's front. */
   padRowStart: number;
   padRowEnd: number;
-  /** Lane centre where it meets the road, metres from the centreline. */
+  /**
+   * Lane centre at both ends, metres from the centreline. The whole lane lies
+   * under the asphalt there, so it slides out from the road edge as a sliver
+   * rather than starting full width.
+   */
   roadM: number;
   /** Lane centre along the building, metres from the centreline. */
   padM: number;
@@ -29,7 +33,8 @@ export const PULL_OFF_ROAD_EDGE_M = ROAD_HALF_M + 0.2;
 export const PULL_OFF_LANE_HALF_M = 1.8;
 /** Distance between the two tyre ruts. */
 export const PULL_OFF_GAUGE_M = 1.6;
-const TAPER_ROWS = { min: 4, max: 6.5 };
+/** Long enough to roll in at road speed: 44 to 64 m each way. */
+const TAPER_ROWS = { min: 11, max: 16 };
 
 export function pullOffFor(b: BuildingInstance, rowSpacing: number): PullOff {
   const rng = createRng(deriveSeed(`${b.design}:${b.row}:${b.side}`, 'pull-off'));
@@ -45,7 +50,7 @@ export function pullOffFor(b: BuildingInstance, rowSpacing: number): PullOff {
     rowEnd: padRowEnd + exit,
     padRowStart,
     padRowEnd,
-    roadM: PULL_OFF_ROAD_EDGE_M + PULL_OFF_LANE_HALF_M * 0.6,
+    roadM: PULL_OFF_ROAD_EDGE_M - PULL_OFF_LANE_HALF_M,
     padM: b.frontM - 2.4 - rng() * 0.8,
     frontM: b.frontM,
   };
@@ -92,6 +97,9 @@ export function grassScaleNear(
   let scale = 1;
   for (const b of buildings) {
     if (Math.sign(localX) !== b.side) continue;
+    if (row < b.row - PULL_OFF_REACH_ROWS) continue;
+    if (row > b.row + BUILDING_SHAPES[b.design].lengthM / rowSpacing + PULL_OFF_REACH_ROWS)
+      continue;
     const absX = Math.abs(localX);
     if (insidePullOff(pullOffFor(b, rowSpacing), row, absX, 0.4)) return 0;
     const shape = BUILDING_SHAPES[b.design];

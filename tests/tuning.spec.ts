@@ -26,7 +26,14 @@ describe('building spawn tuning', () => {
   it('drives how many buildings spawn, which side, and how far out', () => {
     setBuildingSpawn({ chance: 0 });
     expect(buildingsInRange('mode7', 0, 2000, flat, ROW_SPACING)).toHaveLength(0);
-    setBuildingSpawn({ chance: 1, lotRows: 20, leftChance: 1, frontMinM: 30, frontMaxM: 31 });
+    setBuildingSpawn({
+      chance: 1,
+      lotRows: 20,
+      minGapM: 0,
+      leftChance: 1,
+      frontMinM: 30,
+      frontMaxM: 31,
+    });
     const all = buildingsInRange('mode7', 0, 2000, flat, ROW_SPACING);
     expect(all.length).toBeGreaterThanOrEqual(100);
     for (const b of all) {
@@ -37,10 +44,14 @@ describe('building spawn tuning', () => {
   });
 
   it('keeps the settings sane', () => {
-    setBuildingSpawn({ lotRows: 1.4, frontMinM: 20, frontMaxM: 18 });
+    setBuildingSpawn({ lotRows: 1.4, minGapM: -5, frontMinM: 20, frontMaxM: 18 });
     const s = getBuildingSpawn();
     expect(s.lotRows).toBe(4);
+    expect(s.minGapM).toBe(0);
     expect(s.frontMaxM).toBe(20);
+    // A lot has to hold its shack and the gap after it.
+    setBuildingSpawn({ lotRows: 10, minGapM: 200 });
+    expect(getBuildingSpawn().lotRows).toBe(52);
   });
 });
 
