@@ -1,5 +1,6 @@
 import { gridsOf, type Inventory, type InventoryItem } from '../inventory/inventory.ts';
 import { ITEMS } from '../inventory/items.ts';
+import { bezel } from './frame.ts';
 
 /** CSS pixels: the name bar, the border round the places, and the space kept from the edges. */
 const HEAD = 24;
@@ -36,7 +37,8 @@ export const HOLDER_STYLE = `
     min-width: 150px;
     padding: 0 ${PAD}px ${PAD}px;
     background: #1f1812;
-    box-shadow: 0 0 0 1px #8a6a3f, 0 8px 20px #000a;
+    ${bezel()}
+    box-shadow: 0 8px 20px #000a;
     touch-action: none;
   }
   .mode7-holder header {
@@ -90,7 +92,7 @@ export class HolderWindows {
     const count = document.createElement('span');
     const close = document.createElement('button');
     close.type = 'button';
-    close.textContent = '×';
+    close.textContent = 'X';
     close.setAttribute('aria-label', `Close ${name}`);
     close.addEventListener('click', () => this.close(item.id));
     head.append(title, count, close);

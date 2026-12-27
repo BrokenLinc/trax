@@ -19,6 +19,8 @@ import { ITEMS, ITEM_KINDS, type ItemKind } from '../inventory/items.ts';
 import { GEAR_PIECES } from '../render/riderGear.ts';
 import type { GearPiece, RiderGear } from '../render/riderGear.ts';
 import { BUILDING_DESIGNS, getBuildingSpawn, setBuildingSpawn } from '../world/buildings.ts';
+import { STARTING_MONEY } from '../inventory/trade.ts';
+import type { FuelParams } from '../player/fuel.ts';
 import type { PullInCueParams } from '../player/pullIn.ts';
 import type { PoiParams } from '../world/pointsOfInterest.ts';
 import { getForestTuning, setForestTuning } from '../render/forestField.ts';
@@ -49,6 +51,10 @@ export function buildGui(opts: {
   /** Live too: each switch takes effect on the next frame. */
   pullInCues: PullInCueParams;
   dirt: DirtParams;
+  fuel: FuelParams;
+  /** Fill the tank to this share. */
+  onFuel: (share: number) => void;
+  onMoney: (dollars: number) => void;
   riderMotion: RiderMotionParams;
   isHeadlightOn: () => boolean;
   onHeadlight: (on: boolean) => void;
@@ -238,8 +244,9 @@ export function buildGui(opts: {
   }
 
   const give = gear.addFolder('give an item');
+  const giveable = ITEM_KINDS.filter((k) => !ITEMS[k].fixed && !ITEMS[k].unique);
   const giving: { item: ItemKind } = { item: 'beans' };
-  give.add(giving, 'item', Object.fromEntries(ITEM_KINDS.map((k) => [ITEMS[k].name, k])));
+  give.add(giving, 'item', Object.fromEntries(giveable.map((k) => [ITEMS[k].name, k])));
   const giveButton = give.add(
     {
       give: () => {
@@ -307,6 +314,20 @@ export function buildGui(opts: {
   cues.add(opts.pullInCues, 'progressRing').name('progress ring');
   cues.add(opts.pullInCues, 'cancelWithAction').name('action button cancels');
   cues.add(opts.pullInCues, 'cancelWithRiding').name('steer/throttle cancels');
+
+  const fuel = gui.addFolder('fuel');
+  fuel.add(opts.fuel, 'burns').name('burns fuel');
+  fuel.add(opts.fuel, 'rangeKm', 1, 200, 1).name('range of a tank (km)');
+  fuel.add(opts.fuel, 'limpSpeed', 0.5, 6, 0.1).name('speed on empty (rows/s)');
+  fuel
+    .add({ level: 1 }, 'level', 0, 1, 0.05)
+    .name('set the level')
+    .onChange((share: number) => opts.onFuel(share));
+
+  gui
+    .add({ money: STARTING_MONEY }, 'money', 0, 500, 1)
+    .name('set the money ($)')
+    .onChange((dollars: number) => opts.onMoney(dollars));
 
   const dirt = gui.addFolder('riding on dirt');
   dirt.add(opts.dirt, 'sound').name('gravel sound');

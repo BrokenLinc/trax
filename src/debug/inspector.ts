@@ -125,6 +125,10 @@ export interface Mode7State {
   headless: boolean;
   /** Stopping at, or stopped at, a point of interest. */
   visit: 'pulling-in' | 'stopped' | null;
+  /** How full the tank is, 0 to 1. */
+  fuel: number;
+  /** Dollars in the clip. */
+  money: number;
   rowFloor: number;
   rowFrac: number;
   /** Heaviest region under the player. */

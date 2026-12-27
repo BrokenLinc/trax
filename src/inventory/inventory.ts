@@ -1,19 +1,26 @@
 import { GEAR_PIECES, NO_GEAR, type GearPiece, type RiderGear } from '../render/riderGear.ts';
-import { ITEMS, type Fill, type ItemKind } from './items.ts';
-import { GEAR_ITEMS, SLOTS, type GridSpec, type SlotId } from './storage.ts';
+import { ITEMS, OPENED, isPlace, type ItemKind } from './items.ts';
+import { GEAR_ITEMS, SLOTS, type GridSpec, type PlaceSlot, type SlotId } from './storage.ts';
+import { mix, parts, runny, split, strained, volume, type Fill } from './substances.ts';
 
 /** Worn by the rider or strapped to the bike. */
 export interface SlotPlace {
   slot: SlotId;
 }
 
-/** Inside a bag or holder: which of its grids, the top-left square, and whether turned a quarter. */
-export interface GridPlace {
+/** Which way an item lies: mirrored left to right first, then turned clockwise. */
+export interface Pose {
+  /** Quarter turns. */
+  turn: 0 | 1 | 2 | 3;
+  flipped: boolean;
+}
+
+/** Inside a bag or holder: which of its grids, the top-left square, and which way it lies. */
+export interface GridPlace extends Pose {
   bag: number;
   grid: number;
   x: number;
   y: number;
-  rotated: boolean;
 }
 
 export type Placement = SlotPlace | GridPlace;
@@ -26,7 +33,9 @@ export interface InventoryItem {
   /** Whether a bag shows its inside when in its slot. */
   readonly open: boolean;
   /** What a container has in it. Null when empty, and for anything else. */
-  readonly fill: Readonly<Fill> | null;
+  readonly fill: Fill | null;
+  /** Still the shop's, wherever it lies. */
+  readonly forSale: boolean;
 }
 
 /** Why an item can't go somewhere. */
@@ -37,10 +46,32 @@ export type Refusal =
   | 'taken'
   | 'noRoom'
   | 'wrongType'
-  | 'full';
+  | 'full'
+  /** The shop's, and not paid for. */
+  | 'notYours'
+  /** The rider's, held over the shop's shelf. */
+  | 'shelf'
+  /** Not something this shop deals in. */
+  | 'unwanted'
+  /** Inside something that is up for trade. */
+  | 'staged'
+  /** The rider would never part with it. */
+  | 'unique';
 
-/** Why one container can't be poured into another. */
-export type PourRefusal = 'nothingToPour' | 'brimful' | 'mixed';
+/** Why one thing can't be used on another. */
+export type UseRefusal = 'nothingToPour' | 'notFuel' | 'brimful' | 'nothingToStrain' | 'noLiquid';
+
+/** Something to be found, with what is in it. */
+export interface Loot {
+  kind: ItemKind;
+  fill: Fill | null;
+}
+
+/** What using one thing on another would do, or why it can't be done. */
+export interface Use {
+  refusal: UseRefusal | null;
+  after: readonly InventoryItem[];
+}
 
 /** Remembers which bags were left open, from one ride to the next. */
 export interface OpenMemory {
@@ -48,16 +79,58 @@ export interface OpenMemory {
   set(kind: ItemKind, open: boolean): void;
 }
 
+/** Random spots tried for each find before it goes wherever there is room. */
+const STREW_TRIES = 40;
+
 const ALWAYS_OPEN: OpenMemory = { get: () => true, set: () => undefined };
 
 export function isSlot(at: Readonly<Placement>): at is Readonly<SlotPlace> {
   return 'slot' in at;
 }
 
-/** Squares an item covers across and down. */
-export function footprint(kind: ItemKind, rotated: boolean): { w: number; h: number } {
+export const UPRIGHT: Pose = { turn: 0, flipped: false };
+
+/** A quarter turn clockwise from how it lies now. */
+export function turned({ turn, flipped }: Pose): Pose {
+  return { turn: ((turn + 1) % 4) as Pose['turn'], flipped };
+}
+
+/** Mirrored left to right as seen now, however it is turned. */
+export function mirrored({ turn, flipped }: Pose): Pose {
+  return { turn: ((4 - turn) % 4) as Pose['turn'], flipped: !flipped };
+}
+
+/** Where a spot on an upright `w` by `h` grid of anything ends up. Counts from 0 in both. */
+export function posed(
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+  { turn, flipped }: Pose,
+): { x: number; y: number } {
+  const u = flipped ? w - 1 - x : x;
+  if (turn === 1) return { x: h - 1 - y, y: u };
+  if (turn === 2) return { x: w - 1 - u, y: h - 1 - y };
+  if (turn === 3) return { x: y, y: w - 1 - u };
+  return { x: u, y };
+}
+
+/** Squares from side to side of an item, and from top to bottom. */
+export function footprint(kind: ItemKind, { turn }: Pose): { w: number; h: number } {
   const { w, h } = ITEMS[kind];
-  return rotated ? { w: h, h: w } : { w, h };
+  return turn % 2 === 1 ? { w: h, h: w } : { w, h };
+}
+
+/** The squares an item really covers, from the top left of its footprint. */
+export function squaresOf(kind: ItemKind, pose: Pose): Array<{ x: number; y: number }> {
+  const { w, h, shape } = ITEMS[kind];
+  const squares: Array<{ x: number; y: number }> = [];
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (!shape || shape[y]?.[x] === '#') squares.push(posed(x, y, w, h, pose));
+    }
+  }
+  return squares;
 }
 
 export function gridsOf(kind: ItemKind): readonly GridSpec[] {
@@ -78,6 +151,30 @@ export function isContainer(kind: ItemKind): boolean {
   return ITEMS[kind].capacityMl !== undefined;
 }
 
+/** As much of one container as fits in another, all mixed together. */
+function pouring(from: InventoryItem, to: InventoryItem): Use {
+  if (!from.fill) return { refusal: 'nothingToPour', after: [] };
+  const { capacityMl = 0, only } = ITEMS[to.kind];
+  if (only && parts(from.fill).some(([id]) => id !== only))
+    return { refusal: 'notFuel', after: [] };
+  const space = capacityMl - volume(to.fill);
+  if (space <= 0) return { refusal: 'brimful', after: [] };
+  const { taken, left } = split(from.fill, space);
+  const after = [
+    { ...from, fill: left },
+    { ...to, fill: mix(to.fill, taken) },
+  ];
+  return { refusal: null, after };
+}
+
+/** What is coarse goes for good, so there has to be a liquid to keep. */
+function straining(vessel: InventoryItem): Use {
+  const left = strained(vessel.fill);
+  if (volume(left) === volume(vessel.fill)) return { refusal: 'nothingToStrain', after: [] };
+  if (!runny(vessel.fill)) return { refusal: 'noLiquid', after: [] };
+  return { refusal: null, after: [{ ...vessel, fill: left }] };
+}
+
 /**
  * What the rider carries and where. Bags are items too: one in its slot gives
  * room for others. Every item lies wholly inside one grid, or alone in a slot,
@@ -90,9 +187,26 @@ export function isContainer(kind: ItemKind): boolean {
 export class Inventory {
   private readonly items = new Map<number, InventoryItem>();
   private nextId = 1;
+  /** How things stood before the last thing that can't be done backwards by hand. */
+  private before: ReadonlyMap<number, InventoryItem> | null = null;
+
+  /** In whole dollars, all of it in the clip. */
+  private dollars = 0;
+  /** Whether the shop the rider is in takes a kind of thing. */
+  private wants: (kind: ItemKind) => boolean = () => false;
+  /** Where each thing on the counter came from. */
+  private readonly cameFrom = new Map<number, Readonly<Placement>>();
 
   constructor(private readonly memory: OpenMemory = ALWAYS_OPEN) {
     this.add('jacket');
+  }
+
+  get money(): number {
+    return this.dollars;
+  }
+
+  setMoney(dollars: number): void {
+    this.dollars = Math.max(0, Math.round(dollars));
   }
 
   get(id: number): InventoryItem | undefined {
@@ -133,11 +247,12 @@ export class Inventory {
     if (!slot) return;
     const there = this.inSlot(slot);
     if (on === (there !== undefined)) return;
+    this.before = null;
     if (there) {
       this.items.set(there.id, { ...there, at: null });
       return;
     }
-    const owned = [...this.items.values()].filter((i) => i.kind === kind);
+    const owned = [...this.items.values()].filter((i) => i.kind === kind && !i.forSale);
     const back = owned.find((i) => i.at === null) ?? owned[0];
     if (back) this.items.set(back.id, { ...back, at: { slot } });
     else this.add(kind, { slot });
@@ -145,7 +260,8 @@ export class Inventory {
 
   setOpen(id: number, open: boolean): void {
     const item = this.items.get(id);
-    if (!item || !isBag(item.kind)) return;
+    if (!item || !isBag(item.kind) || isPlace(item.kind)) return;
+    this.before = null;
     this.items.set(id, { ...item, open });
     this.memory.set(item.kind, open);
   }
@@ -155,9 +271,9 @@ export class Inventory {
     let used = 0;
     let total = 0;
     for (const { id, kind } of this.list()) {
-      if (bag === undefined ? !this.worn(id) : id !== bag) continue;
+      if (bag === undefined ? !this.worn(id) || isPlace(kind) : id !== bag) continue;
       for (const { w, h } of gridsOf(kind)) total += w * h;
-      for (const inside of this.contents(id)) used += ITEMS[inside.kind].w * ITEMS[inside.kind].h;
+      for (const inside of this.contents(id)) used += squaresOf(inside.kind, UPRIGHT).length;
     }
     return { used, total };
   }
@@ -172,8 +288,9 @@ export class Inventory {
 
   /** Why it can't go there, or null if it can. `id` is an item being moved, never in its own way. */
   refusal(kind: ItemKind, to: Placement, id?: number): Refusal | null {
-    const stuck = id === undefined ? null : this.stuck(id);
-    if (stuck) return stuck;
+    const item = id === undefined ? undefined : this.items.get(id);
+    const barred = item && (this.stuck(item.id) ?? this.barred(item, to));
+    if (barred) return barred;
     if (isSlot(to)) {
       if (ITEMS[kind].slot !== to.slot) return 'wrongSlot';
       const there = this.inSlot(to.slot);
@@ -185,19 +302,61 @@ export class Inventory {
     const spec = bag && gridsOf(bag.kind)[to.grid];
     if (!bag || !spec || bag.id === id) return 'noRoom';
     if (!Number.isInteger(to.x) || !Number.isInteger(to.y)) return 'noRoom';
-    const { w, h } = footprint(kind, to.rotated);
+    const { w, h } = footprint(kind, to);
     if (to.x < 0 || to.y < 0 || to.x + w > spec.w || to.y + h > spec.h) return 'noRoom';
     for (const other of this.contents(to.bag)) {
       if (other.id === id || other.at.grid !== to.grid) continue;
-      const o = footprint(other.kind, other.at.rotated);
+      const o = footprint(other.kind, other.at);
       const apart =
         to.x + w <= other.at.x ||
         other.at.x + o.w <= to.x ||
         to.y + h <= other.at.y ||
         other.at.y + o.h <= to.y;
-      if (!apart) return 'noRoom';
+      if (apart) continue;
+      // Their boxes meet, but one may be tucked into the other's missing corner.
+      const taken = new Set(
+        squaresOf(other.kind, other.at).map((s) => `${other.at.x + s.x},${other.at.y + s.y}`),
+      );
+      if (squaresOf(kind, to).some((s) => taken.has(`${to.x + s.x},${to.y + s.y}`))) {
+        return 'noRoom';
+      }
     }
     return null;
+  }
+
+  /** Who something belongs to, and who is asking, can keep it out of a place it would fit. */
+  private barred(item: InventoryItem, to: Placement): Refusal | null {
+    if (isSlot(to)) return item.forSale ? 'notYours' : null;
+    const root = this.root(to);
+    const place = root && isPlace(root.kind) ? root.kind : null;
+    const trading = place === 'shelf' || place === 'counter';
+    if (trading && to.bag !== root?.id) return 'staged';
+    if (item.forSale) return trading ? null : 'notYours';
+    if (place === 'shelf') return 'shelf';
+    if (place && this.keeps(item)) return 'unique';
+    if (place !== 'counter') return null;
+    if (!this.wants(item.kind)) return 'unwanted';
+    return this.contents(item.id).length > 0 ? 'notEmpty' : null;
+  }
+
+  /** The bag or place, in a slot, that something is in the end inside. */
+  private root(at: Readonly<Placement> | null): InventoryItem | undefined {
+    let inside: InventoryItem | undefined;
+    while (at && !isSlot(at)) {
+      inside = this.items.get(at.bag);
+      at = inside?.at ?? null;
+    }
+    return inside;
+  }
+
+  /** Whether it is, or holds, something the rider never parts with. */
+  private keeps(item: InventoryItem): boolean {
+    return [item, ...this.contents(item.id)].some((i) => ITEMS[i.kind].unique);
+  }
+
+  private atShop({ at }: InventoryItem): boolean {
+    const kind = this.root(at)?.kind;
+    return kind === 'shelf' || kind === 'counter';
   }
 
   canPlace(kind: ItemKind, to: Placement, id?: number): boolean {
@@ -208,6 +367,12 @@ export class Inventory {
   move(id: number, to: Placement): boolean {
     const item = this.list().find((i) => i.id === id);
     if (!item || !this.canPlace(item.kind, to, id)) return false;
+    this.before = null;
+    const counter = this.inSlot('counter')?.id;
+    const inOn = (at: Readonly<Placement> | null): boolean =>
+      counter !== undefined && at !== null && !isSlot(at) && at.bag === counter;
+    if (!inOn(to)) this.cameFrom.delete(id);
+    else if (item.at && !inOn(item.at)) this.cameFrom.set(id, item.at);
     this.items.set(id, { ...item, at: { ...to } });
     return true;
   }
@@ -217,10 +382,10 @@ export class Inventory {
     const inside = this.items.get(bag);
     if (!inside) return null;
     for (const [grid, { w, h }] of gridsOf(inside.kind).entries()) {
-      for (const rotated of [false, true]) {
+      for (const turn of [0, 1] as const) {
         for (let y = 0; y < h; y++) {
           for (let x = 0; x < w; x++) {
-            const at = { bag, grid, x, y, rotated };
+            const at = { bag, grid, x, y, turn, flipped: false };
             if (this.canPlace(kind, at, id)) return at;
           }
         }
@@ -233,8 +398,13 @@ export class Inventory {
   findRoom(kind: ItemKind): Placement | null {
     const { slot: own, type } = ITEMS[kind];
     if (own && this.canPlace(kind, { slot: own })) return { slot: own };
-    const holders = this.list().filter((i) => ITEMS[i.kind].accepts === type);
-    const bags = SLOTS.flatMap(({ id }) => this.inSlot(id) ?? []);
+    if (ITEMS[kind].fixed) return null;
+    const holders = this.list().filter((i) => {
+      const root = this.root(i.at);
+      return ITEMS[i.kind].accepts === type && !(root && isPlace(root.kind));
+    });
+    // Never in a place: that is for putting things down on purpose.
+    const bags = SLOTS.flatMap(({ id }) => this.inSlot(id) ?? []).filter((b) => !isPlace(b.kind));
     for (const { id } of [...holders, ...bags]) {
       const at = this.roomIn(id, kind);
       if (at) return at;
@@ -242,39 +412,236 @@ export class Inventory {
     return null;
   }
 
-  /** How much would go from one container into another, or why none can. */
-  pourable(from: number, to: number): { ml: number; refusal: PourRefusal | null } {
-    const source = this.items.get(from)?.fill;
-    const target = this.items.get(to);
-    const capacity = target ? (ITEMS[target.kind].capacityMl ?? 0) : 0;
-    if (!source || !target || from === to) return { ml: 0, refusal: 'nothingToPour' };
-    if (target.fill && target.fill.liquid !== source.liquid) return { ml: 0, refusal: 'mixed' };
-    const ml = Math.min(source.ml, capacity - (target.fill?.ml ?? 0));
-    return ml > 0 ? { ml, refusal: null } : { ml: 0, refusal: 'brimful' };
+  /**
+   * What dropping one item on another does, whichever of them is the tool:
+   * pouring, scooping, straining or opening. Null when they have nothing to
+   * do with each other. `after` is those that change, as they would be.
+   */
+  using(held: number, on: number): Use | null {
+    const [a, b] = [this.items.get(held), this.items.get(on)];
+    if (!a || !b || held === on || this.atShop(a) || this.atShop(b)) return null;
+    const [tool, thing] = ITEMS[b.kind].use && !ITEMS[a.kind].use ? [b, a] : [a, b];
+    const { use } = ITEMS[tool.kind];
+    const opened = OPENED[thing.kind];
+    if (use === 'open' && opened) {
+      const fill = ITEMS[opened].found ?? null;
+      return { refusal: null, after: [{ ...thing, kind: opened, fill }] };
+    }
+    if (!isContainer(thing.kind)) return null;
+    if (use === 'strain') return straining(thing);
+    if (!isContainer(a.kind) || !isContainer(b.kind)) return null;
+    // An empty spoon takes some; one with something in it gives it up.
+    if (ITEMS[a.kind].use === 'scoop' && !a.fill) return pouring(b, a);
+    return pouring(a, b);
   }
 
-  /** Pour as much as fits from one container into another. Returns the millilitres moved. */
-  pour(from: number, to: number): number {
+  /** Do that. False when it can't be done. */
+  use(held: number, on: number): boolean {
     const reach = this.list();
-    const source = reach.find((i) => i.id === from);
-    const target = reach.find((i) => i.id === to);
-    const { ml } = this.pourable(from, to);
-    if (!source?.fill || !target || ml === 0) return 0;
-    const { liquid } = source.fill;
-    const left = source.fill.ml - ml;
-    this.items.set(from, { ...source, fill: left > 0 ? { liquid, ml: left } : null });
-    this.items.set(to, { ...target, fill: { liquid, ml: (target.fill?.ml ?? 0) + ml } });
-    return ml;
+    if (![held, on].every((id) => reach.some((i) => i.id === id))) return false;
+    const { refusal, after } = this.using(held, on) ?? { refusal: null, after: [] };
+    if (refusal || after.length === 0) return false;
+    this.remember();
+    for (const item of after) this.items.set(item.id, item);
+    return true;
+  }
+
+  /** Pour everything in a container on the ground. */
+  empty(id: number): boolean {
+    const item = this.list().find((i) => i.id === id);
+    if (!item?.fill || item.forSale) return false;
+    this.remember();
+    this.items.set(id, { ...item, fill: null });
+    return true;
+  }
+
+  /** Whether something may be thrown away, or left behind for good. */
+  canDiscard(id: number): boolean {
+    const item = this.items.get(id);
+    return !!item && !item.forSale && !this.stuck(id) && !this.keeps(item);
+  }
+
+  /** Throw something away, with whatever is in it. */
+  discard(id: number): boolean {
+    if (!this.list().some((i) => i.id === id) || !this.canDiscard(id)) return false;
+    this.remember();
+    for (const inside of this.contents(id)) this.items.delete(inside.id);
+    this.items.delete(id);
+    return true;
+  }
+
+  /** What is in the bike's tank. */
+  fuel(): { ml: number; capacityMl: number } {
+    const tank = this.inSlot('tank');
+    return {
+      ml: volume(tank?.fill ?? null),
+      capacityMl: tank ? (ITEMS[tank.kind].capacityMl ?? 0) : 0,
+    };
+  }
+
+  /** Fill the tank to this share, with nothing but gasoline. */
+  setFuel(share: number): void {
+    const tank = this.inSlot('tank');
+    if (!tank) return;
+    this.before = null;
+    const gasoline = Math.round(this.fuel().capacityMl * Math.min(1, Math.max(0, share)));
+    this.items.set(tank.id, { ...tank, fill: gasoline > 0 ? { gasoline } : null });
+  }
+
+  /** Use up some of what is in the tank. */
+  burnFuel(ml: number): void {
+    const tank = this.inSlot('tank');
+    if (!tank?.fill || ml <= 0) return;
+    this.before = null;
+    this.items.set(tank.id, { ...tank, fill: split(tank.fill, ml).left });
+  }
+
+  /**
+   * Bring part of a place within reach: a bare one, or one left earlier with
+   * whatever is still on it. Returns it, to come back to.
+   */
+  arrive(slot: PlaceSlot, id: number | null = null): number {
+    this.leave(slot);
+    const place = id === null ? undefined : this.items.get(id);
+    if (!place) return this.add(slot, { slot })?.id ?? -1;
+    this.items.set(place.id, { ...place, at: { slot } });
+    return place.id;
+  }
+
+  /** Turn something up on the floor underfoot, lying any way up. Null when there is no room. */
+  unearth({ kind, fill }: Loot, rng: () => number): InventoryItem | null {
+    const floor = this.inSlot('floor');
+    const [room] = gridsOf('floor');
+    if (!floor || !room) return null;
+    let at: GridPlace | null = null;
+    for (let tries = 0; tries < STREW_TRIES && !at; tries++) {
+      const pose: Pose = { turn: Math.floor(rng() * 4) as Pose['turn'], flipped: rng() < 0.5 };
+      const { w, h } = footprint(kind, pose);
+      const x = Math.floor(rng() * (room.w - w + 1));
+      const y = Math.floor(rng() * (room.h - h + 1));
+      const spot = { bag: floor.id, grid: 0, x, y, ...pose };
+      if (this.canPlace(kind, spot)) at = spot;
+    }
+    const item = this.add(kind, at ?? this.roomIn(floor.id, kind));
+    if (!item) return null;
+    const found = { ...item, fill };
+    this.items.set(item.id, found);
+    return found;
+  }
+
+  /** Walk away from part of a place, leaving what is on it. */
+  leave(slot: PlaceSlot): void {
+    const place = this.inSlot(slot);
+    if (!place) return;
+    this.before = null;
+    this.items.set(place.id, { ...place, at: null });
+  }
+
+  /** Set a shop's goods out on its shelf, as many as fit. */
+  stock(goods: readonly Loot[]): void {
+    const shelf = this.inSlot('shelf');
+    if (!shelf) return;
+    for (const { kind, fill } of goods) {
+      const item = this.add(kind, this.roomIn(shelf.id, kind));
+      if (item) this.items.set(item.id, { ...item, fill, forSale: true });
+    }
+  }
+
+  /** What the shop the rider is in will take over the counter. */
+  dealWith(wants: (kind: ItemKind) => boolean): void {
+    this.wants = wants;
+  }
+
+  /** What lies on the counter, by whose it is. */
+  staged(): { bought: InventoryItem[]; sold: InventoryItem[] } {
+    const counter = this.inSlot('counter');
+    const all = counter ? this.contents(counter.id) : [];
+    return { bought: all.filter((i) => i.forSale), sold: all.filter((i) => !i.forSale) };
+  }
+
+  /** Everything on the counter back where it came from, or as near as there is room. */
+  clearCounter(): void {
+    const { bought, sold } = this.staged();
+    const shelf = this.inSlot('shelf')?.id ?? -1;
+    for (const { id, kind, forSale } of [...sold, ...bought]) {
+      const from = this.cameFrom.get(id);
+      const back = from && this.canPlace(kind, from, id) ? from : null;
+      // With nowhere to go it waits on the counter for the next visit.
+      const to = back ?? (forSale ? this.roomIn(shelf, kind, id) : this.findRoom(kind));
+      if (to) this.move(id, to);
+    }
+  }
+
+  /**
+   * Hand over everything on the counter, for `total` dollars from the rider,
+   * or to them when it is less than nothing. False, with nothing changed,
+   * when they can't pay or have no room for it all.
+   */
+  settle(total: number): boolean {
+    if (total > this.dollars) return false;
+    const { bought, sold } = this.staged();
+    const asItWas = new Map(this.items);
+    const area = ({ kind }: InventoryItem): number => ITEMS[kind].w * ITEMS[kind].h;
+    // A new bag first: the rest may have to go in it.
+    const order = [...bought].sort(
+      (a, b) => Number(isBag(b.kind)) - Number(isBag(a.kind)) || area(b) - area(a),
+    );
+    for (const item of [...sold, ...bought]) this.items.set(item.id, { ...item, at: null });
+    for (const item of order) {
+      const at = this.findRoom(item.kind);
+      if (!at) {
+        for (const [id, was] of asItWas) this.items.set(id, was);
+        return false;
+      }
+      this.items.set(item.id, { ...item, at, forSale: false });
+    }
+    const shelf = this.inSlot('shelf')?.id ?? -1;
+    for (const item of sold) {
+      const at = this.roomIn(shelf, item.kind);
+      // What won't fit on the shelf goes in the back.
+      if (at) this.items.set(item.id, { ...item, at, forSale: true });
+      else this.items.delete(item.id);
+    }
+    this.before = null;
+    this.cameFrom.clear();
+    this.dollars -= total;
+    return true;
+  }
+
+  canUndo(): boolean {
+    return this.before !== null;
+  }
+
+  /** Take back the last use, emptying or throwing away, if nothing has changed since. */
+  undo(): boolean {
+    if (!this.before) return false;
+    this.items.clear();
+    for (const [id, item] of this.before) this.items.set(id, item);
+    this.before = null;
+    return true;
   }
 
   /** Pick something up. Null when there is no room for it. */
   add(kind: ItemKind, at: Placement | null = this.findRoom(kind)): InventoryItem | null {
     if (!at || !this.canPlace(kind, at)) return null;
+    if (ITEMS[kind].unique && [...this.items.values()].some((i) => i.kind === kind)) return null;
+    this.before = null;
     const open = isBag(kind) && this.memory.get(kind);
     const fill = ITEMS[kind].found ?? null;
-    const item: InventoryItem = { id: this.nextId++, kind, at: { ...at }, open, fill };
+    const item: InventoryItem = {
+      id: this.nextId++,
+      kind,
+      at: { ...at },
+      open,
+      fill,
+      forSale: false,
+    };
     this.items.set(item.id, item);
     return item;
+  }
+
+  private remember(): void {
+    this.before = new Map(this.items);
   }
 
   /** An item with room others can go in now: a bag in its slot, or a holder in such a bag. */

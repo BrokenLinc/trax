@@ -227,6 +227,29 @@ const KITS: Record<BuildingDesign, PlaceKit> = {
     gable: ['scrap', 'washer', 'bicycle', 'tires', 'wagonWheel', 'rowboat', 'drums', 'freezer'],
     front: ['washer', 'tires', 'milkCrates', 'wagonWheel', 'drums'],
   },
+  ruin: {
+    walls: ['boards', 'boards', 'clapboard'],
+    palettes: [
+      { wall: GREY, trim: DARK, door: DARK },
+      { wall: WOOD, trim: BROWN, door: BROWN },
+      { wall: SAGE, trim: DARK, door: GREY },
+      { wall: BARN, trim: DARK, door: DARK },
+    ],
+    roofs: ['tin', 'shingle', 'tar'],
+    // Nowhere on the building: only the window on arrival says it.
+    names: [
+      ['ABANDONED', 'DERELICT', 'FORGOTTEN', 'BOARDED UP'],
+      ['SHACK', 'CABIN', 'HOUSE'],
+    ],
+    roofSigns: [],
+    roofSignChance: 0,
+    wear: [0.9, 1],
+    patches: 2,
+    boardedChance: 0.75,
+    awningChance: 0,
+    gable: ['scrap', 'tires', 'wagonWheel', 'washer', 'drums', 'doghouse'],
+    front: ['tires', 'trashCan'],
+  },
 };
 
 const ROOF_COLORS: Record<RoofKind, readonly Rgb[]> = {

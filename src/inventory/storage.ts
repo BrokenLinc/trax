@@ -10,9 +10,21 @@ export interface GridSpec {
   h: number;
 }
 
-export type SlotId = 'jacket' | 'backpack' | 'saddlebagLeft' | 'saddlebagRight' | 'seat';
+export type SlotId =
+  | 'jacket'
+  | 'backpack'
+  | 'saddlebagLeft'
+  | 'saddlebagRight'
+  | 'seat'
+  | 'tank'
+  | 'floor'
+  | 'shelf'
+  | 'counter';
 
-/** A place on the rider or the bike that holds one item. */
+/** Slots for what belongs to a place, not to the rider. */
+export type PlaceSlot = 'floor' | 'shelf' | 'counter';
+
+/** A place on the rider, the bike or the ground that holds one item. */
 export interface SlotSpec {
   id: SlotId;
   label: string;
@@ -28,6 +40,10 @@ export const SLOTS: readonly SlotSpec[] = [
   { id: 'saddlebagLeft', label: 'Left saddlebag', w: 20, h: 12 },
   { id: 'saddlebagRight', label: 'Right saddlebag', w: 20, h: 12 },
   { id: 'seat', label: 'Seat', w: 16, h: 10 },
+  { id: 'tank', label: 'Gas tank', w: 16, h: 5 },
+  { id: 'floor', label: 'Floor', w: 16, h: 10 },
+  { id: 'shelf', label: 'Shelf', w: 20, h: 14 },
+  { id: 'counter', label: 'Counter', w: 16, h: 14 },
 ];
 
 /** What puts each piece of gear on the rider: this item, in its slot. */

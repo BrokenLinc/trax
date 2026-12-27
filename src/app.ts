@@ -31,11 +31,20 @@ import {
 } from './world/pointsOfInterest.ts';
 import { LocationWindow } from './ui/locationWindow.ts';
 import { InventoryScreen } from './ui/inventoryScreen.ts';
-import { Inventory, type InventoryItem } from './inventory/inventory.ts';
+import { findsAt } from './inventory/scavenge.ts';
+import {
+  STARTING_MONEY,
+  isShop,
+  markupAt,
+  openingStock,
+  shopBuys,
+  type ShopKind,
+} from './inventory/trade.ts';
+import { Inventory, type InventoryItem, type Loot } from './inventory/inventory.ts';
 import { browserOpenMemory } from './inventory/openMemory.ts';
 import { STARTING_ITEMS, type ItemKind } from './inventory/items.ts';
 import { getForestTuning } from './render/forestField.ts';
-import { buildingsInRange, getBuildingSpawn } from './world/buildings.ts';
+import { buildingsInRange, getBuildingSpawn, hasPumps, isAbandoned } from './world/buildings.ts';
 import { DEFAULT_HEADLIGHT, applyHeadlight, type HeadlightParams } from './render/headlight.ts';
 import { WaterPlane } from './render/waterPlane.ts';
 import { getWaterline } from './world/waterline.ts';
@@ -59,6 +68,9 @@ import {
   type PullIn,
   type PullInCueParams,
 } from './player/pullIn.ts';
+import { DEFAULT_FUEL, FuelMeter, PUMP_ML_PER_SEC, type FuelParams } from './player/fuel.ts';
+import { FuelGauge } from './ui/fuelGauge.ts';
+import { MoneyGauge } from './ui/moneyGauge.ts';
 import { PullInHud } from './ui/pullInHud.ts';
 import { PullInPath } from './render/pullInPath.ts';
 import { latticeHeight } from './render/pullOffDecal.ts';
@@ -67,6 +79,7 @@ import { GravelSound } from './audio/gravelSound.ts';
 import { DustLayer } from './render/dust.ts';
 import { DEFAULT_DIRT, dirtUnder, type DirtParams } from './world/road.ts';
 import { DEFAULT_FLIGHT, stepFlight, type FlightParams } from './player/flight.ts';
+import type { Rng } from './world/rng.ts';
 import { createPlayerState, type PlayerState } from './player/state.ts';
 import { createEngineState, stepEngine, type EngineState } from './audio/engine.ts';
 import { EngineAudio } from './audio/engineAudio.ts';
@@ -131,6 +144,24 @@ interface RidingKeys {
   right: boolean;
 }
 
+/** A place that has been looked around in. */
+interface Search {
+  /** Its floor, with whatever is lying on it. */
+  floor: number;
+  /** What has not been found yet. */
+  hidden: Loot[];
+  rng: Rng;
+}
+
+/** A shop that has been traded with. */
+interface Shop {
+  kind: ShopKind;
+  shelf: number;
+  counter: number;
+  /** Dollars left to spend. */
+  till: number;
+}
+
 export interface AppOptions {
   container: HTMLElement;
   seed: string;
@@ -192,6 +223,15 @@ export class App {
   private readonly locationWindow: LocationWindow;
   private readonly inventory = new Inventory(browserOpenMemory());
   private readonly inventoryScreen: InventoryScreen;
+  private readonly fuelParams: FuelParams = { ...DEFAULT_FUEL };
+  private readonly fuelMeter = new FuelMeter();
+  private readonly fuelGauge: FuelGauge;
+  private readonly moneyGauge: MoneyGauge;
+  /** By seed and place, like the searches. */
+  private readonly shops = new Map<string, Shop>();
+  private pumping = false;
+  /** By seed and place, so a place already picked over stays that way. */
+  private readonly searches = new Map<string, Search>();
   private readonly pullInCues: PullInCueParams = { ...DEFAULT_PULL_IN_CUES };
   private readonly pullInHud: PullInHud;
   private readonly pullInPath: PullInPath;
@@ -282,12 +322,22 @@ export class App {
     this.cueSound = opts.headless ? null : new CueSound();
     this.dust = new DustLayer(this.terrain.mesh, this.terrain);
     this.gravelSound = opts.headless ? null : new GravelSound();
-    this.locationWindow = new LocationWindow(this.container, () => this.endVisit());
+    this.locationWindow = new LocationWindow(this.container, {
+      leave: () => this.endVisit(),
+      search: () => this.setInventoryOpen(true),
+      trade: () => this.setInventoryOpen(true),
+      pump: () => this.togglePump(),
+    });
     for (const kind of STARTING_ITEMS) this.inventory.add(kind);
+    this.inventory.setMoney(STARTING_MONEY);
     this.inventoryScreen = new InventoryScreen(this.container, this.inventory, {
       close: () => this.setInventoryOpen(false),
       moved: () => this.wearInventory(),
+      search: () => this.searchHere(),
+      deal: () => this.makeDeal(),
     });
+    this.fuelGauge = new FuelGauge(this.container);
+    this.moneyGauge = new MoneyGauge(this.container);
     this.hud = opts.headless ? null : new Hud(this.container);
     this.keys = opts.headless
       ? null
@@ -324,6 +374,12 @@ export class App {
           poi: this.poiParams,
           pullInCues: this.pullInCues,
           dirt: this.dirtParams,
+          fuel: this.fuelParams,
+          onFuel: (share) => this.setFuel(share),
+          onMoney: (dollars) => {
+            this.inventory.setMoney(dollars);
+            this.inventoryScreen.refresh();
+          },
           riderMotion: this.playerMesh.getMotion(),
           isHeadlightOn: () => this.headlightOn,
           onHeadlight: (on) => this.setHeadlight(on),
@@ -402,6 +458,8 @@ export class App {
     this.dust.dispose();
     this.locationWindow.destroy();
     this.inventoryScreen.destroy();
+    this.fuelGauge.destroy();
+    this.moneyGauge.destroy();
     this.hud?.destroy();
     this.keys?.destroy();
     this.gui?.destroy();
@@ -509,6 +567,8 @@ export class App {
       paused: this.paused,
       headless: this.headless,
       visit: this.visit ? (this.visit.plan ? 'pulling-in' : 'stopped') : null,
+      fuel: this.fuelLevel(),
+      money: this.inventory.money,
       rowFloor: lo,
       rowFrac: this.player.distance - lo,
       region: this.world.region.dominant(this.player.distance),
@@ -554,6 +614,7 @@ export class App {
       water: getWaterline(),
       player: { ...this.controller.getParams() },
       flight: { ...this.flightParams },
+      fuel: { ...this.fuelParams },
       headlight: { ...this.headlightParams },
       buildings: getBuildingSpawn(),
       forest: getForestTuning(),
@@ -813,7 +874,7 @@ export class App {
       const metres = poiDistanceM(poi, distance, lateralX, rowSpacing);
       if (!poi.stop || metres >= bestM) continue;
       if (poiStage(metres, this.poiParams, true) !== 'action') continue;
-      const plan = planPullIn(this.player, poi.stop);
+      const plan = planPullIn(this.player, poi.stop, this.topSpeed());
       if (!plan) continue;
       best = { poi, plan };
       bestM = metres;
@@ -842,7 +903,7 @@ export class App {
     visit.plan = null;
     visit.progress = 1;
     this.pullInPath.hide();
-    this.locationWindow.open(visit.poi);
+    this.openLocation(visit.poi);
   }
 
   private ridingKeys(): RidingKeys {
@@ -893,7 +954,153 @@ export class App {
     this.camera.setLift(LETTERBOX_LIFT * ease(this.letterbox));
   }
 
+  /** The search of the place the bike is stopped at, or null where there is nothing to look for. */
+  private searchOf(visit: Visit | null): Search | null {
+    if (!visit || visit.plan || !isAbandoned(visit.poi.kind)) return null;
+    const seed = this.world.getSeed();
+    const key = `${seed}|${visit.poi.id}`;
+    const known = this.searches.get(key);
+    if (known) return known;
+    const { loot, rng } = findsAt(seed, visit.poi.id);
+    const search = { floor: this.inventory.arrive('floor'), hidden: loot, rng };
+    this.searches.set(key, search);
+    return search;
+  }
+
+  /** Put the floor of the place being visited underfoot while the bags are open there. */
+  private stepInside(): void {
+    this.enterShop();
+    const search = this.searchOf(this.visit);
+    if (!search || !this.visit) return;
+    this.locationWindow.close();
+    this.inventory.arrive('floor', search.floor);
+    this.inventoryScreen.setPlace({
+      name: this.visit.poi.name,
+      more: search.hidden.length > 0,
+    });
+  }
+
+  private stepOutside(): void {
+    this.inventory.leave('floor');
+    this.inventoryScreen.setPlace(null);
+    this.inventory.clearCounter();
+    this.inventory.leave('counter');
+    this.inventory.leave('shelf');
+    this.inventoryScreen.setShop(null);
+  }
+
+  /** The shop the bike is stopped at, stocked the first time, or null anywhere else. */
+  private shopOf(visit: Visit | null): Shop | null {
+    if (!visit || visit.plan) return null;
+    const { id, kind } = visit.poi;
+    if (!isShop(kind)) return null;
+    const seed = this.world.getSeed();
+    const key = `${seed}|${id}`;
+    const known = this.shops.get(key);
+    if (known) return known;
+    const { goods, till } = openingStock(seed, id, kind);
+    const shop = {
+      kind,
+      till,
+      shelf: this.inventory.arrive('shelf'),
+      counter: this.inventory.arrive('counter'),
+    };
+    this.inventory.stock(goods);
+    this.shops.set(key, shop);
+    return shop;
+  }
+
+  private enterShop(): void {
+    const shop = this.shopOf(this.visit);
+    if (!shop) return;
+    this.locationWindow.close();
+    this.inventory.arrive('shelf', shop.shelf);
+    this.inventory.arrive('counter', shop.counter);
+    this.inventory.dealWith((kind) => shopBuys(shop.kind, kind));
+    this.showShop(shop);
+  }
+
+  private showShop({ kind, till }: Shop): void {
+    const name = this.visit?.poi.name ?? '';
+    this.inventoryScreen.setShop({ name, kind, till, markup: markupAt(kind) });
+  }
+
+  private makeDeal(): void {
+    const shop = this.shopOf(this.visit);
+    if (!shop) return;
+    const { total } = this.inventoryScreen.currentBill();
+    if (-total > shop.till) return;
+    const done = this.inventory.settle(total);
+    if (done) shop.till += total;
+    this.showShop(shop);
+    this.wearInventory();
+    this.inventoryScreen.showDeal(done);
+  }
+
+  /** Turn up the next thing hidden here. */
+  private searchHere(): void {
+    const search = this.searchOf(this.visit);
+    const [next] = search?.hidden ?? [];
+    if (!search || !next || !this.visit) return;
+    const found = this.inventory.unearth(next, search.rng);
+    if (found) search.hidden.shift();
+    this.inventoryScreen.setPlace({
+      name: this.visit.poi.name,
+      more: search.hidden.length > 0,
+    });
+    this.inventoryScreen.showFind(found);
+  }
+
+  private openLocation(poi: PointOfInterest): void {
+    this.locationWindow.open(poi, {
+      search: isAbandoned(poi.kind),
+      trade: isShop(poi.kind),
+      pump: hasPumps(poi.kind),
+    });
+    this.locationWindow.showTank(this.fuelLevel(), this.pumping);
+  }
+
+  private togglePump(): void {
+    const { visit } = this;
+    if (!visit || visit.plan || !hasPumps(visit.poi.kind)) return;
+    this.pumping = !this.pumping && this.fuelLevel() < 1;
+    this.locationWindow.showTank(this.fuelLevel(), this.pumping);
+  }
+
+  private stepPump(dt: number): void {
+    if (!this.pumping || dt <= 0) return;
+    const { ml, capacityMl } = this.inventory.fuel();
+    this.inventory.setFuel((ml + PUMP_ML_PER_SEC * dt) / capacityMl);
+    const level = this.fuelLevel();
+    if (level >= 1) this.pumping = false;
+    this.locationWindow.showTank(level, this.pumping);
+  }
+
+  private fuelLevel(): number {
+    const { ml, capacityMl } = this.inventory.fuel();
+    return capacityMl > 0 ? ml / capacityMl : 0;
+  }
+
+  private setFuel(share: number): void {
+    this.inventory.setFuel(share);
+    this.inventoryScreen.refresh();
+  }
+
+  /** What the engine can manage, rows/s. */
+  private topSpeed(): number {
+    return this.inventory.fuel().ml > 0 ? Infinity : this.fuelParams.limpSpeed;
+  }
+
+  private burnFuel(rows: number): void {
+    const { ml, capacityMl } = this.inventory.fuel();
+    if (ml <= 0) return;
+    const metres = Math.abs(rows) * this.terrain.getParams().rowSpacing;
+    this.inventory.burnFuel(this.fuelMeter.burn(metres, capacityMl, this.fuelParams));
+  }
+
   private endVisit(): void {
+    this.stepOutside();
+    this.pumping = false;
     this.visit = null;
     this.pullInPath.hide();
     this.locationWindow.close();
@@ -914,6 +1121,7 @@ export class App {
   private simulate(dt: number): void {
     const tp = this.terrain.getParams();
     const bounds = this.playerLateralBounds();
+    const from = this.player.distance;
     if (dt > 0 && this.visit) this.stepVisit(this.visit, dt, bounds);
     else if (dt > 0) {
       const bendSlopeChange = tangentSlopeChangeAtRow(this.player.distance, this.world.bend);
@@ -924,8 +1132,11 @@ export class App {
         tp.rowSpacing,
         bendSlopeChange,
         this.player.airborne,
+        this.topSpeed(),
       );
     }
+    this.burnFuel(this.player.distance - from);
+    this.stepPump(dt);
     const depthCol = signedColFromWorldX(
       this.player.lateralX,
       tp.roadColSpacing,
@@ -1007,6 +1218,9 @@ export class App {
 
   /** HUD and keycaps. Runs while paused so a held key still reads as pressed. */
   private refreshOverlays(): void {
+    const hidden = this.paused || this.visit !== null || this.inventoryScreen.isOpen();
+    this.fuelGauge.update({ level: this.fuelLevel(), hidden });
+    this.moneyGauge.update({ money: this.inventory.money, hidden });
     if (this.hud) {
       const lo = Math.floor(this.player.distance);
       this.hud.update({
@@ -1162,6 +1376,8 @@ export class App {
     }
     if (!typing && this.inventoryScreen.isOpen() && e.code !== 'Backquote') {
       if (e.code === 'KeyR') this.inventoryScreen.turnHeld();
+      else if (e.code === 'KeyF') this.inventoryScreen.flipHeld();
+      else if (e.code === 'KeyZ') this.inventoryScreen.undo();
       else if (e.code === 'Escape') {
         e.preventDefault();
         if (!this.inventoryScreen.putBack()) this.setInventoryOpen(false);
@@ -1243,8 +1459,17 @@ export class App {
   /** The ride holds still while the inventory is open, engine and all. */
   setInventoryOpen(open: boolean): void {
     if (open === this.inventoryScreen.isOpen()) return;
-    if (open) this.inventoryScreen.open();
-    else this.inventoryScreen.close();
+    if (open) {
+      this.pumping = false;
+      this.stepInside();
+      this.inventoryScreen.open();
+    } else {
+      this.inventoryScreen.close();
+      this.stepOutside();
+      if (this.visit && !this.visit.plan) {
+        this.openLocation(this.visit.poi);
+      }
+    }
     if (this.engineOn) this.engineAudio?.setEnabled(!open);
     if (open) this.gravelSound?.update(0, 0, 0);
     this.refreshOverlays();

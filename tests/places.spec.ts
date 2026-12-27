@@ -11,6 +11,8 @@ import {
   FACADES,
   buildingForLot,
   designForLot,
+  hasPumps,
+  isAbandoned,
   setBuildingSpawn,
   type BuildingInstance,
 } from '../src/world/buildings.ts';
@@ -110,10 +112,11 @@ describe('decor placement', () => {
     }
   });
 
-  it('puts pumps at every garage and produce at every stand', () => {
+  it('puts pumps wherever the tank can be filled and produce at every stand', () => {
     for (const b of samples) {
       const kinds = placeStyle(b).decor.map((d) => d.kind);
-      if (b.design === 'garage') expect(kinds).toContain('gasPump');
+      // A pump to see is a pump to use.
+      if (hasPumps(b.design)) expect(kinds).toContain('gasPump');
       else expect(kinds).not.toContain('gasPump');
       if (b.design === 'produce') expect(kinds).toContain('produceStand');
     }
@@ -168,7 +171,7 @@ describe('painted walls', () => {
     return n;
   };
 
-  it('paints every kind at its own size, lit somewhere at night', () => {
+  it('paints every kind at its own size, lit at night unless abandoned', () => {
     for (const design of BUILDING_DESIGNS) {
       const shape = BUILDING_SHAPES[design];
       const b: BuildingInstance = { design, row: 100, side: 1, frontM: 16 };
@@ -178,7 +181,10 @@ describe('painted walls', () => {
       expect(front.color.width).toBe(Math.round(shape.lengthM * PLACE_PX_PER_M));
       expect(front.color.height).toBe(Math.round(shape.wallM * PLACE_PX_PER_M));
       expect(side.color.width).toBe(Math.round(shape.depthM * PLACE_PX_PER_M));
-      expect(lit(front.glow.data)).toBeGreaterThan(50);
+      if (isAbandoned(design)) {
+        expect(lit(front.glow.data) + lit(side.glow.data)).toBe(0);
+        expect(style.roofSign).toBeNull();
+      } else expect(lit(front.glow.data)).toBeGreaterThan(50);
       // The gable is cut to a point: nothing at the top corners, wall at the peak and foot.
       expect(side.color.alpha(0, 0)).toBe(0);
       expect(side.color.alpha(side.color.width >> 1, 1)).toBe(255);

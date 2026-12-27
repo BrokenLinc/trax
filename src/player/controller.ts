@@ -89,14 +89,20 @@ export class PlayerController {
     rowSpacing: number,
     bendSlopeChange: number,
     locked = false,
+    /** What the engine can manage, rows/s. Faster than this the throttle does nothing. */
+    topSpeed = Infinity,
   ): void {
     const p = this.params;
     if (!locked) {
-      if (!this.forward && !this.reverse) {
+      const pulls = this.forward && player.speed < topSpeed;
+      if (!pulls && !this.reverse) {
         const drag = Math.min(Math.abs(player.speed), p.friction * dt);
         player.speed -= Math.sign(player.speed) * drag;
       } else {
-        if (this.forward) player.speed += p.accel * (this.boost ? p.boostFactor : 1) * dt;
+        if (pulls) {
+          const faster = player.speed + p.accel * (this.boost ? p.boostFactor : 1) * dt;
+          player.speed = Math.min(faster, topSpeed);
+        }
         if (this.reverse) {
           // The brake only ever stops the bike; backing up starts from rest, and gently.
           if (player.speed > 0) player.speed = Math.max(0, player.speed - p.decel * dt);

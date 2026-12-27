@@ -1,4 +1,10 @@
-import { BUILDING_SHAPES, FACADES, type BuildingDesign, type Opening } from '../world/buildings.ts';
+import {
+  BUILDING_SHAPES,
+  FACADES,
+  isAbandoned,
+  type BuildingDesign,
+  type Opening,
+} from '../world/buildings.ts';
 import { PLACE_PX_PER_M as PX } from '../world/decor.ts';
 import type { PlaceStyle, Rgb, RoofKind } from '../world/places.ts';
 import { GLYPH_H, drawText, textWidth } from './pixelFont.ts';
@@ -22,6 +28,11 @@ const RUST: Rgb = [126, 70, 40];
 const CONCRETE: Rgb = [112, 110, 104];
 const FOUNDATION: Rgb = [62, 58, 54];
 const PLYWOOD: Rgb = [156, 126, 86];
+const VINES: readonly Rgb[] = [
+  [58, 78, 42],
+  [80, 98, 50],
+  [104, 104, 56],
+];
 const BLACK: Rgb = [0, 0, 0];
 const BULB: Rgb = [214, 204, 160];
 /** Lamplight through old glass: warm, brightest low in the pane. */
@@ -189,6 +200,85 @@ function patch(sheet: PixelSheet, x0: number, y0: number, w: number, h: number, 
   }
 }
 
+/** Old boards nailed across an opening, each a little askew. */
+function planksOver(
+  c: PixelSheet,
+  glow: PixelSheet,
+  x0: number,
+  y0: number,
+  w: number,
+  h: number,
+  salt: number,
+  count = 3,
+  lean = 6,
+): void {
+  for (let i = 0; i < count; i++) {
+    const py = y0 + Math.round(((i + 0.3) * h) / count) - 2;
+    const tilt = (hash(salt, i, 21) - 0.5) * lean;
+    for (let x = x0 - 3; x < x0 + w + 3; x++) {
+      const y = py + Math.round(((x - x0) / w) * tilt);
+      for (let t = 0; t < 6; t++) {
+        const nail = t === 2 && (x === x0 - 1 || x === x0 + w);
+        c.set(x, y + t, BARE_WOOD, nail ? 0.4 : t === 5 ? 0.6 : 0.9 + hash(x >> 3, i, salt) * 0.2);
+        glow.set(x, y + t, BLACK);
+      }
+    }
+  }
+}
+
+/** A frame with the glass gone but for a few shards at its edges. */
+function brokenWindow(
+  c: PixelSheet,
+  x0: number,
+  y0: number,
+  w: number,
+  h: number,
+  style: PlaceStyle,
+  salt: number,
+): void {
+  c.rect(x0 - 2, y0 - 2, w + 4, h + 4, style.trimColor, 0.8);
+  for (let y = y0; y < y0 + h; y++) {
+    for (let x = x0; x < x0 + w; x++) {
+      const left = Math.min(x - x0, x0 + w - 1 - x);
+      const up = Math.min(y - y0, y0 + h - 1 - y);
+      const jag = 1 + hash((x + y) >> 2, 0, salt) * 7;
+      if (Math.min(left, up) < jag - 3) c.set(x, y, GLASS, 1.15);
+      else c.set(x, y, DARKNESS, 0.7);
+    }
+  }
+}
+
+/** Boards that have dropped off, with only dark behind them. */
+function missingBoards(c: PixelSheet, wallTop: number, salt: number): void {
+  const wall = c.height - wallTop;
+  for (let i = 0; i < 5; i++) {
+    const x0 = Math.floor(hash(i, 0, salt + 60) * (c.width / 9 - 1)) * 9 + 1;
+    const long = Math.round(wall * (0.15 + hash(i, 1, salt + 60) * 0.4));
+    const y0 = wallTop + Math.round(hash(i, 2, salt + 60) * (wall - long));
+    for (let x = x0; x < x0 + 8; x++) {
+      const ragged = Math.round(hash(x >> 1, i, salt + 61) * 5);
+      for (let y = y0 + ragged; y < y0 + long - ragged; y++) {
+        if (c.alpha(x, y)) c.set(x, y, DARKNESS, x === x0 ? 0.45 : 0.75);
+      }
+    }
+  }
+}
+
+/** Green coming up the walls from the ground, highest in a few places. */
+function overgrow(c: PixelSheet, wallM: number, salt: number): void {
+  for (let x = 0; x < c.width; x++) {
+    const swell = Math.max(0, noise(x / 22, 0, salt + 70) - 0.4) / 0.6;
+    const top = px(0.12 + swell * wallM * 0.85) + hash(x >> 1, 0, salt + 71) * 7;
+    for (let up = 0; up < top; up++) {
+      const y = c.height - 1 - up;
+      const thin = 0.25 + (up / top) * 0.6;
+      if (!c.alpha(x, y) || hash(x >> 1, y >> 1, salt + 72) < thin) continue;
+      const leaf = VINES[Math.floor(hash(x >> 1, y >> 1, salt + 73) * VINES.length)];
+      if (leaf) c.set(x, y, leaf, 0.75 + hash(x, y, salt + 74) * 0.35);
+    }
+  }
+}
+
 function windowAt(
   c: PixelSheet,
   glow: PixelSheet,
@@ -225,18 +315,7 @@ function windowAt(
   c.rect(x0, my, w, 2, style.trimColor);
   glow.rect(x0, my, w, 2, BLACK);
   if (!boarded) return;
-  for (let i = 0; i < 3; i++) {
-    const py = y0 + Math.round(((i + 0.3) * h) / 3) - 2;
-    const lean = (hash(salt, i, 21) - 0.5) * 6;
-    for (let x = x0 - 3; x < x0 + w + 3; x++) {
-      const y = py + Math.round(((x - x0) / w) * lean);
-      for (let t = 0; t < 6; t++) {
-        const nail = t === 2 && (x === x0 - 1 || x === x0 + w);
-        c.set(x, y + t, BARE_WOOD, nail ? 0.4 : t === 5 ? 0.6 : 0.9 + hash(x >> 3, i, salt) * 0.2);
-        glow.set(x, y + t, BLACK);
-      }
-    }
-  }
+  planksOver(c, glow, x0, y0, w, h, salt);
 }
 
 /** A lit word in the glass, only for windows wide enough to take it. */
@@ -415,6 +494,8 @@ export function paintFront(design: BuildingDesign, style: PlaceStyle): PaintedWa
     const x = Math.floor(hash(i, 2, salt + 20) * (w - pw));
     patch(c, x, Math.floor(hash(i, 3, salt + 20) * (h - ph)), pw, ph, salt + i);
   }
+  const abandoned = isAbandoned(design);
+  if (abandoned) missingBoards(c, 0, salt);
   // Corner boards and a fascia under the eave.
   c.rect(0, 0, w, 4, style.trimColor);
   c.rect(0, 0, 4, h, style.trimColor, 0.95);
@@ -427,7 +508,10 @@ export function paintFront(design: BuildingDesign, style: PlaceStyle): PaintedWa
     const y = h - px(o.upM) - oh;
     if (o.kind === 'bay') bayAt(c, glow, x, y, ow, oh, style, salt + i * 13);
     else if (o.kind === 'counter') counterAt(c, glow, x, y, ow, oh, style, salt + i * 13);
-    else {
+    else if (abandoned) {
+      brokenWindow(c, x, y, ow, oh, style, salt + i * 13);
+      if (style.boarded.includes(i)) planksOver(c, glow, x, y, ow, oh, salt + i * 13);
+    } else {
       const boarded = style.boarded.includes(i);
       windowAt(c, glow, x, y, ow, oh, style, salt + i * 13, boarded);
       if (!boarded && i === 0 && design !== 'shack') neon(c, glow, x, y + 4, ow, salt);
@@ -445,6 +529,11 @@ export function paintFront(design: BuildingDesign, style: PlaceStyle): PaintedWa
       const bare = worn > 1.25 - style.wear * 0.45;
       c.set(x, y, bare ? BARE_WOOD : style.doorColor, rim ? 0.65 : panel ? 0.9 : 1);
     }
+  }
+  if (abandoned) {
+    planksOver(c, glow, dx, top + 6, dw, dh - 14, salt + 90, 4, 16);
+    overgrow(c, shape.wallM, salt);
+    return { color: c, glow };
   }
   // A pane in the upper half, lit like the windows.
   c.rect(dx + 6, top + 7, dw - 12, 22, GLASS);
@@ -470,6 +559,7 @@ export function paintSide(design: BuildingDesign, style: PlaceStyle): PaintedWal
     const x = Math.floor(hash(i, 2, salt + 20) * (w - pw));
     patch(c, x, rise + Math.floor(hash(i, 3, salt + 20) * (wall - ph)), pw, ph, salt + i);
   }
+  if (isAbandoned(design)) missingBoards(c, rise, salt);
   // Rake boards up both slopes, corner boards below them.
   for (let y = 0; y < h; y++) {
     for (let x = 0; x < w; x++) {
@@ -480,6 +570,13 @@ export function paintSide(design: BuildingDesign, style: PlaceStyle): PaintedWal
   }
   const glow = blackCopy(c);
   foundation(c, salt);
+  if (isAbandoned(design)) {
+    const [x, y] = [Math.round(mid) - 15, rise + 18];
+    brokenWindow(c, x, y, 30, 24, style, salt);
+    planksOver(c, glow, x, y, 30, 24, salt);
+    overgrow(c, shape.wallM, salt);
+    return { color: c, glow };
+  }
   if (design === 'shack') {
     windowAt(c, glow, Math.round(mid) - 13, rise + 20, 26, 22, style, salt, hash(salt, 8, 1) < 0.3);
     return { color: c, glow };
@@ -532,6 +629,30 @@ export function paintRoof(kind: RoofKind, style: PlaceStyle): PixelSheet {
         const worn = blotch > 0.8 - style.wear * 0.2;
         c.set(x, y, worn ? CONCRETE : style.roofColor, (seam ? 0.65 : worn ? 0.85 : 1) * speck);
       }
+    }
+  }
+  return c;
+}
+
+/** How many roof tiles a fallen-in roof is painted across and up, so its holes don't repeat. */
+export const HOLED_ROOF_TILES = { across: 4, up: 2 } as const;
+
+/** The same covering, a whole slope of it, rotted through to the rafters in places. */
+export function paintHoledRoof(kind: RoofKind, style: PlaceStyle): PixelSheet {
+  const tile = paintRoof(kind, style);
+  const c = new PixelSheet(tile.width * HOLED_ROOF_TILES.across, tile.height * HOLED_ROOF_TILES.up);
+  const salt = style.salt + 401;
+  for (let y = 0; y < c.height; y++) {
+    for (let x = 0; x < c.width; x++) {
+      const t = ((y % tile.height) * tile.width + (x % tile.width)) * 4;
+      const rot = noise(x / 34, y / 24, salt) * 0.8 + noise(x / 7, y / 6, salt + 1) * 0.2;
+      const edge = rot - 0.6;
+      // Stored bottom up, like every sheet; which way is up makes no odds to a hole.
+      const [r = 0, g = 0, b = 0] = tile.data.subarray(t, t + 3);
+      const down = c.height - 1 - y;
+      if (edge < 0) c.set(x, down, [r, g, b], edge > -0.02 ? 0.6 : 1);
+      else if (x % 22 < 4) c.set(x, down, BARE_WOOD, x % 22 === 3 ? 0.4 : 0.62);
+      else c.set(x, down, DARKNESS, 0.6);
     }
   }
   return c;

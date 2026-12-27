@@ -14,7 +14,15 @@ import { MODE7_DEFAULTS } from '../mode7Defaults.ts';
  * shear with the road the same way the asphalt does.
  */
 
-export const BUILDING_DESIGNS = ['shack', 'diner', 'bait', 'produce', 'garage', 'junk'] as const;
+export const BUILDING_DESIGNS = [
+  'shack',
+  'diner',
+  'bait',
+  'produce',
+  'garage',
+  'junk',
+  'ruin',
+] as const;
 export type BuildingDesign = (typeof BUILDING_DESIGNS)[number];
 
 export interface BuildingShape {
@@ -39,6 +47,8 @@ export const BUILDING_SHAPES: Record<BuildingDesign, BuildingShape> = {
   produce: { lengthM: 7, depthM: 4.5, wallM: 2.7, ridgeM: 1.3, overhangM: 0.4, yardM: 1.4 },
   garage: { lengthM: 9, depthM: 6.5, wallM: 3.5, ridgeM: 1.3, overhangM: 0.3, yardM: 3 },
   junk: { lengthM: 8, depthM: 5.5, wallM: 3, ridgeM: 1.5, overhangM: 0.4, yardM: 1.4 },
+  // Fallen in on itself: low walls and a sagging roof.
+  ruin: { lengthM: 6.5, depthM: 5, wallM: 2.6, ridgeM: 1.3, overhangM: 0.4, yardM: 0 },
 };
 
 /** `bay` is a roll-up door, `counter` an open serving hatch. */
@@ -129,7 +139,26 @@ export const FACADES: Record<BuildingDesign, Facade> = {
     lampUpM: 2.35,
     openings: [opening('window', 0.8, 1.1, 1.4, 0.9), opening('bay', 5, 0, 2.4, 2.4)],
   },
+  ruin: {
+    doorAlongM: 2.75,
+    doorWidthM: 0.9375,
+    doorHeightM: 2.05,
+    // Nothing hangs there any more; see `isAbandoned`.
+    lampAlongM: 4,
+    lampUpM: 2.2,
+    openings: [opening('window', 0.8, 1.05, 1.1, 0.8), opening('window', 4.5, 1.05, 1.2, 0.8)],
+  },
 };
+
+/** Places with a pump out front that works. */
+export function hasPumps(design: BuildingDesign): boolean {
+  return design === 'garage';
+}
+
+/** Places with nobody left in them: no light, no sign, and things to be found. */
+export function isAbandoned(design: BuildingDesign): boolean {
+  return design === 'ruin';
+}
 
 export interface BuildingInstance {
   design: BuildingDesign;

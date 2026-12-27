@@ -12,6 +12,7 @@ import {
   type FootprintGround,
   frontWallRow,
   getBuildingSpawn,
+  isAbandoned,
   type BuildingInstance,
 } from '../world/buildings.ts';
 import { DECOR, DECOR_SHEET, PLACE_PX_PER_M } from '../world/decor.ts';
@@ -20,8 +21,10 @@ import { loadColorTexture } from './loadTexture.ts';
 import { rowBreaks } from './meshLattice.ts';
 import { latticeHeight, makePullOffMesh } from './pullOffDecal.ts';
 import {
+  HOLED_ROOF_TILES,
   ROOF_SIGN_H_M,
   paintFront,
+  paintHoledRoof,
   paintRoof,
   paintRoofSign,
   paintSide,
@@ -491,9 +494,14 @@ class PaintJob {
     const { design } = this.building;
     if (!this.front) this.front = paintFront(design, this.style);
     else if (!this.side) this.side = paintSide(design, this.style);
-    else if (!this.roof) this.roof = paintRoof(this.style.roof, this.style);
+    else if (!this.roof) this.roof = this.paintRoof();
     else return false;
     return true;
+  }
+
+  private paintRoof(): PixelSheet {
+    const paint = isAbandoned(this.building.design) ? paintHoledRoof : paintRoof;
+    return paint(this.style.roof, this.style);
   }
 
   /** Everything, painting whatever is still missing. */
@@ -502,7 +510,7 @@ class PaintJob {
     return {
       front: this.front ?? paintFront(design, this.style),
       side: this.side ?? paintSide(design, this.style),
-      roof: this.roof ?? paintRoof(this.style.roof, this.style),
+      roof: this.roof ?? this.paintRoof(),
       sign: paintRoofSign(this.style),
     };
   }
@@ -694,6 +702,9 @@ export class BuildingLayer {
       paintedMaterial(roof, true),
       ...(sign ? [paintedMaterial(sign.color, false, sign.glow)] : []),
     ];
+    if (isAbandoned(building.design)) {
+      own[2]?.map?.repeat.set(1 / HOLED_ROOF_TILES.across, 1 / HOLED_ROOF_TILES.up);
+    }
     this.light(own);
     // Slot order is `BUILDING_PART`; the planks are the same everywhere, so they are shared.
     const slots = [...own.slice(0, 3), this.steps, ...own.slice(3)];
@@ -733,6 +744,7 @@ export class BuildingLayer {
       Math.floor(building.row / getBuildingSpawn().lotRows) % 2 === 0,
     );
     mesh.add(lane);
+    if (isAbandoned(building.design)) return { mesh, own };
     mesh.add(
       ...this.lamps.make({
         building,

@@ -62,6 +62,8 @@ export interface PullIn {
 export function planPullIn(
   player: Pick<PlayerState, 'distance' | 'speed' | 'lateralX' | 'airborne'>,
   stop: PoiStop,
+  /** The most the engine can manage, rows/s. */
+  topSpeed = Infinity,
 ): PullIn | null {
   const { distance: row, speed } = player;
   if (player.airborne || speed < 0) return null;
@@ -74,7 +76,7 @@ export function planPullIn(
     targetRow,
     decel: rows > 0 ? Math.max(PULL_IN_DECEL, (speed * speed) / (2 * rows)) : PULL_IN_DECEL,
     startOffsetM: player.lateralX - stop.laneX(row),
-    maxSpeed: Math.max(speed, APPROACH_SPEED),
+    maxSpeed: Math.max(speed, Math.min(APPROACH_SPEED, topSpeed)),
   };
 }
 

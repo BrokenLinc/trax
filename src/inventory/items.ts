@@ -1,4 +1,5 @@
 import type { GridSpec, SlotId } from './storage.ts';
+import type { Fill, SubstanceId } from './substances.ts';
 
 /** What sort of thing an item is, with the word for several of them. */
 export const ITEM_TYPES = {
@@ -12,24 +13,22 @@ export const ITEM_TYPES = {
   holder: { name: 'Holder', many: 'holders' },
   instrument: { name: 'Instrument', many: 'instruments' },
   key: { name: 'Key', many: 'keys' },
+  bike: { name: 'Part of the bike', many: 'parts' },
+  produce: { name: 'Produce', many: 'produce' },
+  tackle: { name: 'Tackle', many: 'tackle' },
+  spare: { name: 'Spare part', many: 'spare parts' },
+  place: { name: 'Place', many: 'places' },
   paper: { name: 'Paper', many: 'papers' },
   tool: { name: 'Tool', many: 'tools' },
 } as const;
 
 export type ItemType = keyof typeof ITEM_TYPES;
 
-export const LIQUIDS = {
-  water: { name: 'water' },
-  gasoline: { name: 'gasoline' },
-} as const;
-
-export type Liquid = keyof typeof LIQUIDS;
-
-/** Some of one liquid, in millilitres. Never zero: an empty container has no fill at all. */
-export interface Fill {
-  liquid: Liquid;
-  ml: number;
-}
+/**
+ * `strain` takes what is coarse out of a liquid, `open` opens a can, and
+ * `scoop` picks up a little of what it is dropped on.
+ */
+export type ToolUse = 'strain' | 'open' | 'scoop';
 
 export interface ItemSpec {
   name: string;
@@ -37,6 +36,11 @@ export interface ItemSpec {
   /** Size in squares, about inches, the way it is drawn. A bag's is its size folded, empty. */
   w: number;
   h: number;
+  /**
+   * The squares it really covers, a row to a string, `#` for each. Others can
+   * tuck into the rest. Left out when it covers them all.
+   */
+  shape?: readonly string[];
   /** The one slot it can be worn or strapped in. */
   slot?: SlotId;
   /** The room inside. A bag's is usable only while it is in its slot. */
@@ -46,10 +50,24 @@ export interface ItemSpec {
    * wherever it is carried.
    */
   accepts?: ItemType;
-  /** How much liquid it holds at most, in millilitres. */
+  /** How much it holds of anything that pours, in millilitres. */
   capacityMl?: number;
+  /** Sprite pixels from the top to where its insides start, under the neck or lid. */
+  insideTop?: number;
+  /** The only thing a container takes. Anything goes in one without it. */
+  only?: SubstanceId;
+  /** Shows its hollow insides when empty too, so a dry one can't pass for a full one. */
+  gauge?: boolean;
   /** What a container has in it when found. */
   found?: Fill;
+  /** Sprite pixels of it left showing round its insides, where the usual is too much. */
+  rim?: number;
+  /** What it does when dropped on the right thing. */
+  use?: ToolUse;
+  /** What it is worth in dollars, empty. Nobody trades in things without one. */
+  price?: number;
+  /** There is only ever one, and the rider never parts with it. */
+  unique?: boolean;
   /** It can never leave its slot. */
   fixed?: boolean;
 }
@@ -70,6 +88,7 @@ function places(count: number, across: number, w: number, h: number): GridSpec[]
 const ITEM_SPECS = {
   wallet: {
     name: 'Wallet',
+    price: 12,
     type: 'holder',
     w: 4,
     h: 3,
@@ -77,12 +96,13 @@ const ITEM_SPECS = {
     grids: places(16, 4, 3, 2),
   },
   idCard: { name: 'ID card', type: 'card', w: 3, h: 2 },
-  cash: { name: 'Cash', type: 'card', w: 3, h: 2 },
+  cash: { name: 'Money clip', type: 'card', w: 3, h: 2, unique: true },
   letter: { name: 'Folded letter', type: 'card', w: 3, h: 2 },
-  pocketKnife: { name: 'Pocket knife', type: 'tool', w: 1, h: 4 },
-  lighter: { name: 'Lighter', type: 'tool', w: 1, h: 2 },
+  pocketKnife: { name: 'Pocket knife', price: 15, type: 'tool', w: 1, h: 4 },
+  lighter: { name: 'Lighter', price: 3, type: 'tool', w: 1, h: 2 },
   keyring: {
     name: 'Key ring',
+    price: 4,
     type: 'holder',
     w: 2,
     h: 2,
@@ -91,38 +111,144 @@ const ITEM_SPECS = {
   },
   bikeKey: { name: 'Motorcycle key', type: 'key', w: 1, h: 2 },
   houseKey: { name: 'House key', type: 'key', w: 1, h: 2 },
-  harmonica: { name: 'Harmonica', type: 'instrument', w: 3, h: 1 },
-  beans: { name: 'Can of beans', type: 'food', w: 3, h: 4 },
+  harmonica: { name: 'Harmonica', price: 18, type: 'instrument', w: 3, h: 1 },
+  beans: { name: 'Can of beans', price: 2, type: 'food', w: 3, h: 4 },
+  openBeans: {
+    name: 'Open can',
+    type: 'container',
+    w: 3,
+    h: 4,
+    capacityMl: 425,
+    insideTop: 20,
+    found: { beans: 400 },
+  },
+  canOpener: { name: 'Can opener', price: 5, type: 'tool', w: 2, h: 5, use: 'open' },
+  teaspoon: {
+    name: 'Teaspoon',
+    price: 1,
+    type: 'tool',
+    w: 1,
+    h: 5,
+    capacityMl: 5,
+    rim: 2,
+    use: 'scoop',
+  },
+  teacup: {
+    name: 'Teacup',
+    price: 4,
+    type: 'container',
+    w: 3,
+    h: 3,
+    capacityMl: 180,
+    insideTop: 16,
+  },
   flashlight: {
     name: 'Flashlight',
+    price: 14,
     type: 'tool',
     w: 2,
     h: 6,
     accepts: 'battery',
     grids: places(2, 2, 1, 2),
   },
-  battery: { name: 'Battery', type: 'battery', w: 1, h: 2 },
-  roadMap: { name: 'Road map', type: 'paper', w: 4, h: 8 },
-  wrench: { name: 'Wrench', type: 'tool', w: 2, h: 9 },
+  battery: { name: 'Battery', price: 2, type: 'battery', w: 1, h: 2 },
+  roadMap: { name: 'Road map', price: 5, type: 'paper', w: 4, h: 8 },
+  wrench: { name: 'Wrench', price: 12, type: 'tool', w: 2, h: 9 },
   canteen: {
     name: 'Canteen',
+    price: 14,
     type: 'container',
     w: 6,
     h: 8,
+    // Its shoulders slope away from the neck.
+    shape: ['..##..', '.####.', '######', '######', '######', '######', '######', '######'],
     capacityMl: 1000,
-    found: { liquid: 'water', ml: 1000 },
+    insideTop: 34,
+    // Not quite full, so there is room to stir something in.
+    found: { water: 750 },
   },
-  waterBottle: { name: 'Water bottle', type: 'container', w: 3, h: 8, capacityMl: 750 },
+  waterBottle: {
+    name: 'Water bottle',
+    price: 8,
+    type: 'container',
+    w: 3,
+    h: 8,
+    capacityMl: 750,
+    insideTop: 28,
+  },
+  glassJar: {
+    name: 'Glass jar',
+    price: 3,
+    type: 'container',
+    w: 4,
+    h: 6,
+    capacityMl: 500,
+    insideTop: 23,
+  },
+  mug: { name: 'Tin mug', price: 4, type: 'container', w: 4, h: 4, capacityMl: 350, insideTop: 19 },
   gasCan: {
     name: 'Gas can',
+    price: 12,
     type: 'container',
     w: 9,
     h: 10,
     capacityMl: 3800,
-    found: { liquid: 'gasoline', ml: 3800 },
+    insideTop: 40,
+    found: { gasoline: 3800 },
   },
-  toolRoll: { name: 'Tool roll', type: 'tool', w: 11, h: 5 },
-  blanket: { name: 'Wool blanket', type: 'bedding', w: 12, h: 8 },
+  teaTin: {
+    name: 'Tea tin',
+    price: 3,
+    type: 'container',
+    w: 3,
+    h: 4,
+    capacityMl: 120,
+    insideTop: 15,
+    found: { teaLeaves: 60 },
+  },
+  saltBox: {
+    name: 'Salt',
+    price: 1,
+    type: 'container',
+    w: 3,
+    h: 5,
+    capacityMl: 400,
+    insideTop: 16,
+    found: { salt: 300 },
+  },
+  flourSack: {
+    name: 'Flour sack',
+    price: 1,
+    type: 'container',
+    w: 5,
+    h: 7,
+    capacityMl: 1500,
+    insideTop: 27,
+    found: { flour: 1200 },
+  },
+  sandbag: {
+    name: 'Sandbag',
+    price: 2,
+    type: 'container',
+    w: 5,
+    h: 5,
+    capacityMl: 1000,
+    insideTop: 24,
+    found: { sand: 800 },
+  },
+  glueBottle: {
+    name: 'Glue',
+    price: 1,
+    type: 'container',
+    w: 2,
+    h: 5,
+    capacityMl: 120,
+    insideTop: 30,
+    found: { glue: 100 },
+  },
+  cheesecloth: { name: 'Cheesecloth', price: 3, type: 'tool', w: 4, h: 4, use: 'strain' },
+  toolRoll: { name: 'Tool roll', price: 45, type: 'tool', w: 11, h: 5 },
+  blanket: { name: 'Wool blanket', price: 20, type: 'bedding', w: 12, h: 8 },
   jacket: {
     name: 'Denim jacket',
     type: 'clothing',
@@ -131,14 +257,15 @@ const ITEM_SPECS = {
     slot: 'jacket',
     fixed: true,
     grids: [
-      { label: 'Pocket', x: 0, y: 0, w: 4, h: 5 },
-      { label: 'Pocket', x: 5, y: 0, w: 4, h: 5 },
-      { label: 'Pocket', x: 0, y: 6, w: 4, h: 5 },
-      { label: 'Pocket', x: 5, y: 6, w: 4, h: 5 },
+      { label: 'Pocket', x: 1, y: 0, w: 3, h: 5 },
+      { label: 'Pocket', x: 5, y: 0, w: 3, h: 5 },
+      { label: 'Pocket', x: 1, y: 6, w: 3, h: 5 },
+      { label: 'Pocket', x: 5, y: 6, w: 3, h: 5 },
     ],
   },
   backpack: {
     name: 'Backpack',
+    price: 55,
     type: 'bag',
     w: 10,
     h: 12,
@@ -147,6 +274,7 @@ const ITEM_SPECS = {
   },
   saddlebagLeft: {
     name: 'Left saddlebag',
+    price: 70,
     type: 'bag',
     w: 14,
     h: 9,
@@ -155,14 +283,64 @@ const ITEM_SPECS = {
   },
   saddlebagRight: {
     name: 'Right saddlebag',
+    price: 70,
     type: 'bag',
     w: 14,
     h: 9,
     slot: 'saddlebagRight',
     grids: [{ x: 0, y: 0, w: 20, h: 12 }],
   },
+  gasTank: {
+    name: 'Gas tank',
+    type: 'bike',
+    w: 10,
+    h: 5,
+    slot: 'tank',
+    fixed: true,
+    // Two gas cans and a bit.
+    capacityMl: 8000,
+    insideTop: 20,
+    only: 'gasoline',
+    gauge: true,
+    found: { gasoline: 8000 },
+  },
+  // What is lying about in a place being searched, or left there.
+  floor: {
+    name: 'Floor',
+    type: 'place',
+    w: 16,
+    h: 10,
+    slot: 'floor',
+    fixed: true,
+    grids: [{ x: 0, y: 0, w: 16, h: 10 }],
+  },
+  // A shop's goods, and the counter where they and the rider's things meet.
+  shelf: {
+    name: 'Shelf',
+    type: 'place',
+    w: 20,
+    h: 14,
+    slot: 'shelf',
+    fixed: true,
+    grids: [{ x: 0, y: 0, w: 20, h: 14 }],
+  },
+  counter: {
+    name: 'Counter',
+    type: 'place',
+    w: 16,
+    h: 14,
+    slot: 'counter',
+    fixed: true,
+    grids: [{ x: 0, y: 0, w: 16, h: 14 }],
+  },
+  apple: { name: 'Apple', type: 'produce', w: 3, h: 3, price: 1 },
+  corn: { name: 'Ear of corn', type: 'produce', w: 3, h: 5, price: 1 },
+  pumpkin: { name: 'Pumpkin', type: 'produce', w: 9, h: 8, price: 5 },
+  trout: { name: 'Trout', type: 'food', w: 13, h: 5, price: 8 },
+  lure: { name: 'Fishing lure', type: 'tackle', w: 4, h: 3, price: 6 },
+  sparkPlug: { name: 'Spark plug', type: 'spare', w: 2, h: 4, price: 7 },
   // Turned, it fills the whole backpack: the seat is the place for it.
-  bedroll: { name: 'Bedroll', type: 'bedding', w: 16, h: 10, slot: 'seat' },
+  bedroll: { name: 'Bedroll', price: 35, type: 'bedding', w: 16, h: 10, slot: 'seat' },
 } as const satisfies Record<string, ItemSpec>;
 
 export type ItemKind = keyof typeof ITEM_SPECS;
@@ -171,9 +349,16 @@ export const ITEMS: Readonly<Record<ItemKind, ItemSpec>> = ITEM_SPECS;
 
 export const ITEM_KINDS = Object.keys(ITEM_SPECS) as ItemKind[];
 
-/** From `pnpm item-art`. */
-export function itemUrl(kind: ItemKind): string {
-  return `/sprites/items/${kind}.png`;
+/**
+ * What a sealed thing turns into when opened. Two kinds, not one with a flag:
+ * all there is to know about an item hangs on its kind, and an open can has
+ * another picture, type and use. The item itself stays the same one.
+ */
+export const OPENED: Readonly<Partial<Record<ItemKind, ItemKind>>> = { beans: 'openBeans' };
+
+/** From `pnpm item-art`. `bare` is the money clip with nothing in it. */
+export function itemUrl(kind: ItemKind, bare = false): string {
+  return `/sprites/items/${kind}${bare ? 'Bare' : ''}.png`;
 }
 
 /** Clear pixels kept between an item and the edge of its squares. Slim ones can spare less. */
@@ -181,16 +366,24 @@ export function itemMargin(kind: ItemKind): number {
   return Math.min(ITEMS[kind].w, ITEMS[kind].h) === 1 ? 2 : 3;
 }
 
-/** What is in the rider's pockets at the start. Holders come before what goes in them. */
+/** What the rider has at the start: a full tank, and what is in the pockets. Holders come before what goes in them. */
 export const STARTING_ITEMS: readonly ItemKind[] = [
+  'gasTank',
   'wallet',
   'pocketKnife',
   'harmonica',
   'lighter',
   'keyring',
+  'teaspoon',
+  'teacup',
   'idCard',
   'cash',
   'letter',
   'bikeKey',
   'houseKey',
 ];
+
+/** Ground, shelves and counters: they hold things, but nobody carries them. */
+export function isPlace(kind: ItemKind): boolean {
+  return ITEMS[kind].type === 'place';
+}

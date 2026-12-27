@@ -1,4 +1,5 @@
 import type { FlightParams } from './player/flight.ts';
+import type { FuelParams } from './player/fuel.ts';
 import type { PullInCueParams } from './player/pullIn.ts';
 import type { ForestTuning } from './render/forestField.ts';
 import type { RiderMotionParams } from './render/riderMotion.ts';
@@ -64,6 +65,7 @@ export const MODE7_DEFAULTS: {
   water: WaterParams;
   player: PlayerParams;
   flight: FlightParams;
+  fuel: FuelParams;
   headlight: HeadlightParams;
   buildings: BuildingSpawnParams;
   forest: ForestTuning;
@@ -131,6 +133,13 @@ export const MODE7_DEFAULTS: {
     strafeSpeedFactor: 0.3,
     strafeAccel: 220,
     driftFactor: 8.25,
+  },
+  fuel: {
+    burns: true,
+    // About eight abandoned places, so there is time to find the next can.
+    rangeKm: 20,
+    // 20 mph on fumes.
+    limpSpeed: 2.2,
   },
   flight: {
     // Off: the bike stays on the road. On: crests launch and gravity pulls down.
@@ -415,6 +424,16 @@ function formatRiderMotionInner(p: RiderMotionParams): string {
   ].join('\n');
 }
 
+function formatFuelInner(p: FuelParams): string {
+  return [
+    `    burns: ${boolLiteral(p.burns)},`,
+    `    // About eight abandoned places, so there is time to find the next can.`,
+    `    rangeKm: ${numLiteral(p.rangeKm)},`,
+    `    // 20 mph on fumes.`,
+    `    limpSpeed: ${numLiteral(p.limpSpeed)},`,
+  ].join('\n');
+}
+
 function formatFlightInner(p: FlightParams): string {
   return [
     `    // Off: the bike stays on the road. On: crests launch and gravity pulls down.`,
@@ -448,6 +467,9 @@ function formatDefaultsExportsBlock(live: Mode7DefaultsSnapshot): string {
     `  },`,
     `  flight: {`,
     formatFlightInner(live.flight),
+    `  },`,
+    `  fuel: {`,
+    formatFuelInner(live.fuel),
     `  },`,
     `  headlight: {`,
     formatHeadlightInner(live.headlight),
@@ -486,6 +508,7 @@ function formatDefaultsExportsBlock(live: Mode7DefaultsSnapshot): string {
     `  water: WaterParams;`,
     `  player: PlayerParams;`,
     `  flight: FlightParams;`,
+    `  fuel: FuelParams;`,
     `  headlight: HeadlightParams;`,
     `  buildings: BuildingSpawnParams;`,
     `  forest: ForestTuning;`,
