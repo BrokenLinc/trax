@@ -79,7 +79,7 @@ function step5(v: number): number {
   return Math.round((Math.round((c / 255) * 31) * 255) / 31);
 }
 
-function mix(a: Rgb, b: Rgb, t: number): Rgb {
+export function mix(a: Rgb, b: Rgb, t: number): Rgb {
   return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 }
 

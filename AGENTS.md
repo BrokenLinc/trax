@@ -16,6 +16,13 @@ The single source of truth for the bend semantics lives in
 that affects road shape, read it first; the prose at the top is short and
 exact.
 
+## What we value
+
+[`docs/VALUES.md`](docs/VALUES.md) is short and settles most design questions:
+the world is a toy first, things behave honestly, show rather than tell, and
+your own opinion is wanted. Read it before adding anything a player will see,
+hear or handle.
+
 ## Codebase map
 
 - `src/world/` — pure procedural sources. No DOM, no Three.js. Deterministic.

@@ -22,6 +22,7 @@
     "decor-art": "tsx scripts/make-decor-art.ts",
     "rider-art": "tsx scripts/make-rider-art.ts",
     "item-art": "tsx scripts/make-item-art.ts",
+    "pump-art": "tsx scripts/make-pump-art.ts",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build"

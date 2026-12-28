@@ -22,8 +22,12 @@ export const BUILDING_DESIGNS = [
   'garage',
   'junk',
   'ruin',
+  'rustedCar',
+  'burntCar',
 ] as const;
 export type BuildingDesign = (typeof BUILDING_DESIGNS)[number];
+
+export type WreckDesign = Extract<BuildingDesign, 'rustedCar' | 'burntCar'>;
 
 export interface BuildingShape {
   /** Along the road, metres. */
@@ -49,6 +53,9 @@ export const BUILDING_SHAPES: Record<BuildingDesign, BuildingShape> = {
   junk: { lengthM: 8, depthM: 5.5, wallM: 3, ridgeM: 1.5, overhangM: 0.4, yardM: 1.4 },
   // Fallen in on itself: low walls and a sagging roof.
   ruin: { lengthM: 6.5, depthM: 5, wallM: 2.6, ridgeM: 1.3, overhangM: 0.4, yardM: 0 },
+  // Sedans: the flank stands in for the wall and the cabin for the roof.
+  rustedCar: { lengthM: 4.6, depthM: 1.8, wallM: 0.92, ridgeM: 0.52, overhangM: 0, yardM: 0 },
+  burntCar: { lengthM: 4.6, depthM: 1.8, wallM: 0.92, ridgeM: 0.52, overhangM: 0, yardM: 0 },
 };
 
 /** `bay` is a roll-up door, `counter` an open serving hatch. */
@@ -84,6 +91,16 @@ const opening = (
   widthM: number,
   heightM: number,
 ): Opening => ({ kind, alongM, upM, widthM, heightM });
+
+/** A car has a door to walk up to and nothing else a house front has. */
+const CAR_DOOR: Facade = {
+  doorAlongM: 1.8,
+  doorWidthM: 1,
+  doorHeightM: 0.9,
+  lampAlongM: 2.3,
+  lampUpM: 0.9,
+  openings: [],
+};
 
 export const FACADES: Record<BuildingDesign, Facade> = {
   shack: {
@@ -148,6 +165,8 @@ export const FACADES: Record<BuildingDesign, Facade> = {
     lampUpM: 2.2,
     openings: [opening('window', 0.8, 1.05, 1.1, 0.8), opening('window', 4.5, 1.05, 1.2, 0.8)],
   },
+  rustedCar: CAR_DOOR,
+  burntCar: CAR_DOOR,
 };
 
 /** Places with a pump out front that works. */
@@ -157,7 +176,12 @@ export function hasPumps(design: BuildingDesign): boolean {
 
 /** Places with nobody left in them: no light, no sign, and things to be found. */
 export function isAbandoned(design: BuildingDesign): boolean {
-  return design === 'ruin';
+  return design === 'ruin' || isWreck(design);
+}
+
+/** Broken down cars, which are not built like the rest. */
+export function isWreck(design: BuildingDesign): design is WreckDesign {
+  return design === 'rustedCar' || design === 'burntCar';
 }
 
 export interface BuildingInstance {
@@ -241,6 +265,8 @@ export const BURY_MAX_M = 0.9;
 const SIDE_SWITCH_PENALTY_M = 0.3;
 /** How much a lot's overall slope counts against it next to the stoop height. */
 const SPAN_WEIGHT = 0.25;
+/** A car has no floor to level it: it tips with the slope, so the slope counts in full. */
+const WRECK_SPAN_WEIGHT = 1;
 
 /** Buildings sit on low footings: the floor clears the ground at the door by this much, one step. */
 export const FLOOR_LIFT_M = 0.24;
@@ -334,7 +360,8 @@ function siteForLot(
       const span = ground.max - ground.min;
       if (span > spawn.maxGroundSpanM) continue;
       const penalty = side === preferred ? 0 : SIDE_SWITCH_PENALTY_M;
-      const score = stoopRise(ground) + SPAN_WEIGHT * span + penalty;
+      const score =
+        stoopRise(ground) + (isWreck(design) ? WRECK_SPAN_WEIGHT : SPAN_WEIGHT) * span + penalty;
       if (score < bestScore) {
         best = building;
         bestScore = score;

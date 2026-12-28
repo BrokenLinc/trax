@@ -127,7 +127,7 @@ export interface Mode7State {
   visit: 'pulling-in' | 'stopped' | null;
   /** How full the tank is, 0 to 1. */
   fuel: number;
-  /** Dollars in the clip. */
+  /** Cents in the clip. */
   money: number;
   rowFloor: number;
   rowFrac: number;

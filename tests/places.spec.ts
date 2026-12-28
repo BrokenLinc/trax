@@ -13,6 +13,7 @@ import {
   designForLot,
   hasPumps,
   isAbandoned,
+  isWreck,
   setBuildingSpawn,
   type BuildingInstance,
 } from '../src/world/buildings.ts';
@@ -68,7 +69,9 @@ describe('place style', () => {
     for (const b of samples.slice(0, 5)) expect(placeStyle(b)).toEqual(placeStyle({ ...b }));
     for (const design of BUILDING_DESIGNS) {
       const looks = samples.filter((b) => b.design === design).map(placeStyle);
-      expect(new Set(looks.map((s) => `${s.wall}|${s.wallColor.join()}|${s.roof}`)).size).toBe(60);
+      const paints = new Set(looks.map((s) => `${s.wall}|${s.wallColor.join()}|${s.roof}`));
+      // A burnt car has no paint left to tell it by.
+      if (design !== 'burntCar') expect(paints.size).toBe(60);
       expect(new Set(looks.map((s) => s.name)).size).toBeGreaterThan(5);
     }
   });
@@ -96,6 +99,11 @@ describe('decor placement', () => {
       for (const d of placeStyle(b).decor) {
         const { w, h } = DECOR[d.kind];
         const inner = d.outM - w / 2;
+        if (isWreck(b.design)) {
+          // Dumped behind the car, off the side the rider sees.
+          expect(inner).toBeGreaterThan(b.frontM + shape.depthM);
+          continue;
+        }
         if (d.alongM < 0) {
           expect(inner).toBeGreaterThanOrEqual(b.frontM);
           if (h > 1.5) expect(inner).toBeGreaterThanOrEqual(b.frontM + shape.depthM - 1e-9);
@@ -171,8 +179,8 @@ describe('painted walls', () => {
     return n;
   };
 
-  it('paints every kind at its own size, lit at night unless abandoned', () => {
-    for (const design of BUILDING_DESIGNS) {
+  it('paints every house at its own size, lit at night unless abandoned', () => {
+    for (const design of BUILDING_DESIGNS.filter((d) => !isWreck(d))) {
       const shape = BUILDING_SHAPES[design];
       const b: BuildingInstance = { design, row: 100, side: 1, frontM: 16 };
       const style = placeStyle(b);

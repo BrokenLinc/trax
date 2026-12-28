@@ -67,9 +67,14 @@ export function poiDistanceM(
   return Math.hypot((poi.row - playerRow) * rowSpacing, poi.localX - playerX);
 }
 
-/** `canStop`: the rider could pull in there from where they are now. */
+/**
+ * `canStop`: the rider could pull in there from where they are now. The button
+ * for that has only its own range: the switch and the others are about the
+ * dot and the distance.
+ */
 export function poiStage(distanceM: number, params: PoiParams, canStop = false): PoiStage {
+  if (canStop && distanceM <= params.actionRangeM) return 'action';
   if (!params.enabled || distanceM > params.dotRangeM) return 'hidden';
   if (distanceM > params.distanceRangeM) return 'dot';
-  return canStop && distanceM <= params.actionRangeM ? 'action' : 'distance';
+  return 'distance';
 }

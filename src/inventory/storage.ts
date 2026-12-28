@@ -33,17 +33,17 @@ export interface SlotSpec {
   h: number;
 }
 
-/** In the order they are shown, and filled: a found item goes in the first with room. */
+/** In the order they are filled: a found item goes in the first with room. */
 export const SLOTS: readonly SlotSpec[] = [
   { id: 'jacket', label: 'Jacket', w: 9, h: 11 },
-  { id: 'backpack', label: 'Backpack', w: 10, h: 16 },
+  { id: 'backpack', label: 'Backpack', w: 13, h: 12 },
   { id: 'saddlebagLeft', label: 'Left saddlebag', w: 20, h: 12 },
   { id: 'saddlebagRight', label: 'Right saddlebag', w: 20, h: 12 },
   { id: 'seat', label: 'Seat', w: 16, h: 10 },
-  { id: 'tank', label: 'Gas tank', w: 16, h: 5 },
-  { id: 'floor', label: 'Floor', w: 16, h: 10 },
-  { id: 'shelf', label: 'Shelf', w: 20, h: 14 },
-  { id: 'counter', label: 'Counter', w: 16, h: 14 },
+  { id: 'tank', label: 'Gas tank', w: 10, h: 5 },
+  { id: 'floor', label: 'Floor', w: 32, h: 12 },
+  { id: 'shelf', label: 'Shelf', w: 32, h: 10 },
+  { id: 'counter', label: 'Counter', w: 32, h: 10 },
 ];
 
 /** What puts each piece of gear on the rider: this item, in its slot. */

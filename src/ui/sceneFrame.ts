@@ -1,0 +1,272 @@
+import { isShop } from '../inventory/trade.ts';
+import type { BuildingDesign } from '../world/buildings.ts';
+import { FRAME, bezel } from './frame.ts';
+import {
+  KEEPER,
+  SCENE_PX,
+  paintBackdrop,
+  paintFront,
+  paintKeeper,
+  paintedUrl,
+  type SceneLight,
+} from './sceneArt.ts';
+import { GREETINGS, PUMP_NOTE, SCENE_NAMES, scenesAt, type SceneKind } from './scenes.ts';
+
+/** CSS pixels: the border, the space inside it, and between its three parts. */
+const RIM = FRAME * 2;
+const PAD = 8;
+/** The least a side can be: a bill of sale, with a little room. */
+const SIDE = 224;
+/** How tall the counter edge stands in front of the shopkeeper. */
+const FRONT_H = 72;
+/** Its shape, and how much wider than the bags, where the window has the room. */
+const ASPECT = 2.8;
+const OVER_BAGS = 1.09;
+
+export const SCENE_CHROME = (RIM + PAD) * 2;
+
+export interface SceneView {
+  place: BuildingDesign;
+  name: string;
+  scene: SceneKind;
+  light: SceneLight;
+}
+
+/** On a 16 by 16 grid. */
+const ICONS: Readonly<Record<SceneKind, string>> = {
+  counter: `
+    <path fill="#c9a56a" d="M4 1h8v4h-8z"/><path fill="#3a5a3a" d="M5 2h6v2h-6z"/>
+    <path fill="#a8743c" d="M2 6h12v5h-12z"/><path fill="#ffe9bf" d="M4 7h2v1h-2zM7 7h2v1h-2zM10 7h2v1h-2zM4 9h2v1h-2zM7 9h2v1h-2zM10 9h2v1h-2z"/>
+    <path fill="#6b4526" d="M1 11h14v4h-14z"/><path fill="#ffd98a" d="M7 12h2v1h-2z"/>`,
+  pump: `
+    <path fill="#fff3bd" d="M4 0h4v3h-4z"/><path fill="#c8402a" d="M2 3h8v11h-8z"/>
+    <path fill="#efe2c0" d="M3 5h6v3h-6z"/><path fill="#1d1a17" d="M4 6h4v1h-4z"/>
+    <path fill="#8b8378" d="M1 14h10v2h-10z"/>
+    <path fill="#a99a80" d="M10 9h2v1h-2zM12 5h1v5h-1zM11 4h1v2h-1zM13 9h1v4h-1z"/>`,
+  search: `
+    <path fill="#a99a80" d="M5 1h5v1h-5zM3 3h1v5h-1zM11 3h1v5h-1zM5 9h5v1h-5zM4 2h1v1h-1zM10 2h1v1h-1zM4 8h1v1h-1z"/>
+    <path fill="#c9a56a" d="M10 9h2v2h2v2h1v2h-2v-1h-2v-2h-1z"/>`,
+  porch: `<path fill="#6b3b28" d="M4 1h8v14h-8z"/><path fill="#ffd98a" d="M10 8h1v2h-1z"/>`,
+};
+
+export const SCENE_STYLE = `
+  .mode7-scene {
+    position: relative;
+    flex: none;
+    box-sizing: border-box;
+    margin: auto;
+    background: #1f1812;
+    ${bezel(RIM)}
+    animation: mode7-scene-in 0.3s ease-out;
+  }
+  .mode7-scene[hidden] { display: none; }
+  @keyframes mode7-scene-in { from { opacity: 0; translate: 0 -16px; } }
+  .mode7-backdrop { position: absolute; inset: 0; overflow: hidden; }
+  .mode7-backdrop > * { width: 100%; height: 100%; object-fit: cover; object-position: 50% 100%; image-rendering: pixelated; }
+  .mode7-parts { position: relative; display: flex; gap: ${PAD}px; box-sizing: border-box; height: 100%; padding: ${PAD}px; }
+  .mode7-focal { position: relative; flex: 1 1 0; min-width: ${SIDE}px; }
+  .mode7-scene.is-narrow .mode7-focal:first-child { display: none; }
+  .mode7-middle { display: flex; flex: none; flex-direction: column; align-items: center; justify-content: center; }
+  .mode7-keeper, .mode7-front { position: absolute; image-rendering: pixelated; pointer-events: none; }
+  .mode7-keeper {
+    left: 50%;
+    bottom: ${FRONT_H - PAD - 16}px;
+    width: ${KEEPER.w * SCENE_PX}px;
+    height: ${KEEPER.h * SCENE_PX}px;
+    margin-left: ${(-KEEPER.w * SCENE_PX) / 2}px;
+    animation: mode7-breathe 3.2s steps(2, jump-none) infinite alternate;
+  }
+  /* Out to the edges of the frame, past the space round the parts. */
+  .mode7-front { left: ${-PAD}px; right: 0; bottom: ${-PAD}px; height: ${FRONT_H}px; overflow: hidden; }
+  .mode7-keeper[hidden], .mode7-front[hidden] { display: none; }
+  .mode7-keeper > *, .mode7-front > * { width: 100%; height: 100%; }
+  .mode7-inventory .mode7-front > canvas { width: auto; }
+  @keyframes mode7-breathe { to { transform: translateY(${SCENE_PX}px); } }
+  .mode7-says {
+    position: relative;
+    box-sizing: border-box;
+    width: fit-content;
+    max-width: 280px;
+    margin: 0 auto;
+    padding: 7px 10px 8px;
+    background: #14100ce8;
+    ${bezel()}
+    color: #e2cfa4;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+  .mode7-says b { display: block; color: #ffd98a; font-size: 14px; }
+  .mode7-says:not(.is-spoken) { margin: 0; }
+  .mode7-says.is-spoken::after {
+    content: '';
+    position: absolute;
+    left: calc(50% - 6px);
+    top: calc(100% + 4px);
+    border: 6px solid transparent;
+    border-top-color: #8a6a3f;
+  }
+  .mode7-inventory .mode7-tab {
+    position: absolute;
+    top: calc(50% - 44px);
+    width: 56px;
+    height: 76px;
+    padding: 0;
+    background: #2a2018;
+    ${bezel()}
+    cursor: inherit;
+  }
+  .mode7-inventory .mode7-tab:first-of-type { right: calc(100% + ${RIM - 2}px); }
+  .mode7-inventory .mode7-tab:last-of-type { left: calc(100% + ${RIM - 2}px); }
+  .mode7-inventory .mode7-tab svg { width: 40px; height: 40px; opacity: 0.6; }
+  .mode7-inventory .mode7-tab:hover svg { opacity: 1; }
+  .mode7-inventory .mode7-tab[aria-selected='true'] { background: #6b4a26; }
+  .mode7-inventory .mode7-tab[aria-selected='true'] svg { opacity: 1; }
+  .mode7-tabs[hidden] { display: none; }
+  @media (prefers-reduced-motion: reduce) { .mode7-scene, .mode7-keeper { animation: none; } }
+`;
+
+/**
+ * The place the rider has stopped at, over the bags: one picture, with whoever
+ * is there on the left, goods in the middle and business on the right. What
+ * fills the middle and the right is up to whoever made this.
+ */
+export class SceneFrame {
+  readonly el = document.createElement('section');
+  readonly middle = document.createElement('div');
+  readonly right = document.createElement('div');
+  private readonly backdrop = document.createElement('div');
+  private readonly keeper = document.createElement('div');
+  private readonly front = document.createElement('div');
+  private readonly says = document.createElement('p');
+  private readonly tabs = document.createElement('div');
+  private view: SceneView | null = null;
+  /** What the backdrop was last painted for. */
+  private painted = '';
+
+  constructor(private readonly onGo: (scene: SceneKind) => void) {
+    this.el.className = 'mode7-scene';
+    this.el.hidden = true;
+    this.backdrop.className = 'mode7-backdrop';
+    this.keeper.className = 'mode7-keeper';
+    this.front.className = 'mode7-front';
+    this.says.className = 'mode7-says';
+    this.says.setAttribute('aria-live', 'polite');
+    this.tabs.className = 'mode7-tabs';
+    this.tabs.setAttribute('role', 'tablist');
+    const left = document.createElement('div');
+    left.className = this.right.className = 'mode7-focal';
+    left.append(this.keeper, this.front, this.says);
+    this.middle.className = 'mode7-middle';
+    const parts = document.createElement('div');
+    parts.className = 'mode7-parts';
+    parts.append(left, this.middle, this.right);
+    this.el.append(this.backdrop, parts, this.tabs);
+  }
+
+  show(view: SceneView | null): void {
+    const arrived = this.view === null;
+    this.view = view;
+    this.el.hidden = view === null;
+    if (!view) return;
+    const { place, name, scene } = view;
+    this.el.setAttribute('aria-label', name);
+    const shop = scene === 'counter' && isShop(place) ? place : null;
+    this.keeper.hidden = this.front.hidden = shop === null;
+    if (shop) {
+      const [person, edge] = [paintedUrl(`${shop}-keeper`), paintedUrl(`${shop}-front`)];
+      this.keeper.replaceChildren(person ? picture(person) : paintKeeper(shop));
+      this.front.replaceChildren(edge ? picture(edge) : paintFront(shop, 200, FRONT_H / SCENE_PX));
+    }
+    this.say(scene === 'pump' ? PUMP_NOTE : GREETINGS[place]);
+    this.showTabs(scenesAt(place), scene);
+    this.painted = '';
+    if (!arrived) this.paint();
+  }
+
+  /** Put words in the shopkeeper's mouth, or on the wall where there is none. */
+  say(text: string): void {
+    const name = document.createElement('b');
+    name.textContent = this.view?.name ?? '';
+    this.says.replaceChildren(name, text);
+    this.says.classList.toggle('is-spoken', !this.keeper.hidden);
+  }
+
+  /** Whether whoever is there can be seen and heard. */
+  get attended(): boolean {
+    return !this.el.hidden && !this.keeper.hidden && !this.el.classList.contains('is-narrow');
+  }
+
+  /**
+   * Go to the next scene over, `by` 1 to the right or -1 to the left. False
+   * when there is none.
+   */
+  step(by: 1 | -1): boolean {
+    if (!this.view) return false;
+    const scenes = scenesAt(this.view.place);
+    const next = scenes[scenes.indexOf(this.view.scene) + by];
+    if (next) this.onGo(next);
+    return next !== undefined;
+  }
+
+  /** Whether it fits a room this wide with a middle of `middle`, leaving out the left if it must. */
+  fits(middle: number, room: number): boolean {
+    return middle + SIDE + PAD + SCENE_CHROME <= room;
+  }
+
+  /** Take up the room there is. CSS pixels: `middle` by `height` is the least the middle needs. */
+  fit(middle: number, height: number, room: { w: number; h: number }, bags: number): void {
+    if (!this.view) return;
+    const full = middle + (SIDE + PAD) * 2 + SCENE_CHROME;
+    const narrow = full > room.w;
+    const least = height + SCENE_CHROME;
+    const like = Math.max(narrow ? 0 : full, least * ASPECT, bags * OVER_BAGS);
+    const wide = Math.round(Math.min(room.w, like));
+    const tall = Math.round(Math.max(least, Math.min(room.h, wide / ASPECT)));
+    this.el.classList.toggle('is-narrow', narrow);
+    this.el.style.width = `${wide}px`;
+    this.el.style.height = `${tall}px`;
+    this.paint();
+  }
+
+  private paint(): void {
+    const { view } = this;
+    if (!view) return;
+    const [w, h] = [this.backdrop.clientWidth, this.backdrop.clientHeight].map((n) =>
+      Math.ceil(n / SCENE_PX),
+    );
+    const key = `${view.place}|${view.scene}|${w}|${h}`;
+    if (!w || !h || key === this.painted) return;
+    this.painted = key;
+    const url = paintedUrl(`${view.place}-${view.scene}`);
+    this.backdrop.replaceChildren(
+      url ? picture(url) : paintBackdrop(view.place, view.scene, view.light, w, h),
+    );
+  }
+
+  private showTabs(scenes: readonly SceneKind[], at: SceneKind): void {
+    this.tabs.hidden = scenes.length < 2;
+    this.tabs.replaceChildren(
+      ...scenes.map((scene) => {
+        const tab = document.createElement('button');
+        tab.type = 'button';
+        tab.className = 'mode7-tab';
+        tab.setAttribute('role', 'tab');
+        tab.setAttribute('aria-selected', String(scene === at));
+        tab.setAttribute('aria-label', SCENE_NAMES[scene]);
+        tab.innerHTML = `<svg viewBox="0 0 16 16" shape-rendering="crispEdges">${ICONS[scene]}</svg>`;
+        tab.addEventListener('click', () => {
+          if (scene !== at) this.onGo(scene);
+        });
+        return tab;
+      }),
+    );
+  }
+}
+
+function picture(url: string): HTMLImageElement {
+  const img = new Image();
+  img.src = url;
+  img.alt = '';
+  img.draggable = false;
+  return img;
+}

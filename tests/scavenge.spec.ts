@@ -38,7 +38,74 @@ describe('finds', () => {
   });
 });
 
+describe('finds in wrecks', () => {
+  const kinds = (design: 'rustedCar' | 'burntCar') =>
+    PLACES.map((p) => findsAt('mode7', p, design).loot.map((l) => l.kind));
+
+  it('are fewer the worse the car, but never none', () => {
+    const [rusted, burnt] = [kinds('rustedCar'), kinds('burntCar')];
+    for (const found of rusted) expect(found.length).toBeGreaterThanOrEqual(2);
+    for (const found of burnt) expect(found.length).toBeGreaterThanOrEqual(1);
+    expect(rusted.flat().length).toBeGreaterThan(burnt.flat().length * 1.4);
+  });
+
+  it('are nothing that would have burned, after a fire', () => {
+    const found = new Set(kinds('burntCar').flat());
+    for (const kind of ['roadMap', 'blanket', 'letter', 'gasCan'] as const) {
+      expect(found.has(kind)).toBe(false);
+    }
+  });
+});
+
+describe('the first backpack', () => {
+  const share = (design: 'rustedCar' | 'burntCar' | 'ruin', had: boolean) =>
+    PLACES.filter((p) => findsAt('mode7', p, design, had).loot.some((l) => l.kind === 'backpack'))
+      .length / PLACES.length;
+
+  it('turns up in most sedans until there has been one, then only now and then', () => {
+    expect(share('rustedCar', false)).toBeGreaterThan(0.45);
+    expect(share('rustedCar', true)).toBeLessThan(0.2);
+    expect(share('rustedCar', true)).toBeGreaterThan(0);
+    expect(share('burntCar', false)).toBe(0);
+    expect(share('ruin', false)).toBe(0);
+  });
+
+  it('never comes in pairs, and has room to stand up in', () => {
+    for (const place of PLACES) {
+      const inv = new Inventory();
+      inv.arrive('floor');
+      const { loot, rng } = findsAt('mode7', place, 'rustedCar', false);
+      const packs = loot.filter((l) => l.kind === 'backpack');
+      expect(packs.length).toBeLessThanOrEqual(1);
+      if (!packs[0]) continue;
+      expect(inv.hasHad('backpack')).toBe(false);
+      expect(inv.unearth(packs[0], rng)?.at).toMatchObject({ turn: 0 });
+      expect(inv.hasHad('backpack')).toBe(true);
+    }
+  });
+
+  it('counts even once it is thrown away', () => {
+    const inv = new Inventory();
+    const pack = inv.add('backpack');
+    expect(inv.discard(pack?.id ?? -1)).toBe(true);
+    expect(inv.hasHad('backpack')).toBe(true);
+  });
+});
+
 describe('the floor of a place', () => {
+  it('has everything lying on it the right way up while there is room', () => {
+    for (const place of PLACES.slice(0, 60)) {
+      const inv = new Inventory();
+      const { loot, rng } = findsAt('mode7', place);
+      inv.arrive('floor');
+      loot.forEach((l, i) => {
+        const at = inv.unearth(l, rng)?.at;
+        // Squeezed in late, something long may lie on its side, but never on its head.
+        if (at && 'turn' in at) expect(at.turn).toBeLessThanOrEqual(i === 0 ? 0 : 1);
+      });
+    }
+  });
+
   it('holds what is dug up until it is taken, and what is left there', () => {
     const inv = new Inventory();
     const { rng } = findsAt('mode7', 'here');

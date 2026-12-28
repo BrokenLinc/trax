@@ -1,9 +1,9 @@
 import { gridsOf, isBag, type InventoryItem } from '../inventory/inventory.ts';
 import { ITEMS, ITEM_TYPES } from '../inventory/items.ts';
+import { dollars } from '../inventory/money.ts';
 import type { GridSpec } from '../inventory/storage.ts';
 import { shopBuys, worth, type ShopKind } from '../inventory/trade.ts';
 import { SUBSTANCES, parts, volume, type Fill } from '../inventory/substances.ts';
-import { dollars } from './moneyGauge.ts';
 
 export const millilitres = (ml: number): string => `${ml.toLocaleString('en-US')} ml`;
 
@@ -21,8 +21,8 @@ export function itemDetails(
   item: InventoryItem,
   { money, shop }: Dealings,
 ): Array<readonly [label: string, value: string]> {
-  const { type, accepts, capacityMl, only, price, unique } = ITEMS[item.kind];
-  if (unique) return [['Money', dollars(money)]];
+  const { type, accepts, capacityMl, only, price } = ITEMS[item.kind];
+  if (item.kind === 'cash') return [['Money', dollars(money)]];
   const about: Array<readonly [string, string]> = [['Type', ITEM_TYPES[type].name]];
   if (accepts) {
     const { many } = ITEM_TYPES[accepts];
@@ -47,11 +47,13 @@ export function itemDetails(
   return about;
 }
 
-/** The room inside, in squares. Pockets are all alike. */
+/** The room inside, in squares. Pockets of a size are counted together. */
 function sizeOf(grids: readonly GridSpec[]): string {
-  const [first] = grids;
-  const each = first ? `${first.w}×${first.h}` : '';
-  return grids.length > 1 ? `${grids.length} pockets, ${each}` : each;
+  const sizes = grids.map(({ w, h }) => `${w}×${h}`);
+  if (sizes.length === 1) return sizes[0] ?? '';
+  return [...new Set(sizes)]
+    .map((size) => `${sizes.filter((s) => s === size).length} pockets ${size}`)
+    .join(', ');
 }
 
 function state(used: number, total: number): string {

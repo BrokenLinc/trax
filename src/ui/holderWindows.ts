@@ -48,7 +48,6 @@ export const HOLDER_STYLE = `
     height: ${HEAD}px;
     font-size: 12px;
     white-space: nowrap;
-    cursor: move;
   }
   .mode7-holder header b { flex: 1; color: #ffd98a; font-weight: normal; }
   .mode7-holder header span { color: #c9b48c; }

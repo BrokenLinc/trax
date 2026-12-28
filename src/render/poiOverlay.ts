@@ -120,6 +120,7 @@ function ensureStyle(): void {
       }
       100% { opacity: 0; transform: translate(-50%, 4px); }
     }
+    .mode7-pois.is-bare i, .mode7-pois.is-bare span:not(.is-label) { display: none; }
     .mode7-poi[data-stage='stopping'] i,
     .mode7-poi[data-stage='stopping'] span,
     .mode7-poi[data-stage='action'] i,
@@ -159,6 +160,8 @@ export class PoiOverlay {
   /** Call after the main pass, while the camera and root matrices are this frame's. */
   update(frame: PoiFrame): void {
     const seen = new Set<string>();
+    const bare = !this.params.enabled;
+    this.el.classList.toggle('is-bare', bare);
     const { rowSpacing } = frame.anchor.getParams();
     for (const poi of frame.points) {
       const centreX = frame.anchor.worldXAtRow(poi.row);
@@ -187,8 +190,9 @@ export class PoiOverlay {
       marker.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px)`;
       if (marker.el.dataset['stage'] !== stage) marker.el.dataset['stage'] = stage;
       const metres = `${Math.round(distance)} m`;
-      const text =
-        stage === 'stopping' && this.cues.stoppingLabel ? `Stopping · ${metres}` : metres;
+      const says = stage === 'stopping' && this.cues.stoppingLabel;
+      const text = says ? (bare ? 'Stopping' : `Stopping · ${metres}`) : metres;
+      marker.label.classList.toggle('is-label', says);
       if ((stage === 'distance' || hasButton) && text !== marker.text) {
         marker.text = text;
         marker.label.textContent = text;

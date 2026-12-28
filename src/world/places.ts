@@ -1,6 +1,7 @@
 import {
   BUILDING_SHAPES,
   FACADES,
+  isWreck,
   type BuildingDesign,
   type BuildingInstance,
 } from './buildings.ts';
@@ -93,6 +94,18 @@ const DARK: Rgb = [62, 50, 42];
 const WOOD: Rgb = [128, 112, 92];
 const GREY: Rgb = [132, 132, 126];
 const OCHRE: Rgb = [172, 124, 74];
+
+/** What wrecks share. Their paint is `wall`; the rest of a house's kit goes unused. */
+const WRECK = {
+  walls: ['tin'],
+  roofs: ['tin'],
+  roofSigns: [],
+  roofSignChance: 0,
+  patches: 0,
+  boardedChance: 0,
+  awningChance: 0,
+  front: [],
+} as const;
 
 const KITS: Record<BuildingDesign, PlaceKit> = {
   shack: {
@@ -250,6 +263,30 @@ const KITS: Record<BuildingDesign, PlaceKit> = {
     gable: ['scrap', 'tires', 'wagonWheel', 'washer', 'drums', 'doghouse'],
     front: ['tires', 'trashCan'],
   },
+  rustedCar: {
+    ...WRECK,
+    palettes: [TEAL, CREAM, SEA, SAGE, MUSTARD, RED].map((wall) => ({
+      wall,
+      trim: DARK,
+      door: wall,
+    })),
+    names: [
+      ['RUSTED', 'ABANDONED', 'STRIPPED', 'BROKEN DOWN'],
+      ['SEDAN', 'CAR'],
+    ],
+    wear: [0.7, 1],
+    gable: ['tires', 'scrap', 'drums'],
+  },
+  burntCar: {
+    ...WRECK,
+    palettes: [{ wall: DARK, trim: DARK, door: DARK }],
+    names: [
+      ['BURNT OUT', 'CHARRED', 'GUTTED', 'SCORCHED'],
+      ['SEDAN', 'CAR'],
+    ],
+    wear: [1, 1],
+    gable: ['scrap', 'tires'],
+  },
 };
 
 const ROOF_COLORS: Record<RoofKind, readonly Rgb[]> = {
@@ -336,6 +373,15 @@ function gableDecor(b: BuildingInstance, kit: PlaceKit, rng: Rng): DecorPlacemen
   return out;
 }
 
+/** One thing dumped by a wreck, on the side away from the road, or nothing. */
+function wreckDecor(b: BuildingInstance, kit: PlaceKit, rng: Rng): DecorPlacement[] {
+  if (rng() < 0.4) return [];
+  const kind = pick(rng, kit.gable);
+  const { depthM, lengthM } = BUILDING_SHAPES[b.design];
+  const outM = b.frontM + depthM + 0.5 + rng() * 0.8 + DECOR[kind].w / 2;
+  return [{ kind, alongM: rng() * lengthM, outM, mirrored: rng() < 0.5 }];
+}
+
 /** Things against the front wall, one per stretch, leaving the door and bays clear. */
 function frontDecor(b: BuildingInstance, kit: PlaceKit, rng: Rng): DecorPlacement[] {
   const shape = BUILDING_SHAPES[b.design];
@@ -411,7 +457,9 @@ export function placeStyle(b: BuildingInstance): PlaceStyle {
     patches: Math.floor(rng() * (kit.patches + 1)),
     boarded,
     awningM,
-    decor: [...gableDecor(b, kit, decorRng), ...frontDecor(b, kit, decorRng)],
+    decor: isWreck(b.design)
+      ? wreckDecor(b, kit, decorRng)
+      : [...gableDecor(b, kit, decorRng), ...frontDecor(b, kit, decorRng)],
     salt: Math.floor(rng() * 0x7fffffff),
   };
 }

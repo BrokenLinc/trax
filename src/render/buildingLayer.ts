@@ -13,6 +13,7 @@ import {
   frontWallRow,
   getBuildingSpawn,
   isAbandoned,
+  isWreck,
   type BuildingInstance,
 } from '../world/buildings.ts';
 import { DECOR, DECOR_SHEET, PLACE_PX_PER_M } from '../world/decor.ts';
@@ -42,6 +43,7 @@ import {
 } from '../world/pullOff.ts';
 import { BULB_OUT_M, StoopLights } from './stoopLight.ts';
 import { depthHeight, type SpriteAnchor } from './spriteLayer.ts';
+import { buildWreckGeometry, paintWreck } from './wreck.ts';
 
 /** Same window as the scenery cards: past the fog a shack is a flat fog fill. */
 const BUILDING_ROWS_AHEAD = 120;
@@ -484,6 +486,7 @@ class PaintJob {
   private front: PaintedWall | null = null;
   private side: PaintedWall | null = null;
   private roof: PixelSheet | null = null;
+  private wreck: PixelSheet | null = null;
 
   constructor(readonly building: BuildingInstance) {
     this.style = placeStyle(building);
@@ -492,7 +495,10 @@ class PaintJob {
   /** Paint the next sheet. False once there is nothing left to paint. */
   step(): boolean {
     const { design } = this.building;
-    if (!this.front) this.front = paintFront(design, this.style);
+    if (isWreck(design)) {
+      if (this.wreck) return false;
+      this.wreck = paintWreck(design, this.style);
+    } else if (!this.front) this.front = paintFront(design, this.style);
     else if (!this.side) this.side = paintSide(design, this.style);
     else if (!this.roof) this.roof = this.paintRoof();
     else return false;
@@ -502,6 +508,11 @@ class PaintJob {
   private paintRoof(): PixelSheet {
     const paint = isAbandoned(this.building.design) ? paintHoledRoof : paintRoof;
     return paint(this.style.roof, this.style);
+  }
+
+  /** The one sheet a wreck is cut from. */
+  finishWreck(): PixelSheet {
+    return this.wreck ?? paintWreck(this.building.design, this.style);
   }
 
   /** Everything, painting whatever is still missing. */
@@ -669,15 +680,13 @@ export class BuildingLayer {
     this.painting.clear();
   }
 
-  private makeMesh(
+  private makeHouse(
     job: PaintJob,
     height: SceneryHeight,
-    params: ReturnType<SpriteAnchor['getParams']>,
-  ): Pick<LiveBuilding, 'mesh' | 'own'> {
+    rowSpacing: number,
+    shift: (row: number) => number,
+  ): Pick<LiveBuilding, 'mesh' | 'own'> & { bulb: BuildingGeometry['bulb'] } {
     const { building, style } = job;
-    const { rowSpacing, roadColSpacing, landscapeColSpacing } = params;
-    const bend = this.world.bend;
-    const shift = (row: number): number => centrelineShift(bend, building.row, row);
     const { front, side, roof, sign } = job.finish();
     const built = buildBuildingGeometry({
       building,
@@ -711,15 +720,55 @@ export class BuildingLayer {
     const mesh = new THREE.Mesh(geometry, slots);
     mesh.name = `building-${keyOf(building)}`;
     mesh.position.y = built.baseY;
+    return { mesh, own, bulb: built.bulb };
+  }
+
+  private makeWreck(
+    job: PaintJob,
+    lowest: number,
+    lie: Pick<Parameters<typeof buildWreckGeometry>[0], 'rowSpacing' | 'shift' | 'ground'>,
+  ): Pick<LiveBuilding, 'mesh' | 'own'> & { bulb: null } {
+    const { building, style } = job;
+    const baseY = lowest - FOUNDATION_SINK_M;
+    const cut = buildWreckGeometry({ building, style, baseY, ...lie });
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(cut.positions, 3));
+    geometry.setAttribute('uv', new THREE.BufferAttribute(cut.uvs, 2));
+    geometry.computeVertexNormals();
+    geometry.computeBoundingSphere();
+    const material = paintedMaterial(job.finishWreck(), false);
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = `building-${keyOf(building)}`;
+    mesh.position.y = baseY;
+    return { mesh, own: [material], bulb: null };
+  }
+
+  private makeMesh(
+    job: PaintJob,
+    height: SceneryHeight,
+    params: ReturnType<SpriteAnchor['getParams']>,
+  ): Pick<LiveBuilding, 'mesh' | 'own'> {
+    const { building, style } = job;
+    const { rowSpacing, roadColSpacing, landscapeColSpacing } = params;
+    const bend = this.world.bend;
+    const shift = (row: number): number => centrelineShift(bend, building.row, row);
     const world = this.world;
     const ground = (row: number, localX: number): number =>
       latticeHeight(world, row, localX, roadColSpacing, landscapeColSpacing);
+    const built = isWreck(building.design)
+      ? this.makeWreck(job, footprintGround(building, height, rowSpacing).min, {
+          rowSpacing,
+          shift,
+          ground,
+        })
+      : this.makeHouse(job, height, rowSpacing, shift);
+    const { mesh, own, bulb } = built;
     const cards = buildDecorGeometry({
       building,
       decor: style.decor,
       rowSpacing,
       shift,
-      baseY: built.baseY,
+      baseY: mesh.position.y,
       ground,
     });
     const decorGeometry = new THREE.BufferGeometry();
@@ -734,7 +783,7 @@ export class BuildingLayer {
       {
         pullOff: pullOffFor(building, rowSpacing),
         originRow: building.row,
-        originY: built.baseY,
+        originY: mesh.position.y,
         rowSpacing,
         shift,
         ground,
@@ -744,13 +793,13 @@ export class BuildingLayer {
       Math.floor(building.row / getBuildingSpawn().lotRows) % 2 === 0,
     );
     mesh.add(lane);
-    if (isAbandoned(building.design)) return { mesh, own };
+    if (!bulb || isAbandoned(building.design)) return { mesh, own };
     mesh.add(
       ...this.lamps.make({
         building,
-        bulb: built.bulb,
+        bulb,
         originRow: building.row,
-        originY: built.baseY,
+        originY: mesh.position.y,
         rowSpacing,
         shift,
         ground,

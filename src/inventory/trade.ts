@@ -2,6 +2,7 @@ import type { BuildingDesign } from '../world/buildings.ts';
 import { createRng, deriveSeed } from '../world/rng.ts';
 import type { InventoryItem, Loot } from './inventory.ts';
 import { ITEMS, ITEM_KINDS, type ItemKind, type ItemType } from './items.ts';
+import { cents } from './money.ts';
 import { SUBSTANCES, parts } from './substances.ts';
 
 export type ShopKind = Extract<BuildingDesign, 'diner' | 'bait' | 'produce' | 'garage' | 'junk'>;
@@ -85,7 +86,6 @@ const SHOPS: Readonly<Record<ShopKind, ShopSpec>> = {
       ['canOpener', 3, 1],
       ['canteen', 3, 1],
       ['roadMap', 3, 1],
-      ['keyring', 2, 1],
       ['wallet', 2, 1],
     ],
     // Anything with a price that won't go off.
@@ -109,8 +109,8 @@ const SHOPS: Readonly<Record<ShopKind, ShopSpec>> = {
 const FEWEST = 5;
 const MOST = 9;
 
-/** What the rider sets out with. */
-export const STARTING_MONEY = 40;
+/** What the rider sets out with, in cents. */
+export const STARTING_MONEY = cents(40);
 
 /** What a shop adds to the price of its goods. */
 const MARKUP = 0.15;
@@ -156,30 +156,30 @@ export function openingStock(
     if (--entry.most === 0) left.delete(kind);
   }
   const [least, most] = till;
-  return { goods, till: least + Math.floor(rng() * (most - least + 1)) };
+  return { goods, till: cents(least + rng() * (most - least)) };
 }
 
-/** What something is worth before any markup, with what is in it. A mixture is worth nothing. */
+/** What something is worth in cents before any markup, with what is in it. A mixture is worth nothing. */
 export function worth({ kind, fill }: Pick<InventoryItem, 'kind' | 'fill'>): number {
   const [only, ...more] = parts(fill);
   const inside =
     only && more.length === 0 ? (only[1] / 1000) * (SUBSTANCES[only[0]].pricePerL ?? 0) : 0;
-  return Math.round((ITEMS[kind].price ?? 0) + inside);
+  return cents((ITEMS[kind].price ?? 0) + inside);
 }
 
 export interface BillLine {
   kind: ItemKind;
   count: number;
   /** For all of them together. */
-  dollars: number;
+  cents: number;
 }
 
 export interface Bill {
   bought: BillLine[];
   sold: BillLine[];
   /** The rate, and what it comes to on all that is bought. */
-  markup: { rate: number; dollars: number };
-  /** What the rider pays, or gets when it is below zero. */
+  markup: { rate: number; cents: number };
+  /** Cents the rider pays, or gets when it is below zero. */
   total: number;
 }
 
@@ -189,11 +189,11 @@ function lines(items: readonly Priced[]): BillLine[] {
   return ITEM_KINDS.flatMap((kind) => {
     const alike = items.filter((i) => i.kind === kind);
     if (alike.length === 0) return [];
-    return [{ kind, count: alike.length, dollars: alike.reduce((n, i) => n + worth(i), 0) }];
+    return [{ kind, count: alike.length, cents: alike.reduce((n, i) => n + worth(i), 0) }];
   });
 }
 
-const sum = (of: readonly BillLine[]): number => of.reduce((n, l) => n + l.dollars, 0);
+const sum = (of: readonly BillLine[]): number => of.reduce((n, l) => n + l.cents, 0);
 
 /** The rider pays worth and markup, and is paid worth. */
 export function billOf(bought: readonly Priced[], sold: readonly Priced[], rate: number): Bill {
@@ -202,7 +202,7 @@ export function billOf(bought: readonly Priced[], sold: readonly Priced[], rate:
   return {
     bought: buying,
     sold: selling,
-    markup: { rate, dollars: markup },
+    markup: { rate, cents: markup },
     total: sum(buying) + markup - sum(selling),
   };
 }

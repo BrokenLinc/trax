@@ -1,24 +1,27 @@
 import { ITEMS } from '../inventory/items.ts';
+import { dollars } from '../inventory/money.ts';
 import type { Bill, BillLine } from '../inventory/trade.ts';
 import { bezel } from './frame.ts';
-import { dollars } from './moneyGauge.ts';
+import { MoneyGauge } from './moneyGauge.ts';
 
-/** CSS pixels. Fixed, so the counter never shifts as the bill grows. */
-export const BILL_W = 216;
+/** CSS pixels. */
+const BILL_W = 216;
 
 export const BILL_STYLE = `
   .mode7-bill {
     display: flex;
-    flex: none;
     flex-direction: column;
     box-sizing: border-box;
     width: ${BILL_W}px;
+    height: 100%;
+    margin: 0 auto;
     padding: 8px 10px;
     background: #e9dcb8;
     ${bezel()}
     color: #3a2a1a;
     font-size: 12px;
   }
+  .mode7-bill[hidden] { display: none; }
   .mode7-bill h3 { margin: 0 0 6px; padding-bottom: 4px; border-bottom: 2px solid #3a2a1a; font-size: 13px; }
   .mode7-bill > div { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
   .mode7-bill h4 { margin: 4px 0 0; color: #7a5a34; font-size: 12px; font-weight: 700; }
@@ -31,9 +34,10 @@ export const BILL_STYLE = `
     font-size: 14px;
     font-weight: 700;
   }
+  .mode7-bill .mode7-money { margin-top: 4px; font-weight: 700; }
   .mode7-bill em { display: block; min-height: 1.4em; color: #a03222; font-style: normal; }
   .mode7-inventory .mode7-bill button { height: 26px; font-weight: 700; }
-  .mode7-inventory .mode7-bill button:disabled { border-color: #b8a57c; background: none; color: #8d7753; cursor: default; }
+  .mode7-inventory .mode7-bill button:disabled { border-color: #b8a57c; background: none; color: #8d7753; }
 `;
 
 /** The paper beside the counter: what changes hands, the markup, and who owes whom. */
@@ -43,6 +47,7 @@ export class BillOfSale {
   private readonly total = document.createElement('p');
   private readonly problem = document.createElement('em');
   private readonly deal = document.createElement('button');
+  private readonly purse: MoneyGauge;
 
   constructor(onDeal: () => void) {
     this.el.className = 'mode7-bill';
@@ -54,7 +59,9 @@ export class BillOfSale {
     this.deal.type = 'button';
     this.deal.textContent = 'Make the deal';
     this.deal.addEventListener('click', onDeal);
-    this.el.append(title, this.lines, this.total, this.problem, this.deal);
+    this.el.append(title, this.lines, this.total);
+    this.purse = new MoneyGauge(this.el, false);
+    this.el.append(this.problem, this.deal);
   }
 
   show({ bought, sold, markup, total }: Bill, money: number, till: number): void {
@@ -62,7 +69,7 @@ export class BillOfSale {
     this.lines.replaceChildren(
       ...section('You buy', bought),
       ...(bought.length > 0
-        ? [row(`Markup ${Math.round(markup.rate * 100)}%`, dollars(markup.dollars))]
+        ? [row(`Markup ${Math.round(markup.rate * 100)}%`, dollars(markup.cents))]
         : []),
       ...section('You sell', sold, '−'),
       ...(nothing ? [row('Put things on the counter to trade.')] : []),
@@ -75,6 +82,8 @@ export class BillOfSale {
         : -total > till
           ? `They only have ${dollars(till)}.`
           : '';
+    const settled = total !== 0 && this.problem.textContent === '';
+    this.purse.update({ money, hidden: false, ...(settled && { after: money - total }) });
     this.deal.disabled = nothing || this.problem.textContent !== '';
   }
 }
@@ -97,8 +106,8 @@ function section(title: string, lines: readonly BillLine[], sign = ''): HTMLElem
   head.textContent = title;
   return [
     head,
-    ...lines.map(({ kind, count, dollars: sum }) =>
-      row(ITEMS[kind].name + (count > 1 ? ` ×${count}` : ''), sign + dollars(sum)),
+    ...lines.map(({ kind, count, cents }) =>
+      row(ITEMS[kind].name + (count > 1 ? ` ×${count}` : ''), sign + dollars(cents)),
     ),
   ];
 }

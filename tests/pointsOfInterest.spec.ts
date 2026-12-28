@@ -26,11 +26,14 @@ describe('poiStage', () => {
     expect(poiStage(41, params, true)).toBe('distance');
     expect(poiStage(40, params, true)).toBe('action');
     expect(poiStage(40, params, false)).toBe('distance');
-    expect(poiStage(120, { ...params, actionRangeM: 200 }, true)).toBe('dot');
+    expect(poiStage(120, { ...params, actionRangeM: 200 }, true)).toBe('action');
   });
 
-  it('hides everything when switched off', () => {
-    expect(poiStage(10, { ...params, enabled: false })).toBe('hidden');
+  it('still offers the action with the dot and distance switched off', () => {
+    const off = { ...params, enabled: false };
+    expect(poiStage(10, off)).toBe('hidden');
+    expect(poiStage(41, off, true)).toBe('hidden');
+    expect(poiStage(40, off, true)).toBe('action');
   });
 
   it('defaults to ranges that nest', () => {

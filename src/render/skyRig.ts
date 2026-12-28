@@ -19,10 +19,26 @@ const HORIZON_TILES = 5;
 /** The haze card's height, metres. It is opaque at the bottom and gone at the top. */
 const HAZE_H = 260;
 
+/**
+ * The sky and the stars, metres. Wide enough for a camera turned toward a
+ * building, on a bend that has already slid them sideways.
+ */
+const SKY_W = 4400;
+const SKY_H = 1100;
+/** Copies of the star picture side by side, so that a wider sky keeps its stars small. */
+const STAR_TILES = SKY_W / 2200;
+
+/**
+ * Holds a backdrop card at the camera's far limit. A turned camera puts one
+ * side of a card further off than the other, past where drawing stops.
+ */
+const PIN_FAR = 'gl_Position.z = gl_Position.w * 0.99999;';
+
 const SKY_VERTEX = `varying float vSkyV;
 void main() {
   vSkyV = uv.y;
   gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  ${PIN_FAR}
 }`;
 
 /** Horizon to the top of the view. Colours arrive as sRGB; the frame is linear. */
@@ -108,6 +124,15 @@ function configureHorizon(tex: THREE.Texture): void {
   tex.repeat.x = HORIZON_TILES;
 }
 
+function pinFar(material: THREE.Material): void {
+  material.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader.replace(
+      '#include <project_vertex>',
+      `#include <project_vertex>\n${PIN_FAR}`,
+    );
+  };
+}
+
 /** One column of alpha, solid at the bottom and easing out at the top. */
 function createHazeTexture(): THREE.DataTexture {
   const h = 64;
@@ -162,7 +187,7 @@ export class SkyRig {
       fog: false,
     });
     this.materials.push(this.skyMaterial);
-    this.sky = new THREE.Mesh(new THREE.PlaneGeometry(2200, 1100), this.skyMaterial);
+    this.sky = new THREE.Mesh(new THREE.PlaneGeometry(SKY_W, SKY_H), this.skyMaterial);
     this.sky.renderOrder = -100;
     this.sky.frustumCulled = false;
     this.group.add(this.sky);
@@ -206,9 +231,10 @@ export class SkyRig {
       fog: false,
       opacity: 0,
     });
+    pinFar(starMat);
     this.materials.push(starMat);
     this.textures.push(starMat.map as THREE.Texture);
-    this.stars = new THREE.Mesh(new THREE.PlaneGeometry(2200, 1100), starMat);
+    this.stars = new THREE.Mesh(new THREE.PlaneGeometry(SKY_W, SKY_H), starMat);
     this.stars.renderOrder = -90;
     this.stars.frustumCulled = false;
     this.stars.visible = false;
@@ -384,6 +410,10 @@ function createStarTexture(): THREE.DataTexture {
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearFilter;
   tex.generateMipmaps = false;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.repeat.x = STAR_TILES;
+  // Keeps one whole copy in the middle.
+  tex.offset.x = (1 - STAR_TILES) / 2;
   tex.needsUpdate = true;
   return tex;
 }

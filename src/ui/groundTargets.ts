@@ -24,14 +24,17 @@ const ICONS: Readonly<Record<GroundUse, string>> = {
 export const GROUND_STYLE = `
   .mode7-ground {
     position: absolute;
-    right: 8px;
-    bottom: calc(100% + 8px);
+    left: 50%;
+    bottom: calc(var(--inventory-h, 0px) + 8px);
+    translate: -50% 0;
     z-index: 99999;
     display: none;
     gap: 8px;
     pointer-events: none;
   }
   .mode7-ground.is-on { display: flex; }
+  /* At a stop the middle is taken, so they go in the corner. */
+  .has-scene > .mode7-ground { left: 14px; top: 14px; bottom: auto; flex-direction: column; translate: none; }
   .mode7-ground > div {
     display: grid;
     place-items: center;
@@ -46,7 +49,7 @@ export const GROUND_STYLE = `
   .mode7-ground .is-over svg { transform: scale(1.12); }
 `;
 
-/** Two places over the inventory, there only while something is in hand. */
+/** Two places clear of the bags, there only while something is in hand. */
 export class GroundTargets {
   readonly el = document.createElement('div');
   private readonly spots: ReadonlyArray<readonly [GroundUse, HTMLElement]>;

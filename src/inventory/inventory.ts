@@ -61,6 +61,9 @@ export type Refusal =
 /** Why one thing can't be used on another. */
 export type UseRefusal = 'nothingToPour' | 'notFuel' | 'brimful' | 'nothingToStrain' | 'noLiquid';
 
+/** Why gasoline can't be pumped into something. */
+export type PumpRefusal = 'notContainer' | 'mixed' | 'brimful';
+
 /** Something to be found, with what is in it. */
 export interface Loot {
   kind: ItemKind;
@@ -190,10 +193,12 @@ export class Inventory {
   /** How things stood before the last thing that can't be done backwards by hand. */
   private before: ReadonlyMap<number, InventoryItem> | null = null;
 
-  /** In whole dollars, all of it in the clip. */
-  private dollars = 0;
+  /** In cents, all of it in the clip. */
+  private cents = 0;
   /** Whether the shop the rider is in takes a kind of thing. */
   private wants: (kind: ItemKind) => boolean = () => false;
+  /** Kinds the rider has thrown away or sold one of. */
+  private readonly parted = new Set<ItemKind>();
   /** Where each thing on the counter came from. */
   private readonly cameFrom = new Map<number, Readonly<Placement>>();
 
@@ -202,11 +207,11 @@ export class Inventory {
   }
 
   get money(): number {
-    return this.dollars;
+    return this.cents;
   }
 
-  setMoney(dollars: number): void {
-    this.dollars = Math.max(0, Math.round(dollars));
+  setMoney(cents: number): void {
+    this.cents = Math.max(0, Math.round(cents));
   }
 
   get(id: number): InventoryItem | undefined {
@@ -215,6 +220,12 @@ export class Inventory {
 
   inSlot(slot: SlotId): InventoryItem | undefined {
     return [...this.items.values()].find((i) => i.at && isSlot(i.at) && i.at.slot === slot);
+  }
+
+  /** Whether the rider has ever turned one up, even if it is long gone. */
+  hasHad(kind: ItemKind): boolean {
+    if (this.parted.has(kind)) return true;
+    return [...this.items.values()].some((i) => i.kind === kind && !i.forSale);
   }
 
   /** Everything within reach. */
@@ -465,8 +476,10 @@ export class Inventory {
   discard(id: number): boolean {
     if (!this.list().some((i) => i.id === id) || !this.canDiscard(id)) return false;
     this.remember();
-    for (const inside of this.contents(id)) this.items.delete(inside.id);
-    this.items.delete(id);
+    for (const gone of [...this.contents(id), ...this.list().filter((i) => i.id === id)]) {
+      this.parted.add(gone.kind);
+      this.items.delete(gone.id);
+    }
     return true;
   }
 
@@ -486,6 +499,25 @@ export class Inventory {
     this.before = null;
     const gasoline = Math.round(this.fuel().capacityMl * Math.min(1, Math.max(0, share)));
     this.items.set(tank.id, { ...tank, fill: gasoline > 0 ? { gasoline } : null });
+  }
+
+  /** Why the pump won't run into something, or null when it will. It keeps gasoline clean. */
+  pumpRefusal(id: number): PumpRefusal | null {
+    const item = this.list().find((i) => i.id === id);
+    if (!item || item.forSale || !isContainer(item.kind)) return 'notContainer';
+    if (parts(item.fill).some(([what]) => what !== 'gasoline')) return 'mixed';
+    return volume(item.fill) >= (ITEMS[item.kind].capacityMl ?? 0) ? 'brimful' : null;
+  }
+
+  /** Pump gasoline into something. Returns the millilitres that went in. */
+  pumpInto(id: number, ml: number): number {
+    const item = this.items.get(id);
+    if (!item || this.pumpRefusal(id)) return 0;
+    const gasoline = Math.min(ml, (ITEMS[item.kind].capacityMl ?? 0) - volume(item.fill));
+    if (gasoline <= 0) return 0;
+    this.before = null;
+    this.items.set(id, { ...item, fill: mix(item.fill, { gasoline }) });
+    return gasoline;
   }
 
   /** Use up some of what is in the tank. */
@@ -508,14 +540,15 @@ export class Inventory {
     return place.id;
   }
 
-  /** Turn something up on the floor underfoot, lying any way up. Null when there is no room. */
+  /** Turn something up on the floor underfoot, the right way up. Null when there is no room. */
   unearth({ kind, fill }: Loot, rng: () => number): InventoryItem | null {
     const floor = this.inSlot('floor');
     const [room] = gridsOf('floor');
     if (!floor || !room) return null;
     let at: GridPlace | null = null;
     for (let tries = 0; tries < STREW_TRIES && !at; tries++) {
-      const pose: Pose = { turn: Math.floor(rng() * 4) as Pose['turn'], flipped: rng() < 0.5 };
+      // The right way up: strewn about is a matter of where, not of standing on its head.
+      const pose: Pose = { turn: 0, flipped: rng() < 0.5 };
       const { w, h } = footprint(kind, pose);
       const x = Math.floor(rng() * (room.w - w + 1));
       const y = Math.floor(rng() * (room.h - h + 1));
@@ -573,12 +606,12 @@ export class Inventory {
   }
 
   /**
-   * Hand over everything on the counter, for `total` dollars from the rider,
+   * Hand over everything on the counter, for `total` cents from the rider,
    * or to them when it is less than nothing. False, with nothing changed,
    * when they can't pay or have no room for it all.
    */
   settle(total: number): boolean {
-    if (total > this.dollars) return false;
+    if (total > this.cents) return false;
     const { bought, sold } = this.staged();
     const asItWas = new Map(this.items);
     const area = ({ kind }: InventoryItem): number => ITEMS[kind].w * ITEMS[kind].h;
@@ -597,6 +630,7 @@ export class Inventory {
     }
     const shelf = this.inSlot('shelf')?.id ?? -1;
     for (const item of sold) {
+      this.parted.add(item.kind);
       const at = this.roomIn(shelf, item.kind);
       // What won't fit on the shelf goes in the back.
       if (at) this.items.set(item.id, { ...item, at, forSale: true });
@@ -604,7 +638,7 @@ export class Inventory {
     }
     this.before = null;
     this.cameFrom.clear();
-    this.dollars -= total;
+    this.cents -= total;
     return true;
   }
 

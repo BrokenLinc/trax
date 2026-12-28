@@ -1,3 +1,4 @@
+import type { PumpNoise } from '../audio/pumpSound.ts';
 import {
   UPRIGHT,
   footprint,
@@ -14,6 +15,7 @@ import {
   type InventoryItem,
   type Placement,
   type Pose,
+  type PumpRefusal,
   type Refusal,
   type UseRefusal,
 } from '../inventory/inventory.ts';
@@ -26,27 +28,38 @@ import {
   itemUrl,
   type ItemKind,
 } from '../inventory/items.ts';
+import { dollars, priceTag } from '../inventory/money.ts';
+import { volume } from '../inventory/substances.ts';
+import type { FuelPump } from '../inventory/fuelPump.ts';
 import { SLOTS, type SlotId, type SlotSpec } from '../inventory/storage.ts';
-import { billOf, worth, type Bill, type ShopKind } from '../inventory/trade.ts';
+import { billOf, shopBuys, worth, type Bill, type ShopKind } from '../inventory/trade.ts';
 import { BILL_STYLE, BillOfSale } from './billOfSale.ts';
 import { contentsPicture, loadContentsArt } from './contentsPicture.ts';
+import { DIAL, DIAL_MARGIN, DIAL_SCALE } from './dial.ts';
 import { FRAME, bezel } from './frame.ts';
+import { FUEL_STOP_STYLE, FuelStop } from './fuelStop.ts';
 import { GROUND_STYLE, GroundTargets } from './groundTargets.ts';
 import { HOLDER_STYLE, HolderWindows, type HolderBox } from './holderWindows.ts';
 import { itemDetails, type Dealings } from './itemDetails.ts';
-import { dollars } from './moneyGauge.ts';
+import { paintChain, paintLeather } from './sceneArt.ts';
+import { SCENE_CHROME, SCENE_STYLE, SceneFrame, type SceneView } from './sceneFrame.ts';
+import { THANKS, type SceneKind } from './scenes.ts';
+import { NECK, TANK_GLASS_STYLE, TankGlass } from './tankGlass.ts';
 
 /** Squares are this many CSS pixels at most and least. */
 const CELL = { min: 9, max: 30 };
 /** Below this, sharp sprite pixels are worth less than bigger squares. */
 const SMALL_CELL = 12;
-/** Share of the window's height the slots may take. */
-const TALL = 0.65;
 /** CSS pixels between slots, round the row, over each slot and for the line below. */
 const GAP = 4;
 const MARGIN = 8;
 const SLOT_HEAD = 24;
-const FOOT = 40;
+const FOOT = 32;
+/** The frame round the bags: its chain along the top, and the leather on the other sides. */
+const CHAIN = 18;
+const RIM = 10;
+/** Kept clear on both sides of a scene, for its tabs and the dials. */
+const GUTTER = DIAL * DIAL_SCALE + DIAL_MARGIN + 2;
 /** A press that moves less than this picks the item up to carry, instead of dragging it. */
 const CLICK_PX = 6;
 
@@ -57,6 +70,7 @@ const DOUBLE_MS = 400;
 const WARN_MS = 1800;
 
 const HINT = 'Drag to move. Double-click a bag, wallet or key ring to open or close it.';
+const PUMP_HINT = 'Drag the nozzle to the round glass or a container. Take it out to stop.';
 const HELD_HINT = 'R or right-click to turn, F to flip. Esc puts it back.';
 /** The tooltip keeps this far from the pointer and the window's edge, CSS pixels. */
 const TIP_GAP = 14;
@@ -77,6 +91,8 @@ export interface SlotBox {
   slot: SlotId;
   x: number;
   y: number;
+  /** Its size, where that is not the slot's own. */
+  size?: { w: number; h: number };
 }
 
 interface Point {
@@ -125,13 +141,13 @@ function ontoItem(
   point: Point,
   boxes: readonly SlotBox[],
 ): DropSpot | null {
-  for (const { slot, x, y } of boxes) {
+  for (const { slot, x, y, size } of boxes) {
     const bag = inventory.inSlot(slot);
-    const room = SLOTS.find((s) => s.id === slot);
+    const room = size ?? SLOTS.find((s) => s.id === slot);
     if (bag && room && isContainer(bag.kind) && within(point, x, y, room.w, room.h)) {
       // Anywhere in its slot will do: nothing else can go there.
       const use = inventory.using(held.id, bag.id);
-      const { w, h } = ITEMS[bag.kind];
+      const { w, h } = size ?? ITEMS[bag.kind];
       const box = { x: x + (room.w - w) / 2, y: y + (room.h - h) / 2, w, h };
       return use && { at: null, into: bag.id, refusal: use.refusal, box };
     }
@@ -199,6 +215,12 @@ export function dropSpot(
     const grid = distance.indexOf(Math.min(...distance));
     const g = grids[grid];
     if (!g) return worn;
+    // Shelves are low: what is too tall to stand on one is laid on its side.
+    const lies = isPlace(bag.kind) && h > g.h && h <= g.w && w <= g.h;
+    if (lies) {
+      const onSide = { ...held, pose: turned(held.pose) };
+      return dropSpot(inventory, onSide, midX - h / 2, midY - w / 2, boxes, holders, pointer);
+    }
     const pull = (v: number, most: number): number => Math.max(0, Math.min(most, Math.round(v)));
     const at: GridPlace = {
       bag: bag.id,
@@ -227,61 +249,61 @@ export function turnGrip(
   return { x: footprint(kind, before).h - grip.y, y: grip.x };
 }
 
-/** Slots one above the other. */
-type Column = readonly SlotSpec[];
-const slotsNamed = (...ids: readonly SlotId[]): Column => SLOTS.filter((s) => ids.includes(s.id));
-/** The tank rides over the seat, where there is height to spare and no width. */
-const COLUMNS: readonly Column[] = [
-  slotsNamed('jacket'),
-  slotsNamed('backpack'),
-  slotsNamed('saddlebagLeft'),
-  slotsNamed('saddlebagRight'),
-  [...slotsNamed('tank'), ...slotsNamed('seat')],
-];
+const slotNamed = (id: SlotId): SlotSpec => {
+  const spec = SLOTS.find((s) => s.id === id);
+  if (!spec) throw new Error(`no slot ${id}`);
+  return spec;
+};
+/** The bags as they sit on the bike, with the rider's own in the middle. */
+const ROW: readonly SlotSpec[] = (
+  ['jacket', 'saddlebagLeft', 'backpack', 'saddlebagRight', 'seat'] as const
+).map(slotNamed);
+/** The first line, and the second, when one row is too long for the window. */
+const UPPER = ROW.slice(0, 3);
+const LOWER = ROW.slice(3);
 
-const sum = (columns: readonly Column[]): number =>
-  columns.reduce((n, slots) => n + Math.max(...slots.map((s) => s.w)), 0);
-/** The first columns that make up the upper line when one row is too long for the window. */
-const UPPER = COLUMNS.slice(0, 3);
-const LOWER = COLUMNS.slice(3);
+const sum = (slots: readonly SlotSpec[]): number => slots.reduce((n, s) => n + s.w, 0);
+const tallest = (slots: readonly SlotSpec[]): number => Math.max(...slots.map((s) => s.h));
+
+/** The shelf over the counter, which nothing in the middle of a scene is taller than. */
+const MIDDLE = [slotNamed('shelf'), slotNamed('counter')] as const;
+const middleW = (cell: number): number => MIDDLE[0].w * cell + FRAME * 2;
+const middleH = (cell: number): number =>
+  MIDDLE.reduce((n, s) => n + s.h * cell + SLOT_HEAD + FRAME * 2, GAP * (MIDDLE.length - 1));
 
 /**
  * Square size for a window, and whether the row breaks in two, which narrow
- * windows need. Squares keep to sizes where every sprite pixel covers the same
- * whole number of screen pixels, unless that would leave them tiny.
+ * windows need. There is always room left for a scene above, so squares are
+ * the same size on the road as in a shop. They keep to sizes where every sprite
+ * pixel covers the same whole number of screen pixels, unless that would leave
+ * them tiny.
  */
 export function rowLayout(
   width: number,
   height: number,
   pixelRatio = 1,
 ): { cell: number; split: boolean } {
-  const fit = (rows: ReadonlyArray<readonly Column[]>): number => {
-    const roomW = Math.min(
-      ...rows.map(
-        (r) => (width - MARGIN * 2 - GAP * (r.length - 1) - FRAME * 2 * r.length) / sum(r),
-      ),
+  const most = (rows: ReadonlyArray<readonly SlotSpec[]>): number => {
+    const roomW = rows.map(
+      (r) => (width - (MARGIN + RIM) * 2 - GAP * (r.length - 1) - FRAME * 2 * r.length) / sum(r),
     );
-    // Each way down the screen, through one column of every row, has to fit.
-    const ways = rows.reduce<Column[]>(
-      (above, row) => above.flatMap((slots) => row.map((column) => [...slots, ...column])),
-      [[]],
-    );
-    const roomH = Math.min(
-      ...ways.map((slots) => {
-        const heads = slots.length * (SLOT_HEAD + FRAME * 2) + (slots.length - 1) * GAP;
-        const squaresH = slots.reduce((n, s) => n + s.h, 0);
-        return (height * TALL - MARGIN - FOOT - heads) / squaresH;
-      }),
-    );
-    const most = Math.min(roomW, roomH, CELL.max);
-    const step = ITEM_PX / pixelRatio;
-    const sharp = Math.floor(most / step) * step;
-    return Math.max(CELL.min, sharp >= SMALL_CELL ? sharp : Math.floor(most));
+    const bags = CHAIN + RIM + FOOT + MARGIN + rows.length * (SLOT_HEAD + FRAME * 2 + GAP);
+    const scene = SCENE_CHROME + middleH(0) + MARGIN * 2;
+    const squaresH = rows.reduce((n, r) => n + tallest(r), 0) + sumH(MIDDLE);
+    return Math.min(...roomW, (height - bags - scene) / squaresH, CELL.max);
   };
-  const one = fit([COLUMNS]);
-  const two = fit([UPPER, LOWER]);
+  const snug = (size: number): number => {
+    const step = ITEM_PX / pixelRatio;
+    const sharp = Math.floor(size / step) * step;
+    return Math.max(CELL.min, sharp >= SMALL_CELL ? sharp : Math.floor(size));
+  };
+  const [one, two] = [snug(most([ROW])), snug(most([UPPER, LOWER]))];
   const split = one < SMALL_CELL && two > one;
   return { cell: split ? two : one, split };
+}
+
+function sumH(slots: readonly SlotSpec[]): number {
+  return slots.reduce((n, s) => n + s.h, 0);
 }
 
 const REFUSALS: Readonly<Record<NonNullable<DropSpot['refusal']>, string>> = {
@@ -305,6 +327,22 @@ const REFUSALS: Readonly<Record<NonNullable<DropSpot['refusal']>, string>> = {
   unique: 'You would never part with that.',
 };
 
+const PUMP_REFUSALS: Readonly<Record<PumpRefusal, string>> = {
+  notContainer: "That won't hold gasoline.",
+  mixed: 'There is something else in it. Pour that out first.',
+  brimful: 'That one is already full.',
+};
+
+/** Where the opening is on a picture, as shares of it. The rest have theirs at the top, in the middle. */
+const MOUTHS: Readonly<Partial<Record<ItemKind, readonly [x: number, y: number]>>> = {
+  gasTank: NECK,
+  gasCan: [0.88, 0.1],
+};
+/** Redrawing a level is not free, and it only moves a pixel at a time. */
+const LEVEL_MS = 50;
+/** The pump rings once for every dollar, so the money can be heard going. */
+const BELL_CENTS = 100;
+
 const STYLE_ID = 'mode7-inventory-style';
 
 function ensureStyle(): void {
@@ -315,22 +353,40 @@ function ensureStyle(): void {
     .mode7-inventory {
       --cell: 16px;
       position: absolute;
-      left: 0;
-      right: var(--dev-panel-w, 0px);
-      bottom: ${MARGIN}px;
+      inset: 0 var(--dev-panel-w, 0px) 0 0;
       z-index: 30;
       display: none;
+      flex-direction: column;
+      justify-content: flex-end;
+      pointer-events: none;
       color: #f3e6cb;
       font: 13px/1.4 ui-monospace, 'JetBrains Mono', 'SFMono-Regular', Menlo, monospace;
       user-select: none;
       -webkit-user-select: none;
     }
-    .mode7-inventory.is-open { display: block; }
+    .mode7-inventory.is-open { display: flex; }
+    :where(.mode7-inventory > *) { pointer-events: auto; }
+    /* Leather with a length of chain along the top, studded at the corners. */
+    .mode7-inventory.has-scene { background: #0c0a0866; }
+    .mode7-bags {
+      position: relative;
+      flex: none;
+      box-sizing: border-box;
+      width: fit-content;
+      margin: 0 auto ${MARGIN}px;
+      padding: ${CHAIN - FRAME}px ${RIM - FRAME}px ${RIM - FRAME}px;
+      background:
+        radial-gradient(circle at 7px 7px, #f4ead2 0 1px, #a99a80 1px 3px, #120d09 3px 4px, #0000 4px) 0 0 / calc(100% - 14px) 100%,
+        ${paintChain()} 0 1px / 32px 12px repeat-x,
+        ${paintLeather()} 0 0 / 128px 128px;
+      ${bezel()}
+      box-shadow: 0 6px 18px #0009;
+    }
     .mode7-slots {
       position: relative;
       display: flex;
       flex-wrap: nowrap;
-      align-items: flex-end;
+      align-items: stretch;
       justify-content: center;
       gap: ${GAP}px;
       margin: 0 auto;
@@ -340,8 +396,7 @@ function ensureStyle(): void {
       flex-wrap: wrap;
       width: calc(var(--cell) * ${sum(UPPER)} + ${GAP * (UPPER.length - 1) + FRAME * 2 * UPPER.length}px);
     }
-    .mode7-column { display: flex; flex: none; flex-direction: column; gap: ${GAP}px; }
-    .mode7-slot { flex: none; background: #1f1812; ${bezel()} }
+    .mode7-slot { display: flex; flex: none; flex-direction: column; background: #1f1812; ${bezel()} }
     .mode7-slot header {
       display: flex;
       align-items: center;
@@ -359,7 +414,6 @@ function ensureStyle(): void {
       text-overflow: ellipsis;
     }
     .mode7-slot header button { min-width: 20px; padding: 0 4px; }
-    .mode7-slot header.is-handle { cursor: grab; }
     .mode7-inventory button {
       height: 20px;
       padding: 0 6px;
@@ -369,13 +423,12 @@ function ensureStyle(): void {
       font: inherit;
       font-size: 12px;
       line-height: 1;
-      cursor: pointer;
     }
     .mode7-inventory button:hover:not(:disabled), .mode7-inventory button:focus-visible {
       background: #55391f;
       outline: 1px solid #ffd98a;
     }
-    .mode7-room { position: relative; background: #2b2118; }
+    .mode7-room { position: relative; margin: auto 0; background: #2b2118; }
     .mode7-room > p {
       position: absolute;
       inset: 0;
@@ -392,52 +445,40 @@ function ensureStyle(): void {
       align-items: center;
       gap: 16px;
       box-sizing: border-box;
-      width: fit-content;
-      min-width: min(660px, calc(100% - ${MARGIN * 2}px));
-      max-width: calc(100% - ${MARGIN * 2}px);
+      /* As wide as the bags, whatever it has to say. */
+      width: 0;
+      min-width: 100%;
       height: ${FOOT - GAP}px;
-      margin: ${GAP}px auto 0;
-      padding: 0 4px 0 8px;
-      background: #1f1812;
-      ${bezel()}
+      margin: ${GAP}px 0 0;
+      padding: 0 0 0 8px;
       white-space: nowrap;
     }
     .mode7-inventory footer output { flex: 1; overflow: hidden; color: #e2cfa4; text-overflow: ellipsis; }
     .mode7-inventory footer span { color: #c9b48c; }
-    /* The floor of the place being searched, over the middle of the row. */
-    .mode7-floor {
-      position: absolute;
-      left: 50%;
-      bottom: calc(100% + ${MARGIN}px);
-      transform: translateX(-50%);
-    }
     .mode7-floor[hidden] { display: none; }
     .mode7-floor .mode7-room {
       background:
         linear-gradient(to right, transparent calc(100% - 1px), #0c0806 0) 0 0 / calc(var(--cell) * 5) calc(var(--cell) * 2),
         linear-gradient(to bottom, #3a2b1e 0 45%, #33261b 45% 94%, #100b08 94%) 0 0 / 100% var(--cell);
     }
+    .mode7-floor.is-outdoors .mode7-room {
+      background:
+        repeating-radial-gradient(ellipse at 30% 120%, #0000 0 9px, #1a120b55 9px 11px),
+        linear-gradient(160deg, #5a4630, #46362a);
+    }
     .mode7-floor .mode7-slot header button { height: 20px; padding: 0 10px; font-weight: 700; }
-    .mode7-floor button:disabled { border-color: #4a3a26; background: none; color: #8d7753; cursor: default; }
+    .mode7-floor button:disabled { border-color: #4a3a26; background: none; color: #8d7753; }
     .mode7-item.is-found { animation: mode7-found 0.45s steps(6); }
     @keyframes mode7-found { from { opacity: 0; filter: brightness(3); transform: translateY(-10px); } }
     @media (prefers-reduced-motion: reduce) { .mode7-item.is-found { animation: none; } }
-    /* A shop's shelf, its counter and the bill, over the middle of the row. */
-    .mode7-trade {
-      position: absolute;
-      left: 50%;
-      bottom: calc(100% + ${MARGIN}px);
-      display: flex;
-      gap: ${GAP}px;
-      transform: translateX(-50%);
-    }
+    .mode7-trade { display: flex; flex-direction: column; gap: ${GAP}px; }
     .mode7-trade[hidden] { display: none; }
     .mode7-trade header b { color: #c9e0a0; font-size: 12px; font-weight: 700; }
     .mode7-trade [data-slot='shelf'] .mode7-room {
-      background: linear-gradient(to bottom, #33261b 0 88%, #5b4326 88% 96%, #100b08 96%) 0 0 / 100% calc(var(--cell) * 7);
+      background: linear-gradient(to bottom, #33261b 0 88%, #5b4326 88% 96%, #100b08 96%) 0 0 / 100% calc(var(--cell) * 5);
     }
     .mode7-trade [data-slot='counter'] .mode7-room {
-      background: repeating-linear-gradient(to bottom, #5a3d22 0 calc(var(--cell) * 3.5 - 1px), #2b1b0e 0 calc(var(--cell) * 3.5));
+      background: repeating-linear-gradient(to bottom, #5a3d22 0 calc(var(--cell) * 2.5 - 1px), #2b1b0e 0 calc(var(--cell) * 2.5));
     }
     .mode7-item > .mode7-price {
       position: absolute;
@@ -449,6 +490,15 @@ function ensureStyle(): void {
       font: 700 10px/1 ui-monospace, Menlo, monospace;
       pointer-events: none;
     }
+    /* They would buy it. The same corner as a price, in green. */
+    .mode7-item > .mode7-wanted, .mode7-slot header.is-wanted span::after {
+      padding: 1px 2px;
+      background: #4f7a35;
+      color: #f0f7da;
+      font: 700 10px/1 ui-monospace, Menlo, monospace;
+    }
+    .mode7-item > .mode7-wanted { position: absolute; right: 0; bottom: 0; pointer-events: none; }
+    .mode7-slot header.is-wanted span::after { content: '$'; margin-left: 6px; }
     .mode7-watermark { position: absolute; opacity: 0.3; pointer-events: none; }
     .mode7-watermark img { display: block; image-rendering: pixelated; }
     .mode7-grid {
@@ -465,9 +515,8 @@ function ensureStyle(): void {
     .mode7-drop.is-on.is-clear { --tint: transparent; }
     .mode7-drop.is-on.is-blocked { --tint: #b5402e66; --line: #ef7a62; }
     .mode7-drop i { position: absolute; box-sizing: border-box; background: var(--tint); border: 0 solid var(--line); }
-    .mode7-item { position: absolute; box-sizing: border-box; cursor: grab; }
+    .mode7-item { position: absolute; box-sizing: border-box; }
     .mode7-item:hover { filter: brightness(1.15); }
-    .mode7-item.is-fixed { cursor: default; }
     .mode7-item img, .mode7-item canvas {
       position: absolute;
       left: 0;
@@ -503,11 +552,26 @@ function ensureStyle(): void {
       pointer-events: none;
     }
     .mode7-tip.is-on { display: block; }
+    /* What just happened, said where it happened. */
+    .mode7-word {
+      position: fixed;
+      left: 0;
+      top: 0;
+      z-index: 42;
+      display: none;
+      max-width: 300px;
+      padding: 5px 9px;
+      background: #14100cf2;
+      ${bezel()}
+      color: #ffe9bf;
+      font: 700 13px/1.35 ui-monospace, 'JetBrains Mono', 'SFMono-Regular', Menlo, monospace;
+      pointer-events: none;
+    }
+    .mode7-word.is-on { display: block; }
     .mode7-tip b { display: block; color: #ffd98a; }
     .mode7-tip dl { display: grid; grid-template-columns: auto auto; gap: 0 10px; margin: 0; }
     .mode7-tip dt { color: #a08a64; }
     .mode7-tip dd { margin: 0; color: #e2cfa4; }
-    .mode7-inventory-grabbing, .mode7-inventory-grabbing * { cursor: grabbing !important; }
     .mode7-held.is-going { opacity: 0.6; }
     .mode7-item.is-refusing { animation: mode7-refuse 0.3s linear; }
     @keyframes mode7-refuse {
@@ -515,9 +579,13 @@ function ensureStyle(): void {
       75% { transform: translateX(4px); }
     }
     @media (prefers-reduced-motion: reduce) { .mode7-item.is-refusing { animation: none; } }
+    .mode7-drop.is-round i { border-radius: 50%; }
     ${HOLDER_STYLE}
+    ${SCENE_STYLE}
+    ${TANK_GLASS_STYLE}
     ${GROUND_STYLE}
     ${BILL_STYLE}
+    ${FUEL_STOP_STYLE}
   `;
   document.head.appendChild(style);
 }
@@ -552,7 +620,7 @@ function drawItem(
   el: HTMLElement,
   item: InventoryItem,
   pose: Pose,
-  { money, after }: { money: number; after?: InventoryItem },
+  { money, shop, after }: Dealings & { after?: InventoryItem },
 ) {
   const { kind, fill } = after && after.kind !== item.kind ? after : item;
   const pictures: HTMLElement[] = [itemPicture(kind, pose, kind === 'cash' && money === 0)];
@@ -563,8 +631,13 @@ function drawItem(
   if (item.forSale) {
     const price = document.createElement('span');
     price.className = 'mode7-price';
-    price.textContent = dollars(worth(item));
+    price.textContent = priceTag(worth(item));
     pictures.push(price);
+  } else if (shop && shopBuys(shop, kind)) {
+    const wanted = document.createElement('span');
+    wanted.className = 'mode7-wanted';
+    wanted.textContent = '$';
+    pictures.push(wanted);
   }
   el.replaceChildren(...pictures);
 }
@@ -624,9 +697,8 @@ interface SlotView {
 
 /** The shop the rider is dealing with, as the screen needs it. */
 export interface ShopFront {
-  name: string;
   kind: ShopKind;
-  /** Dollars they have left to spend. */
+  /** Cents they have left to spend. */
   till: number;
   markup: number;
 }
@@ -634,12 +706,18 @@ export interface ShopFront {
 /**
  * A row of slots along the bottom of the screen, each showing what is worn or
  * strapped there. An open bag shows its squares in place of itself, with its
- * picture faint behind them. Holders open in windows of
- * their own. While open the screen publishes its height on the parent as `--inventory-h`, so other windows can sit above it.
+ * picture faint behind them. Holders open in windows of their own, the tank
+ * is seen into through its gauge, and wherever the rider has stopped is above.
+ * While open it publishes on the parent how tall the bags are, `--inventory-h`,
+ * and how far the dials must rise to clear them, `--dial-lift`.
  */
 export class InventoryScreen {
   private readonly el = document.createElement('aside');
+  private readonly bags = document.createElement('div');
   private readonly row = document.createElement('div');
+  private readonly closeButton = document.createElement('button');
+  private readonly scene: SceneFrame;
+  private readonly glass = new TankGlass();
   private readonly count = document.createElement('span');
   private readonly note = document.createElement('output');
   private readonly drop = document.createElement('div');
@@ -654,6 +732,9 @@ export class InventoryScreen {
   private readonly tillText = document.createElement('b');
   private readonly bill: BillOfSale;
   private shop: ShopFront | null = null;
+  private pump: FuelPump | null = null;
+  private readonly fuelStop: FuelStop;
+  private levelDrawn = 0;
   private readonly holders: HolderWindows;
   /** Kept so the pictures are loaded before the screen first opens. */
   private readonly pictures = ITEM_KINDS.filter((kind) => !isPlace(kind)).map((kind) =>
@@ -665,6 +746,9 @@ export class InventoryScreen {
   private open_ = false;
   private warning = 0;
   private readonly tip = document.createElement('div');
+  /** Says what just happened, beside the last press or release. */
+  private readonly word = document.createElement('output');
+  private touched: Point = { x: 0, y: 0 };
   /** The last press on something that opens, to tell a double-click by. */
   private tap: { bag: number; time: number; x: number; y: number } | null = null;
 
@@ -676,6 +760,11 @@ export class InventoryScreen {
       moved: () => void;
       search: () => void;
       deal: () => void;
+      /** Another part of the place was picked. */
+      go: (scene: SceneKind) => void;
+      pumpNoise: (noise: PumpNoise) => void;
+      /** Something is being filled at the pump, called every frame of it. */
+      pouring: (capacityMl: number, share: number) => void;
     },
   ) {
     ensureStyle();
@@ -685,34 +774,48 @@ export class InventoryScreen {
     this.floor.className = 'mode7-floor';
     this.floor.hidden = true;
     this.slots = [
-      ...COLUMNS.flatMap((slots) => {
-        const column = document.createElement('div');
-        column.className = 'mode7-column';
-        this.row.appendChild(column);
-        return slots.map((spec) => this.buildSlot(spec, column));
-      }),
-      ...slotsNamed('floor').map((spec) => this.buildSlot(spec, this.floor)),
-      ...slotsNamed('shelf', 'counter').map((spec) => this.buildSlot(spec, this.trade)),
+      ...ROW.map((spec) => this.buildSlot(spec, this.row)),
+      this.buildSlot(slotNamed('floor'), this.floor),
+      ...MIDDLE.map((spec) => this.buildSlot(spec, this.trade)),
     ];
     this.trade.className = 'mode7-trade';
     this.trade.hidden = true;
     this.trade.querySelector('header')?.append(this.tillText);
     this.bill = new BillOfSale(on.deal);
-    this.trade.append(this.bill.el);
+    this.bill.el.hidden = true;
+    this.scene = new SceneFrame(on.go);
+    this.scene.middle.append(this.floor, this.trade);
+    this.fuelStop = new FuelStop({
+      itemAt: (x, y) => this.vesselAt(x, y),
+      refusal: (id) => {
+        const why = inventory.pumpRefusal(id);
+        return why && PUMP_REFUSALS[why];
+      },
+      refuse: (id, why) => {
+        this.shake({ at: null, into: id });
+        this.warn(why);
+      },
+      mouth: (id) => this.mouthOf(id),
+      run: (id, dt) => this.runPump(id, dt),
+      hear: on.pumpNoise,
+      changed: () => this.refresh(),
+    });
     this.searchButton.type = 'button';
     this.searchButton.addEventListener('click', on.search);
     this.floor.querySelector('header')?.append(this.searchButton);
     this.drop.className = 'mode7-drop';
     const foot = document.createElement('footer');
-    const close = document.createElement('button');
-    close.type = 'button';
-    close.textContent = 'Done';
-    close.addEventListener('click', on.close);
+    this.closeButton.type = 'button';
+    this.closeButton.addEventListener('click', on.close);
     this.undoButton.type = 'button';
     this.undoButton.textContent = 'Undo';
     this.undoButton.addEventListener('click', this.undo);
-    foot.append(this.note, this.undoButton, this.count, close);
-    this.el.append(this.row, foot, this.floor, this.trade, this.drop, this.ground.el);
+    foot.append(this.note, this.undoButton, this.count, this.closeButton);
+    this.bags.className = 'mode7-bags';
+    this.bags.append(this.row, foot);
+    this.scene.right.append(this.bill.el, this.fuelStop.el);
+    this.el.append(this.scene.el, this.bags, this.glass.el, this.drop, this.ground.el);
+    this.el.append(...this.fuelStop.above);
     loadContentsArt(ITEM_KINDS);
     this.holders = new HolderWindows(this.el, inventory, (item, x, y) =>
       this.buildItem(item, x, y),
@@ -720,8 +823,12 @@ export class InventoryScreen {
     this.note.textContent = HINT;
     this.tip.className = 'mode7-tip';
     this.tip.setAttribute('role', 'tooltip');
-    parent.append(this.el, this.tip);
+    this.word.className = 'mode7-word';
+    parent.append(this.el, this.tip, this.word);
 
+    // Before anything that press or release sets off has something to say.
+    window.addEventListener('pointerdown', this.onTouch, true);
+    window.addEventListener('pointerup', this.onTouch, true);
     this.el.addEventListener('pointerdown', this.onPress);
     window.addEventListener('pointermove', this.onMove);
     window.addEventListener('pointerup', this.onRelease);
@@ -730,6 +837,7 @@ export class InventoryScreen {
     window.addEventListener('contextmenu', this.onContextMenu);
     window.addEventListener('blur', this.cancelHeld);
     window.addEventListener('resize', this.fit);
+    this.setScene(null);
     this.refresh();
   }
 
@@ -764,6 +872,7 @@ export class InventoryScreen {
   open(): void {
     this.open_ = true;
     this.el.classList.add('is-open');
+    this.glass.start();
     this.fit();
     this.refresh();
   }
@@ -772,17 +881,33 @@ export class InventoryScreen {
     this.cancelHeld();
     this.open_ = false;
     this.tap = null;
-    this.say(HINT);
+    this.say(this.hint());
     this.tip.classList.remove('is-on');
     this.el.classList.remove('is-open');
+    this.glass.stop();
     this.parent.style.removeProperty('--inventory-h');
+    this.parent.style.removeProperty('--dial-lift');
+  }
+
+  /** Show where the rider has stopped over the bags, or nothing on the road. */
+  setScene(view: SceneView | null): void {
+    this.cancelHeld();
+    this.scene.show(view);
+    this.el.classList.toggle('has-scene', view !== null);
+    this.closeButton.textContent = view ? 'Ride on' : 'Done';
+    this.fit();
+  }
+
+  /** Go to the next part of the place. Not with something in hand. */
+  stepScene(by: 1 | -1): boolean {
+    return !this.held && !this.fuelStop.inHand && this.scene.step(by);
   }
 
   /** Show the floor underfoot and whether there is more to find on it. Null for no floor. */
-  setPlace(place: { name: string; more: boolean } | null): void {
+  setPlace(place: { more: boolean; outdoors: boolean } | null): void {
     this.floor.hidden = place === null;
     if (!place) return;
-    this.floor.dataset['name'] = place.name;
+    this.floor.classList.toggle('is-outdoors', place.outdoors);
     this.searchButton.disabled = !place.more;
     this.searchButton.textContent = place.more ? 'Search' : 'Nothing more';
     this.refresh();
@@ -791,8 +916,64 @@ export class InventoryScreen {
   /** Show a shop's shelf and counter, or put them away. */
   setShop(shop: ShopFront | null): void {
     this.shop = shop;
-    this.trade.hidden = shop === null;
+    this.trade.hidden = this.bill.el.hidden = shop === null;
     if (shop) this.refresh();
+  }
+
+  /** Stand at a pump, or walk away from it. */
+  setPump(pump: FuelPump | null): void {
+    this.pump = pump;
+    this.say(this.hint());
+    if (pump) this.refresh();
+    this.showPump();
+  }
+
+  private showPump(): void {
+    const { pump, inventory } = this;
+    this.fuelStop.show(pump && { pump, money: inventory.money });
+  }
+
+  /** The container under a point. Anywhere in its slot will do for the tank. */
+  private vesselAt(x: number, y: number): number | null {
+    const under = document.elementFromPoint(x, y);
+    if (!under || !this.el.contains(under)) return null;
+    const own = under.closest<HTMLElement>('.mode7-item[data-item]')?.dataset['item'];
+    const item = under.closest('[data-slot="tank"]')
+      ? this.inventory.inSlot('tank')
+      : this.inventory.get(Number(own ?? -1));
+    return item && isContainer(item.kind) ? item.id : null;
+  }
+
+  private mouthOf(id: number): Point | null {
+    const item = this.inventory.get(id);
+    const el = this.itemEl(id);
+    if (!item || !el || this.held?.id === id) return null;
+    const box = el.getBoundingClientRect();
+    const { turn, flipped } = poseOf(item);
+    const [x, y] = MOUTHS[item.kind] ?? [0.5, 0.06];
+    // Lying down, it goes in at whatever is on top.
+    const [u, v] = turn === 0 ? [flipped ? 1 - x : x, y] : [0.5, 0.06];
+    return { x: box.left + box.width * u, y: box.top + box.height * v };
+  }
+
+  private runPump(id: number, dt: number): boolean {
+    const { pump } = this;
+    if (!pump) return false;
+    const rung = Math.floor(pump.paid / BELL_CENTS);
+    const more = pump.run(this.inventory, id, dt);
+    if (Math.floor(pump.paid / BELL_CENTS) > rung) this.on.pumpNoise('bell');
+    const now = performance.now();
+    const item = this.inventory.get(id);
+    const { capacityMl } = ITEMS[item?.kind ?? 'gasTank'];
+    if (more && item && capacityMl) this.on.pouring(capacityMl, volume(item.fill) / capacityMl);
+    const el = this.itemEl(id);
+    if (more && item && el && now - this.levelDrawn > LEVEL_MS) {
+      this.levelDrawn = now;
+      this.draw(el, item, poseOf(item));
+      this.showPump();
+      this.showCount();
+    }
+    return more;
   }
 
   /** What the things on the counter come to. */
@@ -803,7 +984,8 @@ export class InventoryScreen {
 
   /** Say how a deal went. */
   showDeal(done: boolean): void {
-    this.warn(done ? 'Deal.' : 'No room in your bags for all of that.');
+    if (done && this.scene.attended) this.scene.say(THANKS);
+    else this.warn(done ? 'Deal.' : 'No room in your bags for all of that.');
   }
 
   /** Point out something just turned up, or say why nothing was. */
@@ -845,7 +1027,7 @@ export class InventoryScreen {
 
   /** Put what is in hand back, or close the window in front. False when there is neither. */
   putBack(): boolean {
-    if (!this.held) return this.holders.closeTop();
+    if (!this.held) return this.fuelStop.putBack() || this.holders.closeTop();
     this.cancelHeld();
     return true;
   }
@@ -854,19 +1036,31 @@ export class InventoryScreen {
   refresh(): void {
     if (this.held && !this.inventory.list().some((i) => i.id === this.held?.id)) this.cancelHeld();
     for (const view of this.slots) this.fillSlot(view);
+    this.fillGlass();
     this.holders.refresh();
     if (this.shop) {
       this.tillText.textContent = `Till ${dollars(this.shop.till)}`;
       this.bill.show(this.currentBill(), this.inventory.money, this.shop.till);
     }
-    const { used, total } = this.inventory.squares();
+    if (this.pump) this.showPump();
     this.undoButton.hidden = !this.inventory.canUndo();
-    this.count.textContent = `${dollars(this.inventory.money)}  ·  ${used} of ${total} squares`;
+    this.showCount();
+  }
+
+  private showCount(): void {
+    const { used, total } = this.inventory.squares();
+    const room = `${used} of ${total} squares`;
+    // At a shop or a pump the money is shown there instead.
+    const elsewhere = this.shop !== null || this.pump !== null;
+    this.count.textContent = elsewhere ? room : `${dollars(this.inventory.money)}  ·  ${room}`;
   }
 
   destroy(): void {
     this.close();
+    this.fuelStop.show(null);
     this.pictures.length = 0;
+    window.removeEventListener('pointerdown', this.onTouch, true);
+    window.removeEventListener('pointerup', this.onTouch, true);
     window.removeEventListener('pointermove', this.onMove);
     window.removeEventListener('pointerup', this.onRelease);
     window.removeEventListener('pointercancel', this.cancelHeld);
@@ -875,6 +1069,7 @@ export class InventoryScreen {
     window.removeEventListener('blur', this.cancelHeld);
     window.removeEventListener('resize', this.fit);
     this.tip.remove();
+    this.word.remove();
     this.el.remove();
   }
 
@@ -885,9 +1080,11 @@ export class InventoryScreen {
     const grids = item ? gridsOf(item.kind) : [];
     const open = grids.length > 0 && item?.open === true;
     const isRoom = !!item && isPlace(item.kind);
-    const named = { floor: this.floor.dataset['name'], shelf: this.shop?.name };
+    const outdoors = spec.id === 'floor' && this.floor.classList.contains('is-outdoors');
     title.textContent = isRoom
-      ? ((spec.id in named ? named[spec.id as keyof typeof named] : null) ?? spec.label)
+      ? outdoors
+        ? 'Ground'
+        : spec.label
       : item
         ? ITEMS[item.kind].name
         : spec.label;
@@ -896,6 +1093,8 @@ export class InventoryScreen {
     toggle.setAttribute('aria-expanded', String(open));
     toggle.setAttribute('aria-label', `${open ? 'Close' : 'Open'} ${title.textContent}`);
     // An open bag has no picture to take hold of, so its name bar serves.
+    const wanted = open && !isRoom && !!this.shop && shopBuys(this.shop.kind, item.kind);
+    head.classList.toggle('is-wanted', wanted);
     head.classList.toggle('is-handle', !!item && !ITEMS[item.kind].fixed);
     if (item && !isRoom) head.dataset['item'] = String(item.id);
     else delete head.dataset['item'];
@@ -935,6 +1134,23 @@ export class InventoryScreen {
     }
   }
 
+  private fillGlass(): void {
+    const tank = this.inventory.inSlot('tank');
+    if (!tank) return;
+    const { el } = this.glass;
+    this.glass.show(tank);
+    el.setAttribute('aria-label', describe(tank, this.dealings()));
+    el.classList.toggle('is-usable', this.canUseOn(tank));
+  }
+
+  /** Whether what is in hand would do something to it. */
+  private canUseOn(item: InventoryItem): boolean {
+    if (this.fuelStop.inHand) return this.inventory.pumpRefusal(item.id) === null;
+    const tool = this.held && ITEMS[this.held.kind].use ? this.held.id : null;
+    const use = tool === null ? null : this.inventory.using(tool, item.id);
+    return use !== null && !use.refusal;
+  }
+
   private buildItem(item: InventoryItem, x: number, y: number): HTMLElement {
     const pose = poseOf(item);
     const el = document.createElement('div');
@@ -947,26 +1163,17 @@ export class InventoryScreen {
     clip(el, item.kind, pose);
     this.draw(el, item, pose);
     el.classList.toggle('is-lifted', this.held?.id === item.id);
-    const tool = this.held && ITEMS[this.held.kind].use ? this.held.id : null;
-    const use = tool === null ? null : this.inventory.using(tool, item.id);
-    el.classList.toggle('is-usable', use !== null && !use.refusal);
+    el.classList.toggle('is-usable', this.canUseOn(item));
     return el;
   }
 
   private draw(el: HTMLElement, item: InventoryItem, pose: Pose, after?: InventoryItem): void {
-    drawItem(el, item, pose, { money: this.inventory.money, ...(after && { after }) });
+    if (el === this.glass.el) this.glass.show(item, after);
+    else drawItem(el, item, pose, { ...this.dealings(), ...(after && { after }) });
   }
 
   private dealings(): Dealings {
     return { money: this.inventory.money, shop: this.shop?.kind ?? null };
-  }
-
-  /** Whether the shelf, counter and bill fit over the row. */
-  private tradeFits(width: number, height: number): boolean {
-    return (
-      this.trade.offsetWidth + MARGIN * 2 <= width &&
-      this.el.offsetHeight + this.trade.offsetHeight + MARGIN * 3 <= height
-    );
   }
 
   /** Size the squares to the window. Call when the space beside the debug panel changes too. */
@@ -976,13 +1183,22 @@ export class InventoryScreen {
     const [width, height] = [this.parent.clientWidth - dev, this.parent.clientHeight];
     const layout = rowLayout(width, height, window.devicePixelRatio);
     let { cell } = layout;
+    const room = width - GUTTER * 2;
+    if (this.el.classList.contains('has-scene')) {
+      while (cell > CELL.min && !this.scene.fits(middleW(cell), room)) cell--;
+    }
     this.el.classList.toggle('is-split', layout.split);
     this.el.style.setProperty('--cell', `${cell}px`);
-    while (this.shop && cell > CELL.min && !this.tradeFits(width, height)) {
-      this.el.style.setProperty('--cell', `${--cell}px`);
-    }
     this.cell = cell;
-    this.parent.style.setProperty('--inventory-h', `${this.el.offsetHeight + MARGIN}px`);
+    const bagsH = this.bags.offsetHeight + MARGIN;
+    this.parent.style.setProperty('--inventory-h', `${bagsH}px`);
+    // Beside the bags where they fit, else up on the frame's top corners.
+    const beside = (width - this.bags.offsetWidth) / 2 >= GUTTER;
+    const lift = beside ? 0 : bagsH - DIAL_MARGIN - RIM;
+    this.parent.style.setProperty('--dial-lift', `${lift}px`);
+    const above = { w: room, h: height - bagsH - MARGIN * 2 };
+    this.scene.fit(middleW(cell), middleH(cell), above, this.bags.offsetWidth);
+    this.fuelStop.fit(middleH(cell));
     this.holders.fit();
     if (this.held) {
       this.dressHeld(this.held);
@@ -990,15 +1206,24 @@ export class InventoryScreen {
     }
   };
 
+  private hint(): string {
+    return this.pump ? PUMP_HINT : HINT;
+  }
+
   private say(text: string): void {
     window.clearTimeout(this.warning);
     this.warning = 0;
+    this.word.classList.remove('is-on');
     this.note.textContent = text;
   }
 
   private warn(text: string): void {
-    this.say(text);
-    this.warning = window.setTimeout(() => this.say(this.held ? HELD_HINT : HINT), WARN_MS);
+    this.say(this.held ? HELD_HINT : this.hint());
+    this.word.textContent = text;
+    this.word.classList.add('is-on');
+    this.tip.classList.remove('is-on');
+    this.putBeside(this.word, this.touched);
+    this.warning = window.setTimeout(() => this.word.classList.remove('is-on'), WARN_MS);
   }
 
   private toggle(item: InventoryItem, near?: DOMRect): void {
@@ -1008,7 +1233,7 @@ export class InventoryScreen {
     } else {
       this.inventory.setOpen(item.id, !item.open);
     }
-    this.say(HINT);
+    this.say(this.hint());
     this.refresh();
   }
 
@@ -1017,8 +1242,9 @@ export class InventoryScreen {
     const over = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-item]') : null;
     const item =
       over && this.el.contains(over) ? this.inventory.get(Number(over.dataset['item'])) : undefined;
-    this.tip.classList.toggle('is-on', !!item && !this.held);
-    if (!item || this.held) return;
+    const quiet = !item || !!this.held || this.word.classList.contains('is-on');
+    this.tip.classList.toggle('is-on', !quiet);
+    if (!item || quiet) return;
     const name = document.createElement('b');
     name.textContent = ITEMS[item.kind].name;
     const about = document.createElement('dl');
@@ -1029,11 +1255,15 @@ export class InventoryScreen {
       about.append(dt, dd);
     }
     this.tip.replaceChildren(name, about);
-    const { offsetWidth: w, offsetHeight: h } = this.tip;
-    const right = e.clientX + TIP_GAP;
-    const left = right + w + TIP_GAP > window.innerWidth ? e.clientX - TIP_GAP - w : right;
-    const top = Math.max(TIP_GAP, e.clientY - TIP_GAP - h);
-    this.tip.style.transform = `translate(${Math.round(Math.max(0, left))}px, ${Math.round(top)}px)`;
+    this.putBeside(this.tip, { x: e.clientX, y: e.clientY });
+  }
+
+  private putBeside(el: HTMLElement, { x, y }: Point): void {
+    const { offsetWidth: w, offsetHeight: h } = el;
+    const right = x + TIP_GAP;
+    const left = right + w + TIP_GAP > window.innerWidth ? x - TIP_GAP - w : right;
+    const top = Math.max(TIP_GAP, y - TIP_GAP - h);
+    el.style.transform = `translate(${Math.round(Math.max(0, left))}px, ${Math.round(top)}px)`;
   }
 
   /**
@@ -1065,6 +1295,10 @@ export class InventoryScreen {
     return null;
   }
 
+  private readonly onTouch = (e: PointerEvent): void => {
+    this.touched = { x: e.clientX, y: e.clientY };
+  };
+
   private readonly onPress = (e: PointerEvent): void => {
     if (e.button !== 0 || !(e.target instanceof Element) || e.target.closest('button')) return;
     const opens = this.doublePress(e, e.target);
@@ -1075,7 +1309,7 @@ export class InventoryScreen {
       this.toggle(opens, near);
       return;
     }
-    if (this.held) return;
+    if (this.held || this.fuelStop.inHand) return;
     this.holders.press(e, e.target);
     const target = e.target.closest('[data-item]');
     if (!(target instanceof HTMLElement)) return;
@@ -1123,6 +1357,11 @@ export class InventoryScreen {
 
   private readonly onMove = (e: PointerEvent): void => {
     if (!this.open_ || this.holders.drag(e)) return;
+    this.fuelStop.onMove(e);
+    if (this.fuelStop.inHand) {
+      this.tip.classList.remove('is-on');
+      return;
+    }
     this.showTip(e);
     if (!this.held) return;
     this.pointer = { x: e.clientX, y: e.clientY };
@@ -1133,6 +1372,7 @@ export class InventoryScreen {
 
   private readonly onRelease = (e: PointerEvent): void => {
     this.holders.release();
+    this.fuelStop.onRelease(e);
     const held = this.held;
     if (!held || e.button !== 0) return;
     this.pointer = { x: e.clientX, y: e.clientY };
@@ -1182,7 +1422,7 @@ export class InventoryScreen {
   }
 
   /** What turned the item away shakes its head. */
-  private shake({ at, into }: DropSpot): void {
+  private shake({ at, into }: Pick<DropSpot, 'at' | 'into'>): void {
     const el = this.itemEl(into ?? (at && !isSlot(at) ? at.bag : -1));
     if (!el) return;
     el.classList.remove('is-refusing');
@@ -1207,6 +1447,7 @@ export class InventoryScreen {
 
   private readonly cancelHeld = (): void => {
     this.holders.release();
+    if (this.fuelStop.inHand) this.fuelStop.putBack();
     if (this.held) this.letGo();
   };
 
@@ -1217,7 +1458,7 @@ export class InventoryScreen {
     this.held = null;
     this.drop.classList.remove('is-on');
     document.body.classList.remove('mode7-inventory-grabbing');
-    this.say(HINT);
+    this.say(this.hint());
     this.refresh();
   }
 
@@ -1245,6 +1486,13 @@ export class InventoryScreen {
         y: (r.top - rect.top) / this.cell,
       };
     });
+    const glass = this.glass.el.getBoundingClientRect();
+    const tank: SlotBox = {
+      slot: 'tank',
+      x: (glass.left - rect.left) / this.cell,
+      y: (glass.top - rect.top) / this.cell,
+      size: { w: glass.width / this.cell, h: glass.height / this.cell },
+    };
     const left = (this.pointer.x - rect.left) / this.cell - held.grip.x;
     const top = (this.pointer.y - rect.top) / this.cell - held.grip.y;
     const pointer = { x: left + held.grip.x, y: top + held.grip.y };
@@ -1253,7 +1501,7 @@ export class InventoryScreen {
       held,
       left,
       top,
-      boxes,
+      [tank, ...boxes],
       this.holders.boxes(rect, this.cell),
       pointer,
     );
@@ -1275,7 +1523,9 @@ export class InventoryScreen {
       const row = this.row.getBoundingClientRect();
       const { w, h } = footprint(held.kind, held.pose);
       const above = row.top + (spot.box.y - h) * this.cell - GAP;
-      held.el.style.left = `${row.left + (spot.box.x + (spot.box.w - w) / 2) * this.cell}px`;
+      const over = row.left + (spot.box.x + (spot.box.w - w) / 2) * this.cell;
+      const most = window.innerWidth - w * this.cell - MARGIN;
+      held.el.style.left = `${Math.max(MARGIN, Math.min(most, over))}px`;
       held.el.style.top = `${Math.max(MARGIN, above)}px`;
     }
     // A tint would spoil the colour of the mixture being shown.
@@ -1290,8 +1540,10 @@ export class InventoryScreen {
   /** Light up the squares of what is under it, or those it would cover itself. */
   private markDrop(held: Held, { at, into, box }: DropSpot): void {
     const target = into === null ? undefined : this.inventory.get(into);
+    const round = target?.id === this.inventory.inSlot('tank')?.id;
+    this.drop.classList.toggle('is-round', target !== undefined && round);
     const { w, h } = footprint(held.kind, held.pose);
-    if (target) markSquares(this.drop, squaresOf(target.kind, poseOf(target)));
+    if (target && !round) markSquares(this.drop, squaresOf(target.kind, poseOf(target)));
     else if (at && !isSlot(at) && box.w === w && box.h === h) {
       markSquares(this.drop, squaresOf(held.kind, held.pose));
     } else {

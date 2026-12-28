@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Inventory, type Placement } from '../src/inventory/inventory.ts';
+import { cents, dollars, priceTag } from '../src/inventory/money.ts';
 import { ITEMS, ITEM_KINDS, type ItemKind } from '../src/inventory/items.ts';
 import {
   billOf,
@@ -89,15 +90,28 @@ describe('prices', () => {
       [{ kind: 'harmonica', ...FILL }],
       0.15,
     );
-    expect(bill.bought).toContainEqual({ kind: 'mug', count: 2, dollars: 8 });
-    // 63 dollars of goods, 9.45 of markup.
-    expect(bill.markup.dollars).toBe(9);
-    expect(bill.total).toBe(63 + 9 - 18);
+    expect(bill.bought).toContainEqual({ kind: 'mug', count: 2, cents: 770 });
+    // $62.65 of goods, and 9.3975 of markup, to the nearest cent.
+    expect(bill.markup.cents).toBe(940);
+    expect(bill.total).toBe(6265 + 940 - 1795);
   });
 
   it('can be bent by the markup, which starts at 15%', () => {
     for (const shop of SHOPS) expect(markupAt(shop)).toBe(0.15);
-    expect(billOf([{ kind: 'backpack', ...FILL }], [], 0.5).total).toBe(83);
+    expect(billOf([{ kind: 'backpack', ...FILL }], [], 0.5).total).toBe(8243);
+  });
+
+  it('mark up even the cheapest thing', () => {
+    expect(billOf([{ kind: 'corn', ...FILL }], [], markupAt('produce')).total).toBe(29);
+  });
+
+  it('are written as money', () => {
+    expect([5, 1250, 123440].map(dollars)).toEqual(['$0.05', '$12.50', '$1,234.40']);
+    expect([35, 100].map(priceTag)).toEqual(['35¢', '$1.00']);
+    for (const kind of ITEM_KINDS) {
+      const { price = 0 } = ITEMS[kind];
+      expect(cents(price) / 100, kind).toBe(price);
+    }
   });
 });
 
@@ -128,7 +142,7 @@ describe('over the counter', () => {
     inv = new Inventory();
     inv.add('jacket');
     inv.add('gasTank');
-    inv.setMoney(40);
+    inv.setMoney(4000);
     shelf = inv.arrive('shelf');
     counter = inv.arrive('counter');
     inv.dealWith((kind) => shopBuys('junk', kind));
@@ -172,9 +186,9 @@ describe('over the counter', () => {
     inv.move(cup, on(counter, 4));
     const { bought, sold } = inv.staged();
     const { total } = billOf(bought, sold, 0.15);
-    expect(total).toBe(4 + 1 - 3);
+    expect(total).toBe(350 + 53 - 225);
     expect(inv.settle(total)).toBe(true);
-    expect(inv.money).toBe(38);
+    expect(inv.money).toBe(4000 - 178);
     expect(inv.contents(counter)).toHaveLength(0);
     expect(inv.get(cup)?.forSale).toBe(false);
     expect(inv.contents(shelf).map((i) => i.id)).toContain(lighter);
@@ -184,13 +198,13 @@ describe('over the counter', () => {
 
   it('changes nothing when the money or the room runs out', () => {
     inv.move(onShelf('teacup'), on(counter));
-    expect(inv.settle(41)).toBe(false);
+    expect(inv.settle(4001)).toBe(false);
     while (inv.add('letter')) void 0;
     while (inv.add('lighter')) void 0;
     const before = inv.list();
     expect(inv.settle(5)).toBe(false);
     expect(inv.list()).toEqual(before);
-    expect(inv.money).toBe(40);
+    expect(inv.money).toBe(4000);
   });
 
   it('can carry goods home in a bag bought with them', () => {
@@ -198,7 +212,8 @@ describe('over the counter', () => {
     while (inv.add('lighter')) void 0;
     const [cup, backpack] = [onShelf('teacup'), onShelf('backpack')];
     inv.move(cup, on(counter));
-    inv.move(backpack, on(counter, 5));
+    // On its side: the counter is not as tall as a backpack.
+    inv.move(backpack, { bag: counter, grid: 0, x: 5, y: 0, turn: 1, flipped: false });
     expect(inv.settle(0)).toBe(true);
     expect(inv.get(backpack)?.at).toEqual({ slot: 'backpack' });
     expect(inv.get(cup)?.at).toMatchObject({ bag: backpack });
@@ -256,9 +271,9 @@ describe('the money clip', () => {
     inv.add('jacket');
     const clip = inv.add('cash');
     if (!clip) throw new Error('no room');
-    inv.setMoney(1234.4);
+    inv.setMoney(123440.4);
     const about = itemDetails(clip, { money: inv.money, shop: null });
-    expect(about).toEqual([['Money', '$1,234']]);
+    expect(about).toEqual([['Money', '$1,234.40']]);
     inv.setMoney(-5);
     expect(inv.money).toBe(0);
   });

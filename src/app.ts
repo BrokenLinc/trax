@@ -16,6 +16,7 @@ import {
   sampleDayNight,
   wrapDayTime,
   type DayNightSample,
+  type DayColor,
 } from './render/dayNight.ts';
 import { PixelPass } from './render/pixelPass.ts';
 import { SpriteLayer } from './render/spriteLayer.ts';
@@ -29,7 +30,6 @@ import {
   type PoiStop,
   type PointOfInterest,
 } from './world/pointsOfInterest.ts';
-import { LocationWindow } from './ui/locationWindow.ts';
 import { InventoryScreen } from './ui/inventoryScreen.ts';
 import { findsAt } from './inventory/scavenge.ts';
 import {
@@ -44,7 +44,13 @@ import { Inventory, type InventoryItem, type Loot } from './inventory/inventory.
 import { browserOpenMemory } from './inventory/openMemory.ts';
 import { STARTING_ITEMS, type ItemKind } from './inventory/items.ts';
 import { getForestTuning } from './render/forestField.ts';
-import { buildingsInRange, getBuildingSpawn, hasPumps, isAbandoned } from './world/buildings.ts';
+import {
+  buildingsInRange,
+  getBuildingSpawn,
+  hasPumps,
+  isAbandoned,
+  isWreck,
+} from './world/buildings.ts';
 import { DEFAULT_HEADLIGHT, applyHeadlight, type HeadlightParams } from './render/headlight.ts';
 import { WaterPlane } from './render/waterPlane.ts';
 import { getWaterline } from './world/waterline.ts';
@@ -68,13 +74,18 @@ import {
   type PullIn,
   type PullInCueParams,
 } from './player/pullIn.ts';
-import { DEFAULT_FUEL, FuelMeter, PUMP_ML_PER_SEC, type FuelParams } from './player/fuel.ts';
-import { FuelGauge } from './ui/fuelGauge.ts';
+import { FuelPump, pumpPricePerL } from './inventory/fuelPump.ts';
+import { DEFAULT_FUEL, FuelMeter, type FuelParams } from './player/fuel.ts';
+import { dressPointer, hidePointer } from './ui/cursor.ts';
+import { FuelDial } from './ui/fuelDial.ts';
 import { MoneyGauge } from './ui/moneyGauge.ts';
+import { scenesAt, type SceneKind } from './ui/scenes.ts';
+import { SpeedDial } from './ui/speedDial.ts';
 import { PullInHud } from './ui/pullInHud.ts';
 import { PullInPath } from './render/pullInPath.ts';
 import { latticeHeight } from './render/pullOffDecal.ts';
 import { CueSound } from './audio/cueSound.ts';
+import { PumpSound } from './audio/pumpSound.ts';
 import { GravelSound } from './audio/gravelSound.ts';
 import { DustLayer } from './render/dust.ts';
 import { DEFAULT_DIRT, dirtUnder, type DirtParams } from './world/road.ts';
@@ -158,7 +169,7 @@ interface Shop {
   kind: ShopKind;
   shelf: number;
   counter: number;
-  /** Dollars left to spend. */
+  /** Cents left to spend. */
   till: number;
 }
 
@@ -220,16 +231,17 @@ export class App {
   private readonly poiParams: PoiParams = { ...DEFAULT_POI };
   private readonly pois: PoiOverlay;
   private readonly actionInput = new ActionInput();
-  private readonly locationWindow: LocationWindow;
   private readonly inventory = new Inventory(browserOpenMemory());
   private readonly inventoryScreen: InventoryScreen;
   private readonly fuelParams: FuelParams = { ...DEFAULT_FUEL };
   private readonly fuelMeter = new FuelMeter();
-  private readonly fuelGauge: FuelGauge;
+  private readonly speedDial: SpeedDial;
+  private readonly fuelDial: FuelDial;
   private readonly moneyGauge: MoneyGauge;
   /** By seed and place, like the searches. */
   private readonly shops = new Map<string, Shop>();
-  private pumping = false;
+  /** The pump the rider is standing at. */
+  private pump: FuelPump | null = null;
   /** By seed and place, so a place already picked over stays that way. */
   private readonly searches = new Map<string, Search>();
   private readonly pullInCues: PullInCueParams = { ...DEFAULT_PULL_IN_CUES };
@@ -239,6 +251,7 @@ export class App {
   private readonly dirtParams: DirtParams = { ...DEFAULT_DIRT };
   private readonly dust: DustLayer;
   private readonly gravelSound: GravelSound | null;
+  private readonly pumpSound: PumpSound | null;
   private visit: Visit | null = null;
   /** 0 straight ahead, 1 fully turned; the side is kept so it can ease back. */
   private readonly turn = { amount: 0, side: 1 };
@@ -322,12 +335,7 @@ export class App {
     this.cueSound = opts.headless ? null : new CueSound();
     this.dust = new DustLayer(this.terrain.mesh, this.terrain);
     this.gravelSound = opts.headless ? null : new GravelSound();
-    this.locationWindow = new LocationWindow(this.container, {
-      leave: () => this.endVisit(),
-      search: () => this.setInventoryOpen(true),
-      trade: () => this.setInventoryOpen(true),
-      pump: () => this.togglePump(),
-    });
+    this.pumpSound = opts.headless ? null : new PumpSound();
     for (const kind of STARTING_ITEMS) this.inventory.add(kind);
     this.inventory.setMoney(STARTING_MONEY);
     this.inventoryScreen = new InventoryScreen(this.container, this.inventory, {
@@ -335,8 +343,14 @@ export class App {
       moved: () => this.wearInventory(),
       search: () => this.searchHere(),
       deal: () => this.makeDeal(),
+      go: (scene) => this.enterScene(scene),
+      pumpNoise: (noise) => this.pumpSound?.play(noise, this.fuelParams.pumpVolume),
+      pouring: (capacityMl, share) =>
+        this.pumpSound?.pour(capacityMl, share, this.fuelParams.pumpVolume),
     });
-    this.fuelGauge = new FuelGauge(this.container);
+    dressPointer(this.container);
+    this.speedDial = new SpeedDial(this.container);
+    this.fuelDial = new FuelDial(this.container);
     this.moneyGauge = new MoneyGauge(this.container);
     this.hud = opts.headless ? null : new Hud(this.container);
     this.keys = opts.headless
@@ -376,8 +390,8 @@ export class App {
           dirt: this.dirtParams,
           fuel: this.fuelParams,
           onFuel: (share) => this.setFuel(share),
-          onMoney: (dollars) => {
-            this.inventory.setMoney(dollars);
+          onMoney: (amount) => {
+            this.inventory.setMoney(amount);
             this.inventoryScreen.refresh();
           },
           riderMotion: this.playerMesh.getMotion(),
@@ -424,7 +438,8 @@ export class App {
       const dt = Math.min(0.1, (t - this.lastTimeMs) / 1000);
       this.lastTimeMs = t;
       this.pollGamepads();
-      if (!this.paused && !this.inventoryScreen.isOpen()) this.simulate(dt);
+      // At a stop the world goes on around the parked bike, however long it takes.
+      if (!this.paused && (this.isParked() || !this.inventoryScreen.isOpen())) this.simulate(dt);
       else this.refreshOverlays();
       this.render();
       this.updateFps(dt);
@@ -455,10 +470,11 @@ export class App {
     this.pullInPath.dispose();
     this.cueSound?.dispose();
     this.gravelSound?.dispose();
+    this.pumpSound?.dispose();
     this.dust.dispose();
-    this.locationWindow.destroy();
     this.inventoryScreen.destroy();
-    this.fuelGauge.destroy();
+    this.speedDial.destroy();
+    this.fuelDial.destroy();
     this.moneyGauge.destroy();
     this.hud?.destroy();
     this.keys?.destroy();
@@ -540,10 +556,14 @@ export class App {
    * is at. On the way in it hands the bike back, if set to.
    */
   interact(): void {
-    if (this.paused || this.inventoryScreen.isOpen()) return;
+    if (this.paused) return;
+    if (this.isParked()) {
+      this.endVisit();
+      return;
+    }
+    if (this.inventoryScreen.isOpen()) return;
     if (this.visit) {
-      if (!this.visit.plan) this.endVisit();
-      else if (this.pullInCues.cancelWithAction && this.visit.elapsed >= CANCEL_GRACE_SEC) {
+      if (this.pullInCues.cancelWithAction && this.visit.elapsed >= CANCEL_GRACE_SEC) {
         this.cancelPullIn();
       }
       return;
@@ -903,7 +923,7 @@ export class App {
     visit.plan = null;
     visit.progress = 1;
     this.pullInPath.hide();
-    this.openLocation(visit.poi);
+    this.setInventoryOpen(true);
   }
 
   private ridingKeys(): RidingKeys {
@@ -961,26 +981,49 @@ export class App {
     const key = `${seed}|${visit.poi.id}`;
     const known = this.searches.get(key);
     if (known) return known;
-    const { loot, rng } = findsAt(seed, visit.poi.id);
+    const { loot, rng } = findsAt(
+      seed,
+      visit.poi.id,
+      visit.poi.kind,
+      this.inventory.hasHad('backpack'),
+    );
     const search = { floor: this.inventory.arrive('floor'), hidden: loot, rng };
     this.searches.set(key, search);
     return search;
   }
 
-  /** Put the floor of the place being visited underfoot while the bags are open there. */
-  private stepInside(): void {
-    this.enterShop();
+  /** Stopped at a place, rather than riding or on the way in. */
+  private isParked(): boolean {
+    return this.visit !== null && !this.visit.plan;
+  }
+
+  /** Go to a part of the place the bike is stopped at. */
+  private enterScene(scene: SceneKind): void {
+    if (!this.visit || this.visit.plan) return;
+    this.stepOutside();
+    const { kind, name } = this.visit.poi;
+    if (scene === 'pump') this.enterPump();
+    else if (scene === 'counter') this.enterShop();
+    else if (scene === 'search') this.enterSearch();
+    const { skyTop, skyLow, lamps } = sampleDayNight(this.day.timeOfDay);
+    const light = { skyTop: cssColor(skyTop), skyLow: cssColor(skyLow), lamps };
+    this.inventoryScreen.setScene({ place: kind, name, scene, light });
+  }
+
+  /** Put the floor of the place being visited underfoot. */
+  private enterSearch(): void {
     const search = this.searchOf(this.visit);
     if (!search || !this.visit) return;
-    this.locationWindow.close();
     this.inventory.arrive('floor', search.floor);
     this.inventoryScreen.setPlace({
-      name: this.visit.poi.name,
       more: search.hidden.length > 0,
+      outdoors: isWreck(this.visit.poi.kind),
     });
   }
 
   private stepOutside(): void {
+    this.inventoryScreen.setScene(null);
+    this.leavePump();
     this.inventory.leave('floor');
     this.inventoryScreen.setPlace(null);
     this.inventory.clearCounter();
@@ -1013,7 +1056,6 @@ export class App {
   private enterShop(): void {
     const shop = this.shopOf(this.visit);
     if (!shop) return;
-    this.locationWindow.close();
     this.inventory.arrive('shelf', shop.shelf);
     this.inventory.arrive('counter', shop.counter);
     this.inventory.dealWith((kind) => shopBuys(shop.kind, kind));
@@ -1021,8 +1063,7 @@ export class App {
   }
 
   private showShop({ kind, till }: Shop): void {
-    const name = this.visit?.poi.name ?? '';
-    this.inventoryScreen.setShop({ name, kind, till, markup: markupAt(kind) });
+    this.inventoryScreen.setShop({ kind, till, markup: markupAt(kind) });
   }
 
   private makeDeal(): void {
@@ -1045,35 +1086,26 @@ export class App {
     const found = this.inventory.unearth(next, search.rng);
     if (found) search.hidden.shift();
     this.inventoryScreen.setPlace({
-      name: this.visit.poi.name,
       more: search.hidden.length > 0,
+      outdoors: isWreck(this.visit.poi.kind),
     });
     this.inventoryScreen.showFind(found);
   }
 
-  private openLocation(poi: PointOfInterest): void {
-    this.locationWindow.open(poi, {
-      search: isAbandoned(poi.kind),
-      trade: isShop(poi.kind),
-      pump: hasPumps(poi.kind),
-    });
-    this.locationWindow.showTank(this.fuelLevel(), this.pumping);
+  private enterPump(): void {
+    const shop = this.shopOf(this.visit);
+    if (!shop || !hasPumps(shop.kind)) return;
+    this.pump = new FuelPump(pumpPricePerL(markupAt(shop.kind)));
+    this.inventoryScreen.setPump(this.pump);
   }
 
-  private togglePump(): void {
-    const { visit } = this;
-    if (!visit || visit.plan || !hasPumps(visit.poi.kind)) return;
-    this.pumping = !this.pumping && this.fuelLevel() < 1;
-    this.locationWindow.showTank(this.fuelLevel(), this.pumping);
-  }
-
-  private stepPump(dt: number): void {
-    if (!this.pumping || dt <= 0) return;
-    const { ml, capacityMl } = this.inventory.fuel();
-    this.inventory.setFuel((ml + PUMP_ML_PER_SEC * dt) / capacityMl);
-    const level = this.fuelLevel();
-    if (level >= 1) this.pumping = false;
-    this.locationWindow.showTank(level, this.pumping);
+  /** Hang up, with the garage richer by what was pumped. */
+  private leavePump(): void {
+    if (!this.pump) return;
+    const shop = this.shopOf(this.visit);
+    if (shop) shop.till += this.pump.paid;
+    this.pump = null;
+    this.inventoryScreen.setPump(null);
   }
 
   private fuelLevel(): number {
@@ -1093,17 +1125,17 @@ export class App {
 
   private burnFuel(rows: number): void {
     const { ml, capacityMl } = this.inventory.fuel();
-    if (ml <= 0) return;
+    if (ml <= 0 || rows === 0) return;
     const metres = Math.abs(rows) * this.terrain.getParams().rowSpacing;
     this.inventory.burnFuel(this.fuelMeter.burn(metres, capacityMl, this.fuelParams));
   }
 
   private endVisit(): void {
+    const wasParked = this.isParked();
     this.stepOutside();
-    this.pumping = false;
     this.visit = null;
     this.pullInPath.hide();
-    this.locationWindow.close();
+    if (wasParked) this.setInventoryOpen(false);
   }
 
   private pollGamepads(): void {
@@ -1112,10 +1144,7 @@ export class App {
     const pressed = this.actionInput.poll(navigator.getGamepads());
     if (pressed.back && this.inventoryScreen.isOpen()) this.setInventoryOpen(false);
     else if (pressed.action) this.interact();
-    else if (pressed.back && this.visit && !this.paused) {
-      if (this.visit.plan) this.cancelPullIn();
-      else this.endVisit();
-    }
+    else if (pressed.back && this.visit?.plan && !this.paused) this.cancelPullIn();
   }
 
   private simulate(dt: number): void {
@@ -1136,7 +1165,6 @@ export class App {
       );
     }
     this.burnFuel(this.player.distance - from);
-    this.stepPump(dt);
     const depthCol = signedColFromWorldX(
       this.player.lateralX,
       tp.roadColSpacing,
@@ -1218,8 +1246,12 @@ export class App {
 
   /** HUD and keycaps. Runs while paused so a held key still reads as pressed. */
   private refreshOverlays(): void {
-    const hidden = this.paused || this.visit !== null || this.inventoryScreen.isOpen();
-    this.fuelGauge.update({ level: this.fuelLevel(), hidden });
+    const open = this.inventoryScreen.isOpen();
+    // With the bags open the fuel can be seen into instead, and the money is among them.
+    const hidden = this.paused || this.visit !== null || open;
+    hidePointer(this.container, !open);
+    this.speedDial.update({ speed: this.player.speed, hidden: hidden && !open });
+    this.fuelDial.update({ level: this.fuelLevel(), hidden });
     this.moneyGauge.update({ money: this.inventory.money, hidden });
     if (this.hud) {
       const lo = Math.floor(this.player.distance);
@@ -1378,17 +1410,11 @@ export class App {
       if (e.code === 'KeyR') this.inventoryScreen.turnHeld();
       else if (e.code === 'KeyF') this.inventoryScreen.flipHeld();
       else if (e.code === 'KeyZ') this.inventoryScreen.undo();
-      else if (e.code === 'Escape') {
+      else if (e.code === 'ArrowLeft') this.inventoryScreen.stepScene(-1);
+      else if (e.code === 'ArrowRight') this.inventoryScreen.stepScene(1);
+      else if (e.code === 'Escape' || (this.isParked() && e.code === ACTION_KEY.code)) {
         e.preventDefault();
         if (!this.inventoryScreen.putBack()) this.setInventoryOpen(false);
-      }
-      return;
-    }
-    // At a stop the keys belong to the window: only leaving it does anything.
-    if (this.visit && !this.visit.plan && !this.paused) {
-      if (e.code === 'Escape' || e.code === ACTION_KEY.code) {
-        e.preventDefault();
-        this.endVisit();
       }
       return;
     }
@@ -1456,19 +1482,19 @@ export class App {
     this.render();
   }
 
-  /** The ride holds still while the inventory is open, engine and all. */
+  /**
+   * The ride holds still while the inventory is open, engine and all. At a stop
+   * it shows the place as well, and closing it is riding on.
+   */
   setInventoryOpen(open: boolean): void {
     if (open === this.inventoryScreen.isOpen()) return;
     if (open) {
-      this.pumping = false;
-      this.stepInside();
+      const [first] = this.visit && this.isParked() ? scenesAt(this.visit.poi.kind) : [];
+      if (first) this.enterScene(first);
       this.inventoryScreen.open();
     } else {
       this.inventoryScreen.close();
-      this.stepOutside();
-      if (this.visit && !this.visit.plan) {
-        this.openLocation(this.visit.poi);
-      }
+      if (this.isParked()) this.endVisit();
     }
     if (this.engineOn) this.engineAudio?.setEnabled(!open);
     if (open) this.gravelSound?.update(0, 0, 0);
@@ -1611,4 +1637,8 @@ function clamp01(t: number): number {
 
 function ease(t: number): number {
   return t * t * (3 - 2 * t);
+}
+
+function cssColor({ r, g, b }: DayColor): string {
+  return `rgb(${[r, g, b].map((v) => Math.round(clamp01(v) * 255)).join(' ')})`;
 }

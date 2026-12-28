@@ -94,12 +94,17 @@ function expectSound(inv: Inventory): void {
 }
 
 describe('slots', () => {
-  it('start with only the jacket, and its four 3x5 pockets', () => {
+  it('start with only the jacket, two 3x4 pockets over two 3x6', () => {
     const inv = new Inventory();
     expect(inv.list().map((i) => i.kind)).toEqual(['jacket']);
-    expect(gridsOf('jacket').map(({ w, h }) => [w, h])).toEqual(Array(4).fill([3, 5]));
+    expect(gridsOf('jacket').map(({ w, h }) => [w, h])).toEqual([
+      [3, 4],
+      [3, 4],
+      [3, 6],
+      [3, 6],
+    ]);
     expect(inv.squares()).toEqual({ used: 0, total: 60 });
-    expect(fullyPacked().squares().total).toBe(60 + 160 + 240 + 240);
+    expect(fullyPacked().squares().total).toBe(60 + 156 + 240 + 240);
   });
 
   it('have room to show what goes in them, shut or open, with no pocket over another', () => {
@@ -163,7 +168,9 @@ describe('bags inside bags', () => {
     const right = worn(inv, 'saddlebagRight');
     expect(inv.move(pack, at(left, 0, 0, 0))).toBe(true);
     expect(inv.move(pack, { slot: 'backpack' })).toBe(true);
-    expect(inv.move(left, at(pack, 0, 0, 0, true))).toBe(true);
+    // A saddlebag is too long for a backpack, either way round.
+    expect(inv.move(left, at(pack, 0, 0, 0))).toBe(false);
+    expect(inv.move(left, at(pack, 0, 0, 0, true))).toBe(false);
     expect(inv.move(left, at(right, 0, 0, 0))).toBe(true);
     expectSound(inv);
   });
@@ -186,14 +193,14 @@ describe('bags inside bags', () => {
     expect(inv.canPlace('saddlebagLeft', at(left, 0, 0, 0), left)).toBe(false);
   });
 
-  it('leave the bedroll the seat, or most of another bag', () => {
+  it('leave the bedroll the seat, or most of a saddlebag', () => {
     const inv = fullyPacked();
     const roll = inv.add('bedroll');
     expect(roll?.at).toEqual({ slot: 'seat' });
     expect(gridsOf('bedroll')).toEqual([]);
-    expect(inv.move(roll?.id ?? -1, at(worn(inv, 'backpack'), 0, 0, 0, true))).toBe(true);
+    expect(inv.move(roll?.id ?? -1, at(worn(inv, 'backpack'), 0, 0, 0, true))).toBe(false);
+    expect(inv.move(roll?.id ?? -1, at(worn(inv, 'saddlebagLeft'), 0, 0, 0))).toBe(true);
     expect(inv.squares().used).toBe(160);
-    expect(inv.canPlace('lighter', at(worn(inv, 'backpack'), 0, 9, 14))).toBe(false);
   });
 });
 
@@ -268,8 +275,9 @@ describe('Inventory', () => {
     const jacket = worn(inv, 'jacket');
     expect(inv.canPlace('wallet', at(jacket, 0, 0, 0))).toBe(false);
     expect(inv.add('wallet', at(jacket, 0, 0, 0, true))).not.toBeNull();
-    expect(inv.canPlace('keyring', at(jacket, 0, 1, 3))).toBe(false);
-    expect(inv.canPlace('harmonica', at(jacket, 0, 0, 4))).toBe(true);
+    expect(inv.add('wallet', at(jacket, 2, 0, 0, true))).not.toBeNull();
+    expect(inv.canPlace('keyring', at(jacket, 2, 1, 3))).toBe(false);
+    expect(inv.canPlace('harmonica', at(jacket, 2, 0, 4))).toBe(true);
     expect(inv.canPlace('keyring', at(jacket, 1, 2, 0))).toBe(false);
     expect(inv.canPlace('keyring', at(jacket, 1, -1, 0))).toBe(false);
     expect(inv.canPlace('keyring', at(jacket, 1, 0.5, 0))).toBe(false);
@@ -284,7 +292,7 @@ describe('Inventory', () => {
     expect(inv.move(id, at(pack, 0, 0, 1))).toBe(true);
     expect(inv.move(id, at(pack, 0, 1, 1, true))).toBe(true);
     expect(footprint('wallet', turned(UPRIGHT))).toEqual({ w: 3, h: 4 });
-    expect(inv.move(id, at(pack, 0, 8, 0, true))).toBe(false);
+    expect(inv.move(id, at(pack, 0, 11, 0, true))).toBe(false);
     expect(inv.get(id)?.at).toEqual(at(pack, 0, 1, 1, true));
   });
 
@@ -303,7 +311,7 @@ describe('Inventory', () => {
     inv.setGear('backpack', true);
     const pack = worn(inv, 'backpack');
     const id = inv.add('canteen')?.id ?? -1;
-    expect(inv.squares()).toEqual({ used: 42, total: 220 });
+    expect(inv.squares()).toEqual({ used: 42, total: 216 });
     inv.setGear('backpack', false);
     expect(inv.list().map((i) => i.kind)).toEqual(['jacket']);
     expect(inv.move(id, at(pack, 0, 1, 1))).toBe(false);
@@ -392,10 +400,10 @@ describe('containers', () => {
 
   it('pour as much as fits, and are empty once it is all gone', () => {
     const { inv, id } = setUp();
-    expect(pour(inv, id.gasCan, id.bottle)).toBe(750);
-    expect(inv.get(id.gasCan)?.fill).toEqual({ gasoline: 3050 });
+    expect(pour(inv, id.gasCan, id.bottle)).toBe(500);
+    expect(inv.get(id.gasCan)?.fill).toEqual({ gasoline: 3300 });
     expect(inv.using(id.gasCan, id.bottle)?.refusal).toBe('brimful');
-    expect(pour(inv, id.bottle, id.gasCan)).toBe(750);
+    expect(pour(inv, id.bottle, id.gasCan)).toBe(500);
     expect(inv.get(id.bottle)?.fill).toBeNull();
     expect(inv.using(id.bottle, id.canteen)?.refusal).toBe('nothingToPour');
     expect(pour(inv, id.gasCan, id.gasCan)).toBe(0);
@@ -405,9 +413,9 @@ describe('containers', () => {
     const { inv, id } = setUp();
     expect(pour(inv, id.gasCan, id.canteen)).toBe(250);
     expect(inv.get(id.canteen)?.fill).toEqual({ water: 750, gasoline: 250 });
-    expect(pour(inv, id.canteen, id.bottle)).toBe(750);
-    expect(inv.get(id.canteen)?.fill).toEqual({ water: 187, gasoline: 63 });
-    expect(inv.get(id.bottle)?.fill).toEqual({ water: 563, gasoline: 187 });
+    expect(pour(inv, id.canteen, id.bottle)).toBe(500);
+    expect(inv.get(id.canteen)?.fill).toEqual({ water: 375, gasoline: 125 });
+    expect(inv.get(id.bottle)?.fill).toEqual({ water: 375, gasoline: 125 });
   });
 
   it('brew tea from leaves, and keep it when the leaves are strained out', () => {
@@ -653,9 +661,9 @@ describe('item details', () => {
       'Contents: Water',
       'Volume: 750 of 1,000 ml (75%)',
     ]);
-    expect(about(inv, 'waterBottle')).toContain('Volume: 0 of 750 ml (empty)');
+    expect(about(inv, 'waterBottle')).toContain('Volume: 0 of 500 ml (empty)');
     expect(about(inv, 'saddlebagRight')).toContain('Size: 20×12');
-    expect(about(inv, 'jacket')).toContain('Size: 4 pockets, 3×5');
+    expect(about(inv, 'jacket')).toContain('Size: 2 pockets 3×4, 2 pockets 3×6');
   });
 });
 
@@ -664,7 +672,7 @@ describe('dragging', () => {
   const BOXES = [
     { slot: 'jacket', x: 0, y: 5 },
     { slot: 'backpack', x: 10, y: 0 },
-    { slot: 'saddlebagLeft', x: 21, y: 4 },
+    { slot: 'saddlebagLeft', x: 24, y: 4 },
   ] as const;
 
   it('snaps to the nearest pocket, pulled inside it', () => {
@@ -678,10 +686,10 @@ describe('dragging', () => {
     const upperRight = { x: 5, y: 5, w: 3, h: 4 };
     expect(drop(5.4, 5.3)).toEqual([at(jacket, 1, 0, 0, true), null, upperRight]);
     expect(drop(4.4, 3.8)).toEqual([at(jacket, 1, 0, 0, true), null, upperRight]);
-    expect(drop(5.2, 13.1)).toEqual([at(jacket, 3, 0, 1, true), null, { x: 5, y: 12, w: 3, h: 4 }]);
+    expect(drop(5.2, 13.1)).toEqual([at(jacket, 3, 0, 2, true), null, { x: 5, y: 12, w: 3, h: 4 }]);
     expect(drop(-20, 0)).toBeNull();
     // The backpack's slot is empty, but it isn't a wallet's.
-    expect(drop(12, 5)).toEqual([{ slot: 'backpack' }, 'wrongSlot', { x: 10, y: 0, w: 10, h: 16 }]);
+    expect(drop(12, 5)).toEqual([{ slot: 'backpack' }, 'wrongSlot', { x: 10, y: 0, w: 13, h: 12 }]);
   });
 
   it('asks for a closed bag to be opened', () => {
@@ -703,14 +711,27 @@ describe('dragging', () => {
       at: { slot: 'backpack' },
       refusal: null,
     });
-    expect(dropSpot(inv, held, 21, 4, BOXES)).toMatchObject({
+    expect(dropSpot(inv, held, 24, 4, BOXES)).toMatchObject({
       at: at(left, 0, 0, 0, true),
       refusal: null,
     });
     // A second backpack over the one being worn goes inside it.
     const spare = inv.add('backpack', at(left, 0, 0, 0))?.id ?? -1;
     const second = { id: spare, kind: 'backpack', pose: UPRIGHT } as const;
-    expect(dropSpot(inv, second, 10, 1, BOXES)).toMatchObject({ at: at(pack, 0, 0, 1) });
+    expect(dropSpot(inv, second, 12, 1, BOXES)).toMatchObject({ at: at(pack, 0, 2, 0) });
+  });
+
+  it('lays what is too tall for the counter on its side', () => {
+    const inv = new Inventory();
+    const counter = inv.arrive('counter');
+    const pack = inv.add('backpack')?.id ?? -1;
+    const held = { id: pack, kind: 'backpack', pose: UPRIGHT } as const;
+    const boxes = [{ slot: 'counter' as const, x: 0, y: 0 }];
+    // Its middle stays under the pointer.
+    expect(dropSpot(inv, held, 10, 0, boxes)).toMatchObject({
+      at: { bag: counter, x: 9, y: 0, turn: 1 },
+      box: { x: 9, y: 0, w: 12, h: 10 },
+    });
   });
 
   it('marks a taken spot, and one too small, as blocked', () => {
@@ -723,7 +744,7 @@ describe('dragging', () => {
     const small = { id: wallet, kind: 'wallet', pose: UPRIGHT } as const;
     expect(dropSpot(inv, small, 5, 5, BOXES)?.refusal).toBe('noRoom');
     const big = dropSpot(inv, { id: blanket, kind: 'blanket', pose: UPRIGHT }, -3, 5, BOXES);
-    expect(big).toMatchObject({ refusal: 'noRoom', box: { w: 3, h: 5 } });
+    expect(big).toMatchObject({ refusal: 'noRoom', box: { w: 3, h: 4 } });
   });
 
   it('pours onto another container, and tucks into a holder', () => {
@@ -740,7 +761,7 @@ describe('dragging', () => {
       at: null,
       into: bottle,
       refusal: null,
-      box: { x: 17, y: 0, w: 3, h: 8 },
+      box: { x: 17, y: 0, w: 3, h: 6 },
     });
     const tucked = { id: card, kind: 'idCard', pose: turned(UPRIGHT) } as const;
     expect(dropSpot(inv, tucked, 1, 5, BOXES)).toMatchObject({
@@ -787,20 +808,27 @@ describe('dragging', () => {
     const boxes = [{ slot: 'tank' as const, x: 60, y: 0 }];
     for (const pointer of [
       { x: 60.5, y: 0.5 },
-      { x: 75, y: 4.5 },
+      { x: 69, y: 4.5 },
     ]) {
       expect(dropSpot(inv, held, 0, 0, boxes, [], pointer)).toMatchObject({
         into: tank,
         refusal: null,
-        box: { x: 63, y: 0, w: 10, h: 5 },
+        box: { x: 60, y: 0, w: 10, h: 5 },
       });
     }
+    // Its gauge is round, so it is as big as it is on screen rather than as the tank.
+    const glass = [{ slot: 'tank' as const, x: 60, y: 0, size: { w: 7, h: 7 } }];
+    expect(dropSpot(inv, held, 0, 0, glass, [], { x: 66, y: 6 })).toMatchObject({
+      into: tank,
+      box: { x: 60, y: 0, w: 7, h: 7 },
+    });
+    expect(dropSpot(inv, held, 0, 0, glass, [], { x: 68, y: 2 })?.into ?? null).toBeNull();
     inv.setFuel(1);
     expect(dropSpot(inv, held, 0, 0, boxes, [], { x: 65, y: 2 })?.refusal).toBe('brimful');
   });
 
   it('fits the row in every common window, and breaks it in two in narrow ones', () => {
-    // The tank rides over the seat and the floor over the row, so neither widens it.
+    // The tank is its gauge, and the rest are parts of a scene over the row.
     const inRow = SLOTS.filter((s) => !['tank', 'floor', 'shelf', 'counter'].includes(s.id));
     const width = inRow.reduce((n, s) => n + s.w, 0);
     for (const [w, h] of [
@@ -811,14 +839,27 @@ describe('dragging', () => {
     ] as const) {
       const { cell, split } = rowLayout(w, h);
       expect(split).toBe(false);
-      expect(cell).toBeGreaterThanOrEqual(16);
+      expect(cell).toBeGreaterThanOrEqual(w < 1400 ? 15 : 16);
       expect(cell * width).toBeLessThan(w - 40);
-      expect(cell * 16).toBeLessThan(h * 0.5);
+      // The bags, and a shelf over a counter, one above the other.
+      expect(cell * (12 + 20)).toBeLessThan(h - 180);
     }
     expect(rowLayout(800, 1000)).toEqual({ cell: 16, split: true });
     // On a sharp screen a square is still a whole number of screen pixels per sprite pixel.
-    for (const w of [1280, 1512, 1728, 2560]) {
+    for (const w of [1440, 1512, 1728, 2560]) {
       expect((rowLayout(w, w * 0.62, 2).cell * 2) % ITEM_PX).toBe(0);
     }
+  });
+});
+
+describe('things never parted with', () => {
+  it('keeps the key ring and the motorcycle key, and whatever they are in', () => {
+    const inv = new Inventory();
+    const ring = inv.add('keyring')?.id ?? -1;
+    const spare = inv.add('houseKey')?.id ?? -1;
+    const key = inv.add('bikeKey')?.id ?? -1;
+    expect([ring, spare, key].map((id) => inv.canDiscard(id))).toEqual([false, true, false]);
+    expect(inv.discard(ring)).toBe(false);
+    expect(inv.discard(key)).toBe(false);
   });
 });

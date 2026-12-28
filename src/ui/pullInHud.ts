@@ -2,7 +2,7 @@ import type { ActionPrompt } from '../player/actionInput.ts';
 import type { PullInCueParams } from '../player/pullIn.ts';
 
 export interface PullInHudModel {
-  /** `parked` keeps the bars up behind the location window. */
+  /** The bars go once the bike has stopped, and the place takes over the screen. */
   state: 'riding' | 'pulling-in' | 'parked';
   /** 0 at the press, 1 when the bike stands still. */
   progress: number;
@@ -125,7 +125,7 @@ export class PullInHud {
   }
 
   update(model: PullInHudModel): void {
-    const barsOn = this.params.letterbox && model.state !== 'riding';
+    const barsOn = this.params.letterbox && model.state === 'pulling-in';
     for (const bar of this.bars) bar.classList.toggle('is-on', barsOn);
     const promptOn = this.params.cancelPrompt && model.state === 'pulling-in';
     this.cancel.classList.toggle('is-on', promptOn);

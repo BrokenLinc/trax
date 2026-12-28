@@ -19,4 +19,7 @@ reseed, `G` wireframe, `V` top-down debug view.
 **How the engine fits together** (depth map, bends, mesh, tangent-aligned
 rendering): [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md).
 
+**What we care about** when deciding how something should look, sound or
+behave: [docs/VALUES.md](docs/VALUES.md).
+
 For agents working in this repo, start with [AGENTS.md](AGENTS.md).

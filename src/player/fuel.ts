@@ -10,6 +10,8 @@ export interface FuelParams {
    * zero: the next can of gas may be a long way off.
    */
   limpSpeed: number;
+  /** Loudness of the gas pump. 0 is silent. */
+  pumpVolume: number;
 }
 
 /** @see MODE7_DEFAULTS.fuel in `src/mode7Defaults.ts` */
@@ -17,9 +19,6 @@ export const DEFAULT_FUEL: Readonly<FuelParams> = MODE7_DEFAULTS.fuel;
 
 /** Below this share of a tank the gauge shows while riding. */
 export const LOW_FUEL = 0.25;
-
-/** How fast a roadside pump fills the tank, millilitres a second: about four seconds from dry. */
-export const PUMP_ML_PER_SEC = 2000;
 
 /** Turns distance into whole millilitres, keeping the change for next time. */
 export class FuelMeter {

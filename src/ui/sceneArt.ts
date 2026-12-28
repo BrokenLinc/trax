@@ -1,0 +1,459 @@
+import type { ShopKind } from '../inventory/trade.ts';
+import { isWreck, type BuildingDesign } from '../world/buildings.ts';
+import type { SceneKind } from './scenes.ts';
+
+/** CSS pixels to one of a stand-in's. */
+export const SCENE_PX = 3;
+/** A shopkeeper's size, in those. */
+export const KEEPER = { w: 60, h: 74 };
+
+/**
+ * Painted pictures to use in place of the stand-ins drawn below, by name in
+ * `public/sprites/scenes/`. A backdrop is `garage-counter`, its counter edge
+ * `garage-front` and whoever stands behind that `garage-keeper`. Add a name
+ * here once its picture is there.
+ */
+const PAINTED: ReadonlySet<string> = new Set<string>();
+
+export function paintedUrl(name: string): string | null {
+  return PAINTED.has(name) ? `/sprites/scenes/${name}.png` : null;
+}
+
+/** The light outside: the sky's colours, and how far the lamps are on. */
+export interface SceneLight {
+  skyTop: string;
+  skyLow: string;
+  /** 0 by day to 1 at night. */
+  lamps: number;
+}
+
+interface Look {
+  wall: string;
+  trim: string;
+  counter: string;
+  goods: readonly string[];
+}
+
+const LOOKS: Readonly<Record<ShopKind, Look>> = {
+  diner: {
+    wall: '#7a4638',
+    trim: '#d9b26a',
+    counter: '#3f8f8a',
+    goods: ['#efe2c0', '#c8402a', '#d9b26a'],
+  },
+  bait: {
+    wall: '#3d585c',
+    trim: '#b79a6a',
+    counter: '#6d4c2c',
+    goods: ['#d8663c', '#9fc4c0', '#e0c27a'],
+  },
+  produce: {
+    wall: '#66733c',
+    trim: '#d8bd78',
+    counter: '#8a5f34',
+    goods: ['#c8402a', '#e08a2e', '#7fae5a', '#d9c04a'],
+  },
+  garage: {
+    wall: '#514d48',
+    trim: '#a9824c',
+    counter: '#6a3a2a',
+    goods: ['#c9c4ba', '#c8662a', '#7d8a90'],
+  },
+  junk: {
+    wall: '#57465a',
+    trim: '#b79a6a',
+    counter: '#5a4632',
+    goods: ['#7aa0a0', '#c9a24a', '#a8584a', '#8d8a9c'],
+  },
+};
+
+type Ctx = CanvasRenderingContext2D;
+
+function box(c: Ctx, color: string, x: number, y: number, w: number, h: number): void {
+  c.fillStyle = color;
+  c.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+}
+
+/** An ellipse of whole pixels. */
+function blob(c: Ctx, color: string, x: number, y: number, rx: number, ry: number): void {
+  c.fillStyle = color;
+  for (let v = -Math.floor(ry); v <= ry; v++) {
+    const half = Math.round(rx * Math.sqrt(Math.max(0, 1 - (v * v) / (ry * ry))));
+    c.fillRect(Math.round(x) - half, Math.round(y) + v, half * 2, 1);
+  }
+}
+
+/** The same scatter every time for the same place in a picture. */
+function chance(n: number): number {
+  const v = Math.imul(n + 7, 374761393);
+  return ((Math.imul(v ^ (v >>> 13), 1274126177) >>> 0) % 997) / 997;
+}
+
+function sky(c: Ctx, { skyTop, skyLow }: SceneLight, x: number, y: number, w: number, h: number) {
+  const fade = c.createLinearGradient(0, y, 0, y + h);
+  fade.addColorStop(0, skyTop);
+  fade.addColorStop(1, skyLow);
+  c.fillStyle = fade;
+  c.fillRect(Math.round(x), Math.round(y), Math.round(w), Math.round(h));
+}
+
+function trees(c: Ctx, w: number, ground: number, tall: number, color: string): void {
+  for (let x = -4; x < w; x += 7) {
+    const h = tall * (0.6 + chance(x) * 0.6);
+    for (let v = 0; v < h; v++) {
+      const half = 1 + ((v / h) * 8 + (v % 4) * 0.6);
+      box(c, color, x - half, ground - h + v, half * 2, 1);
+    }
+  }
+}
+
+function planks(c: Ctx, w: number, h: number, wall: string): void {
+  box(c, wall, 0, 0, w, h);
+  for (let x = 0; x < w; x += 14) {
+    box(c, '#00000038', x, 0, 1, h);
+    if (chance(x) > 0.5) box(c, '#ffffff0a', x + 1, 0, 13, h);
+  }
+}
+
+function paneOf(
+  c: Ctx,
+  light: SceneLight,
+  trim: string,
+  x: number,
+  y: number,
+  w: number,
+  h: number,
+) {
+  box(c, '#120d09', x - 4, y - 4, w + 8, h + 8);
+  box(c, trim, x - 3, y - 3, w + 6, h + 6);
+  sky(c, light, x, y, w, h);
+  c.save();
+  c.beginPath();
+  c.rect(x, y, w, h);
+  c.clip();
+  c.translate(x, 0);
+  trees(c, w, y + h, h * 0.55, '#1c2a26');
+  c.restore();
+  box(c, trim, x + w / 2 - 1, y, 2, h);
+  box(c, trim, x - 5, y + h + 3, w + 10, 2);
+}
+
+function shopInside(c: Ctx, w: number, h: number, look: Look, light: SceneLight): void {
+  planks(c, w, h, look.wall);
+  box(c, '#0000002e', 0, 0, w, 10);
+  box(c, look.trim, 0, 10, w, 2);
+  const floor = h * 0.86;
+  box(c, '#241a12', 0, floor, w, h - floor);
+  for (let x = 0; x < w; x += 18) box(c, '#0000004d', x, floor, 1, h - floor);
+  paneOf(c, light, look.trim, w * 0.035, 24, w * 0.17, h * 0.36);
+  // Shelves run behind everything, to show in whatever gaps are left.
+  for (let row = 0; row < 4; row++) {
+    const y = 34 + row * 24;
+    if (y > floor - 8) break;
+    box(c, '#120d0988', w * 0.24, y + 2, w * 0.74, 2);
+    box(c, look.trim, w * 0.24, y, w * 0.74, 2);
+    for (let x = w * 0.25; x < w * 0.96; x += 9) {
+      const pick = chance(x * 3 + row * 71);
+      if (pick < 0.2) continue;
+      const tall = 5 + pick * 10;
+      box(c, look.goods[Math.floor(pick * 97) % look.goods.length] ?? '#fff', x, y - tall, 7, tall);
+      box(c, '#0000003d', x + 5, y - tall, 2, tall);
+    }
+  }
+  glow(c, w * 0.12, 8, h * 0.8, 0.12 + light.lamps * 0.2);
+}
+
+function glow(c: Ctx, x: number, y: number, r: number, strength: number): void {
+  const light = c.createRadialGradient(x, y, 0, x, y, r);
+  light.addColorStop(0, `rgb(255 214 130 / ${strength})`);
+  light.addColorStop(1, 'rgb(255 214 130 / 0)');
+  c.fillStyle = light;
+  c.fillRect(x - r, y - r, r * 2, r * 2);
+}
+
+function outside(c: Ctx, w: number, h: number, light: SceneLight, ground: number, dirt: string) {
+  sky(c, light, 0, 0, w, ground);
+  trees(c, w, ground, h * 0.5, '#22332f');
+  trees(c, w, ground + 4, h * 0.3, '#18241f');
+  box(c, dirt, 0, ground, w, h - ground);
+  for (let i = 0; i < w; i++) {
+    const [x, y] = [chance(i) * w, ground + chance(i + 5000) * (h - ground)];
+    box(c, i % 2 ? '#00000026' : '#ffffff14', x, y, 3, 1);
+  }
+}
+
+function pumpYard(c: Ctx, w: number, h: number, light: SceneLight): void {
+  const ground = h * 0.72;
+  outside(c, w, h, light, ground, '#5d554b');
+  // The garage's own side, with its door up.
+  const wide = w * 0.42;
+  box(c, LOOKS.garage.wall, 0, h * 0.16, wide, ground - h * 0.16);
+  for (let y = h * 0.16; y < ground; y += 5) box(c, '#00000030', 0, y, wide, 1);
+  box(c, '#7a3524', 0, h * 0.11, wide + 6, 8);
+  box(c, '#120d09', w * 0.06, h * 0.32, wide * 0.62, ground - h * 0.32);
+  box(c, LOOKS.garage.trim, w * 0.06, h * 0.32 - 3, wide * 0.62, 3);
+  box(c, '#2c2824', w * 0.1, ground - 22, 44, 14);
+  box(c, '#c8662a', w * 0.1, ground - 22, 44, 2);
+  glow(c, w * 0.18, h * 0.42, h * 0.5, 0.15 + light.lamps * 0.3);
+  // The raised island the pump stands on.
+  box(c, '#8b8378', w * 0.62, h - 8, w * 0.38, 8);
+  box(c, '#b3aa9c', w * 0.62, h - 8, w * 0.38, 2);
+  glow(c, w * 0.72, h * 0.3, h * 0.6, light.lamps * 0.3);
+}
+
+function ruinInside(c: Ctx, w: number, h: number, light: SceneLight): void {
+  sky(c, light, 0, 0, w, h);
+  for (let x = 0; x < w; x += 11) {
+    // Boards missing here and there, and none of them straight across the top.
+    const gone = chance(x) > 0.86;
+    const from = chance(x + 9) * h * 0.14;
+    if (!gone) box(c, chance(x + 3) > 0.5 ? '#4a3d31' : '#41352a', x, from, 10, h);
+    else box(c, '#41352a', x, h * 0.55, 10, h);
+  }
+  paneOf(c, light, '#2c231b', w * 0.05, h * 0.26, w * 0.13, h * 0.3);
+  for (let i = 0; i < 26; i++) box(c, '#2c231b', w * 0.035 + i * 2.6, h * 0.3 + i * 1.2, 4, 5);
+  box(c, '#241b14', 0, h * 0.85, w, h);
+  for (let i = 0; i < 60; i++) {
+    const x = chance(i + 40) * w;
+    box(c, i % 3 ? '#54452f' : '#6d6152', x, h * 0.85 + chance(i) * h * 0.13, 3 + chance(i) * 9, 2);
+  }
+}
+
+function wreckField(c: Ctx, w: number, h: number, light: SceneLight, burnt: boolean): void {
+  const ground = h * 0.62;
+  outside(c, w, h, light, ground, burnt ? '#3a342c' : '#565a35');
+  const [body, shade] = burnt ? ['#2d2926', '#1a1715'] : ['#8a4a2c', '#5f301e'];
+  const y = ground + h * 0.06;
+  // Longer than the frame's middle, so both ends show past what lies on the ground.
+  box(c, body, w * 0.06, y, w * 0.88, h * 0.18);
+  box(c, shade, w * 0.06, y + h * 0.13, w * 0.88, h * 0.05);
+  box(c, body, w * 0.24, y - h * 0.2, w * 0.46, h * 0.2);
+  box(c, '#120d09', w * 0.27, y - h * 0.16, w * 0.4, h * 0.14);
+  for (const x of [0.17, 0.82]) {
+    blob(c, '#120d09', w * x, y + h * 0.19, 17, 15);
+    if (x < 0.5) blob(c, '#4a443d', w * x, y + h * 0.19, 7, 6);
+  }
+  if (!burnt) box(c, '#e0c27a', w * 0.925, y + 5, 4, 6);
+}
+
+function porch(c: Ctx, w: number, h: number, light: SceneLight): void {
+  planks(c, w, h, '#5a4a38');
+  box(c, '#2f3a34', 0, 0, w, 12);
+  box(c, '#8a6a3f', 0, 12, w, 2);
+  const door = { x: w * 0.42, w: w * 0.16 };
+  box(c, '#120d09', door.x - 4, h * 0.2, door.w + 8, h);
+  box(c, '#6b3b28', door.x, h * 0.23, door.w, h);
+  for (const y of [0.29, 0.56]) box(c, '#4b2819', door.x + 6, h * y, door.w - 12, h * 0.21);
+  box(c, '#d9b26a', door.x + door.w - 7, h * 0.52, 3, 4);
+  paneOf(c, light, '#8a6a3f', w * 0.7, h * 0.27, w * 0.14, h * 0.3);
+  box(c, '#7d6749', 0, h * 0.88, w, h);
+  for (let x = 0; x < w; x += 16) box(c, '#0000004d', x, h * 0.88, 1, h);
+}
+
+/** A stand-in for the painted picture of a place, `w` by `h` of its pixels. */
+export function paintBackdrop(
+  place: BuildingDesign,
+  scene: SceneKind,
+  light: SceneLight,
+  w: number,
+  h: number,
+): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  [canvas.width, canvas.height] = [w, h];
+  const c = canvas.getContext('2d');
+  if (!c) return canvas;
+  if (scene === 'pump') pumpYard(c, w, h, light);
+  else if (scene === 'porch') porch(c, w, h, light);
+  else if (scene === 'counter') shopInside(c, w, h, LOOKS[place as ShopKind], light);
+  else if (isWreck(place)) wreckField(c, w, h, light, place === 'burntCar');
+  else ruinInside(c, w, h, light);
+  if (scene === 'pump' || scene === 'porch') return canvas;
+  // Out of the way of what is laid over the middle.
+  const dim = c.createLinearGradient(0, 0, w, 0);
+  for (const [at, dark] of [
+    [0, 0],
+    [0.22, 0.1],
+    [0.32, 0.45],
+    [0.68, 0.45],
+    [0.8, 0.1],
+    [1, 0],
+  ] as const) {
+    dim.addColorStop(at, `rgb(12 9 7 / ${dark})`);
+  }
+  c.fillStyle = dim;
+  c.fillRect(0, 0, w, h);
+  return canvas;
+}
+
+/** The near side of the counter, over the feet of whoever is behind it. */
+export function paintFront(place: ShopKind, w: number, h: number): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  [canvas.width, canvas.height] = [w, h];
+  const c = canvas.getContext('2d');
+  if (!c) return canvas;
+  const { counter, trim } = LOOKS[place];
+  box(c, '#120d09', 0, 0, w, 1);
+  box(c, trim, 0, 1, w, 5);
+  box(c, '#ffffff40', 0, 1, w, 1);
+  box(c, counter, 0, 6, w, h);
+  box(c, '#00000059', 0, 6, w, 3);
+  for (let x = 4; x < w; x += 26) {
+    box(c, '#0000002e', x, 13, 20, h - 18);
+    box(c, '#ffffff14', x + 1, 14, 18, 1);
+  }
+  return canvas;
+}
+
+interface Person {
+  skin: string;
+  hair: string;
+  shirt: string;
+  over: string;
+  hat?: string;
+  /** Cap, straw brim, or a knot of hair. */
+  head: 'cap' | 'brim' | 'bun';
+  beard?: boolean;
+  glasses?: boolean;
+}
+
+const PEOPLE: Readonly<Record<ShopKind, Person>> = {
+  diner: { skin: '#c98d66', hair: '#7a2f22', shirt: '#3f8f8a', over: '#efe2c0', head: 'bun' },
+  bait: {
+    skin: '#d8a27c',
+    hair: '#c9c4ba',
+    shirt: '#a33d2c',
+    over: '#566246',
+    hat: '#d9b23a',
+    head: 'cap',
+    beard: true,
+  },
+  produce: {
+    skin: '#8a5a3c',
+    hair: '#2a1d18',
+    shirt: '#d9c9a0',
+    over: '#3f5a7c',
+    hat: '#dcbc6a',
+    head: 'brim',
+  },
+  garage: {
+    skin: '#b57a52',
+    hair: '#2a211c',
+    shirt: '#6e7f88',
+    over: '#4a5a66',
+    hat: '#c8402a',
+    head: 'cap',
+  },
+  junk: {
+    skin: '#dcae8a',
+    hair: '#8d8a86',
+    shirt: '#c9a24a',
+    over: '#5a3a5e',
+    hat: '#3a2f3e',
+    head: 'brim',
+    beard: true,
+    glasses: true,
+  },
+};
+
+/** A stand-in for whoever keeps a shop, from the waist up. */
+export function paintKeeper(place: ShopKind): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  [canvas.width, canvas.height] = [KEEPER.w, KEEPER.h];
+  const c = canvas.getContext('2d');
+  if (!c) return canvas;
+  const { skin, hair, shirt, over, hat, head, beard, glasses } = PEOPLE[place];
+  const x = KEEPER.w / 2;
+  const person = (): void => {
+    blob(c, shirt, x, 58, 24, 18);
+    box(c, shirt, x - 24, 58, 48, 20);
+    box(c, over, x - 13, 48, 26, 30);
+    box(c, over, x - 12, 42, 4, 8);
+    box(c, over, x + 8, 42, 4, 8);
+    box(c, '#00000033', x + 13, 48, 11, 30);
+    box(c, skin, x - 5, 34, 10, 9);
+    box(c, '#00000033', x - 5, 38, 10, 3);
+    if (head === 'bun') blob(c, hair, x, 7, 6, 6);
+    blob(c, hair, x, 21, 13, 14);
+    blob(c, skin, x, 25, 10, 13);
+    box(c, hair, x - 10, 12, 20, 5);
+    box(c, '#00000022', x + 5, 18, 5, 14);
+    if (beard) {
+      blob(c, hair, x, 34, 9, 6);
+      box(c, skin, x - 4, 28, 8, 3);
+    }
+    for (const eye of [-6, 3]) {
+      box(c, '#1a1210', x + eye, 23, 2, 3);
+      box(c, hair, x + eye - 1, 20, 4, 1);
+    }
+    box(c, '#00000033', x - 1, 25, 2, 4);
+    box(c, '#6b2f22', x - 3, 32, 7, 1);
+    if (glasses) {
+      for (const eye of [-8, 2]) {
+        box(c, '#d9b26a', x + eye, 22, 7, 1);
+        box(c, '#d9b26a', x + eye, 27, 7, 1);
+      }
+    }
+    if (hat && head === 'cap') {
+      blob(c, hat, x, 12, 12, 8);
+      box(c, hat, x - 15, 14, 26, 3);
+      box(c, '#00000040', x - 15, 16, 26, 1);
+    } else if (hat) {
+      blob(c, hat, x, 9, 10, 8);
+      blob(c, hat, x, 15, 20, 3);
+      box(c, '#00000040', x - 10, 12, 20, 2);
+    }
+  };
+  person();
+  // A dark line round the lot, as the painted things have.
+  const figure = document.createElement('canvas');
+  [figure.width, figure.height] = [KEEPER.w, KEEPER.h];
+  figure.getContext('2d')?.drawImage(canvas, 0, 0);
+  c.globalCompositeOperation = 'source-in';
+  box(c, '#120d09', 0, 0, KEEPER.w, KEEPER.h);
+  c.globalCompositeOperation = 'source-over';
+  const shape = document.createElement('canvas');
+  [shape.width, shape.height] = [KEEPER.w, KEEPER.h];
+  shape.getContext('2d')?.drawImage(canvas, 0, 0);
+  for (const [dx, dy] of [
+    [-1, 0],
+    [1, 0],
+    [0, -1],
+  ] as const) {
+    c.drawImage(shape, dx, dy);
+  }
+  c.drawImage(figure, 0, 0);
+  return canvas;
+}
+
+/** Worn leather to lay behind the bags, to repeat. */
+export function paintLeather(): string {
+  const canvas = document.createElement('canvas');
+  [canvas.width, canvas.height] = [64, 64];
+  const c = canvas.getContext('2d');
+  if (!c) return 'none';
+  box(c, '#3a2519', 0, 0, 64, 64);
+  for (let i = 0; i < 420; i++) {
+    const [x, y] = [chance(i) * 64, chance(i + 900) * 64];
+    box(c, i % 3 ? '#0000001f' : '#ffcf9a12', x, y, 1 + chance(i + 77) * 3, 1);
+  }
+  return `url("${canvas.toDataURL()}")`;
+}
+
+/** A length of drive chain, to repeat along an edge. */
+export function paintChain(): string {
+  const canvas = document.createElement('canvas');
+  [canvas.width, canvas.height] = [16, 6];
+  const c = canvas.getContext('2d');
+  if (!c) return 'none';
+  for (const [x, y, w, h, color] of [
+    [0, 1, 10, 4, '#120d09'],
+    [1, 1, 8, 3, '#8f8676'],
+    [1, 1, 8, 1, '#cfc5b0'],
+    [9, 2, 7, 2, '#5b5346'],
+    [2, 2, 2, 1, '#2c2620'],
+    [6, 2, 2, 1, '#2c2620'],
+  ] as const) {
+    box(c, color, x, y, w, h);
+  }
+  return `url("${canvas.toDataURL()}")`;
+}

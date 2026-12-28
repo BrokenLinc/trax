@@ -140,6 +140,7 @@ export const MODE7_DEFAULTS: {
     rangeKm: 20,
     // 20 mph on fumes.
     limpSpeed: 2.2,
+    pumpVolume: 1,
   },
   flight: {
     // Off: the bike stays on the road. On: crests launch and gravity pulls down.
@@ -431,6 +432,7 @@ function formatFuelInner(p: FuelParams): string {
     `    rangeKm: ${numLiteral(p.rangeKm)},`,
     `    // 20 mph on fumes.`,
     `    limpSpeed: ${numLiteral(p.limpSpeed)},`,
+    `    pumpVolume: ${numLiteral(p.pumpVolume)},`,
   ].join('\n');
 }
 
