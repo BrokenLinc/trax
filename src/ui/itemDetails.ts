@@ -1,9 +1,19 @@
-import { gridsOf, isBag, type InventoryItem } from '../inventory/inventory.ts';
+import { gridsOf, isBag, isStrainer, type InventoryItem } from '../inventory/inventory.ts';
 import { ITEMS, ITEM_TYPES } from '../inventory/items.ts';
+import { nameOf } from '../inventory/mixtureNames.ts';
 import { dollars } from '../inventory/money.ts';
 import type { GridSpec } from '../inventory/storage.ts';
-import { shopBuys, worth, type ShopKind } from '../inventory/trade.ts';
-import { SUBSTANCES, parts, volume, type Fill } from '../inventory/substances.ts';
+import {
+  PAYS,
+  bareWorth,
+  fillWorth,
+  interestIn,
+  worth,
+  type Offer,
+  type Priced,
+  type ShopKind,
+} from '../inventory/trade.ts';
+import { SUBSTANCES, parts, strength, volume, type Fill } from '../inventory/substances.ts';
 
 export const millilitres = (ml: number): string => `${ml.toLocaleString('en-US')} ml`;
 
@@ -18,33 +28,71 @@ export interface Dealings {
 
 /** What there is to know about an item, as labels and values for its tooltip. */
 export function itemDetails(
-  item: InventoryItem,
+  item: InventoryItem & Pick<Priced, 'holds'>,
   { money, shop }: Dealings,
 ): Array<readonly [label: string, value: string]> {
-  const { type, accepts, capacityMl, only, price } = ITEMS[item.kind];
+  const { type, accepts, capacityMl, only, price, name } = ITEMS[item.kind];
   if (item.kind === 'cash') return [['Money', dollars(money)]];
   const about: Array<readonly [string, string]> = [['Type', ITEM_TYPES[type].name]];
   if (accepts) {
     const { many } = ITEM_TYPES[accepts];
     about.push(['Storage', `${capital(many)} only`]);
     about.push(['Size', `${gridsOf(item.kind).length} ${many}`]);
+    if (item.kind === 'flashlight') {
+      const short = gridsOf(item.kind).length - (item.holds?.length ?? 0);
+      about.push([
+        'Light',
+        short > 0 ? `Needs ${short} more ${short > 1 ? many : 'battery'}` : 'Works',
+      ]);
+    }
   } else if (isBag(item.kind)) {
     about.push(['Storage', 'Any items']);
     about.push(['Size', sizeOf(gridsOf(item.kind))]);
   } else if (capacityMl !== undefined) {
     const ml = volume(item.fill);
-    about.push([
-      'Storage',
-      only ? `${capital(SUBSTANCES[only].name)} only` : 'Liquids and powders',
-    ]);
-    about.push(['Contents', capital(recipe(item.fill))]);
+    const anything = isStrainer(item.kind) ? 'What it strains out' : 'Liquids and powders';
+    about.push(['Storage', only ? `${capital(SUBSTANCES[only].name)} only` : anything]);
+    about.push(['Contents', capital(nameOf(item.fill))]);
+    if (parts(item.fill).length > 1) about.push(['Made of', recipe(item.fill)]);
+    if (item.fill?.brew) about.push(['Tea strength', percent(strength(item.fill))]);
     const share = state(ml, capacityMl) || ` (${Math.round((ml / capacityMl) * 100)}%)`;
     about.push(['Volume', `${ml.toLocaleString('en-US')} of ${millilitres(capacityMl)}${share}`]);
   }
-  if (item.forSale) about.push(['Price', dollars(worth(item))]);
-  else if (shop && shopBuys(shop, item.kind)) about.push(['They pay', dollars(worth(item))]);
-  else if (shop && price) about.push(['They pay', 'Not wanted here']);
+  const holds = item.holds ?? [];
+  const full = fillWorth(item.fill) > 0;
+  const within = capital(nameOf(item.fill));
+  if (item.forSale) {
+    about.push(['Price', dollars(worth(item))]);
+    if (full || holds.length > 0) about.push([name, dollars(bareWorth(item.kind))]);
+    if (full) about.push([within, dollars(fillWorth(item.fill))]);
+    for (const { kind } of holds) about.push([ITEMS[kind].name, dollars(bareWorth(kind))]);
+    return about;
+  }
+  if (!shop) return about;
+  const interest = interestIn(shop, item);
+  if (!interest) {
+    if (price || full) about.push(['They pay', 'Not wanted here']);
+  } else if (!full && holds.length === 0) {
+    about.push(['They pay', offered(interest.thing, KEEP)]);
+  } else {
+    about.push(['They pay', dollars(interest.cents)]);
+    about.push([name, offered(interest.thing, KEEP)]);
+    if (full) about.push([within, offered(interest.inside, 'Not wanted here')]);
+    holds.forEach(({ kind }, i) => {
+      about.push([ITEMS[kind].name, offered(interest.held[i] ?? null, KEEP)]);
+    });
+  }
   return about;
+}
+
+const KEEP = 'You keep it';
+const WHY = { needed: 'they need it', plain: '', resale: 'to sell on' } as const;
+
+function offered(offer: Offer | null, otherwise: string): string {
+  if (!offer) return otherwise;
+  const why = WHY[offer.demand];
+  const off = Math.round((PAYS[offer.demand] - 1) * 100);
+  return dollars(offer.cents) + (why && ` (${off > 0 ? '+' : '−'}${Math.abs(off)}%, ${why})`);
 }
 
 /** The room inside, in squares. Pockets of a size are counted together. */
@@ -61,17 +109,12 @@ function state(used: number, total: number): string {
   return used === total ? ' (full)' : '';
 }
 
-/** What is in a mixture, most first, with each one's share. */
-export function recipe(fill: Fill | null): string {
-  const total = volume(fill);
-  const all = parts(fill).sort(([, a], [, b]) => b - a);
-  const [only] = all;
-  if (!only) return 'nothing';
-  if (all.length === 1) return SUBSTANCES[only[0]].name;
-  return all
-    .map(([id, ml]) => {
-      const percent = Math.round((ml / total) * 100);
-      return `${SUBSTANCES[id].name} ${percent < 1 ? '<1' : percent}%`;
-    })
+const percent = (share: number): string => `${Math.max(1, Math.round(share * 100))}%`;
+
+/** How much of each thing is in a mixture, most first. */
+function recipe(fill: Fill | null): string {
+  return parts(fill)
+    .sort(([, a], [, b]) => b - a)
+    .map(([id, ml]) => `${millilitres(ml)} ${SUBSTANCES[id].name}`)
     .join(', ');
 }

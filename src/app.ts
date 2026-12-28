@@ -37,7 +37,7 @@ import {
   isShop,
   markupAt,
   openingStock,
-  shopBuys,
+  interestIn,
   type ShopKind,
 } from './inventory/trade.ts';
 import { Inventory, type InventoryItem, type Loot } from './inventory/inventory.ts';
@@ -50,6 +50,7 @@ import {
   hasPumps,
   isAbandoned,
   isWreck,
+  type BuildingDesign,
 } from './world/buildings.ts';
 import { DEFAULT_HEADLIGHT, applyHeadlight, type HeadlightParams } from './render/headlight.ts';
 import { WaterPlane } from './render/waterPlane.ts';
@@ -88,6 +89,7 @@ import { CueSound } from './audio/cueSound.ts';
 import { PumpSound } from './audio/pumpSound.ts';
 import { GravelSound } from './audio/gravelSound.ts';
 import { DustLayer } from './render/dust.ts';
+import { ShakeMeter } from './inventory/churning.ts';
 import { DEFAULT_DIRT, dirtUnder, type DirtParams } from './world/road.ts';
 import { DEFAULT_FLIGHT, stepFlight, type FlightParams } from './player/flight.ts';
 import type { Rng } from './world/rng.ts';
@@ -161,6 +163,8 @@ interface Search {
   floor: number;
   /** What has not been found yet. */
   hidden: Loot[];
+  /** What only shows up in the beam of a flashlight. */
+  dark: Loot[];
   rng: Rng;
 }
 
@@ -235,6 +239,7 @@ export class App {
   private readonly inventoryScreen: InventoryScreen;
   private readonly fuelParams: FuelParams = { ...DEFAULT_FUEL };
   private readonly fuelMeter = new FuelMeter();
+  private readonly shaking = new ShakeMeter();
   private readonly speedDial: SpeedDial;
   private readonly fuelDial: FuelDial;
   private readonly moneyGauge: MoneyGauge;
@@ -340,7 +345,12 @@ export class App {
     this.inventory.setMoney(STARTING_MONEY);
     this.inventoryScreen = new InventoryScreen(this.container, this.inventory, {
       close: () => this.setInventoryOpen(false),
-      moved: () => this.wearInventory(),
+      moved: () => {
+        this.wearInventory();
+        // Batteries may have gone in, or come out.
+        const search = this.searchOf(this.visit);
+        if (search && this.visit) this.showSearch(search, this.visit.poi.kind);
+      },
       search: () => this.searchHere(),
       deal: () => this.makeDeal(),
       go: (scene) => this.enterScene(scene),
@@ -981,13 +991,13 @@ export class App {
     const key = `${seed}|${visit.poi.id}`;
     const known = this.searches.get(key);
     if (known) return known;
-    const { loot, rng } = findsAt(
+    const { loot, dark, rng } = findsAt(
       seed,
       visit.poi.id,
       visit.poi.kind,
       this.inventory.hasHad('backpack'),
     );
-    const search = { floor: this.inventory.arrive('floor'), hidden: loot, rng };
+    const search = { floor: this.inventory.arrive('floor'), hidden: loot, dark, rng };
     this.searches.set(key, search);
     return search;
   }
@@ -1015,9 +1025,16 @@ export class App {
     const search = this.searchOf(this.visit);
     if (!search || !this.visit) return;
     this.inventory.arrive('floor', search.floor);
+    this.showSearch(search, this.visit.poi.kind);
+  }
+
+  /** What there is left to find changes with whether the rider has a light. */
+  private showSearch({ hidden, dark }: Search, place: BuildingDesign): void {
+    const lit = this.inventory.hasLight();
     this.inventoryScreen.setPlace({
-      more: search.hidden.length > 0,
-      outdoors: isWreck(this.visit.poi.kind),
+      more: hidden.length > 0 || (lit && dark.length > 0),
+      dark: !lit && dark.length > 0,
+      outdoors: isWreck(place),
     });
   }
 
@@ -1058,7 +1075,7 @@ export class App {
     if (!shop) return;
     this.inventory.arrive('shelf', shop.shelf);
     this.inventory.arrive('counter', shop.counter);
-    this.inventory.dealWith((kind) => shopBuys(shop.kind, kind));
+    this.inventory.dealWith((item) => interestIn(shop.kind, item));
     this.showShop(shop);
   }
 
@@ -1081,14 +1098,14 @@ export class App {
   /** Turn up the next thing hidden here. */
   private searchHere(): void {
     const search = this.searchOf(this.visit);
-    const [next] = search?.hidden ?? [];
-    if (!search || !next || !this.visit) return;
+    if (!search || !this.visit) return;
+    const pile =
+      search.hidden.length > 0 ? search.hidden : this.inventory.hasLight() ? search.dark : [];
+    const [next] = pile;
+    if (!next) return;
     const found = this.inventory.unearth(next, search.rng);
-    if (found) search.hidden.shift();
-    this.inventoryScreen.setPlace({
-      more: search.hidden.length > 0,
-      outdoors: isWreck(this.visit.poi.kind),
-    });
+    if (found) pile.shift();
+    this.showSearch(search, this.visit.poi.kind);
     this.inventoryScreen.showFind(found);
   }
 
@@ -1230,7 +1247,7 @@ export class App {
     this.refreshOverlays();
   }
 
-  /** Dust and gravel noise from the shoulder and the pull-offs. */
+  /** Dust, gravel noise and a shaking from the shoulder and the pull-offs. */
   private rideOnDirt(dt: number, groundY: number): void {
     const { distance, lateralX, speed, airborne } = this.player;
     const { sound, volume, dust, dustAmount } = this.dirtParams;
@@ -1242,17 +1259,24 @@ export class App {
       dust ? dustAmount : 0,
     );
     if (dt > 0) this.gravelSound?.update(speed, dirt, sound ? volume : 0);
+    const jolts = this.shaking.ride(speed * dt * rowSpacing, dirt, airborne);
+    if (jolts > 0 && this.inventory.jostle(jolts)) this.inventoryScreen.refresh();
   }
 
   /** HUD and keycaps. Runs while paused so a held key still reads as pressed. */
   private refreshOverlays(): void {
     const open = this.inventoryScreen.isOpen();
-    // With the bags open the fuel can be seen into instead, and the money is among them.
-    const hidden = this.paused || this.visit !== null || open;
+    // Hidden on the way in to a stop. With the bags open the fuel can be seen into instead.
+    const hidden = !open && (this.paused || this.visit !== null);
     hidePointer(this.container, !open);
-    this.speedDial.update({ speed: this.player.speed, hidden: hidden && !open });
-    this.fuelDial.update({ level: this.fuelLevel(), hidden });
-    this.moneyGauge.update({ money: this.inventory.money, hidden });
+    this.speedDial.update({ speed: this.player.speed, hidden });
+    this.fuelDial.update({ level: this.fuelLevel(), hidden: hidden || open });
+    const after = this.inventoryScreen.moneyAfter();
+    this.moneyGauge.update({
+      money: this.inventory.money,
+      hidden,
+      ...(after !== null && { after }),
+    });
     if (this.hud) {
       const lo = Math.floor(this.player.distance);
       this.hud.update({

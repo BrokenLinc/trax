@@ -24,12 +24,13 @@ export const GREETINGS: Readonly<Record<BuildingDesign, string>> = {
   ruin: 'Boarded up and long empty. Whoever left did not take everything.',
   rustedCar: 'It has not moved in years. The windows are out and a wheel is gone.',
   burntCar: 'Burned down to bare metal. Not much comes through a fire like that.',
-  diner: 'Coffee’s on. I’ll take produce or canned food, if you’re selling.',
-  bait: 'Live worms, block ice. I trade in fish and tackle.',
-  produce: 'Picked this week. If you grew it, I’ll buy it.',
-  garage: 'Pump out front still runs. Spare parts, I’ll take.',
-  junk: 'Everything’s for sale. Whatever you’ve got, I’ll look at it.',
+  diner: 'Mind the bumps if you take cream. I pay extra for produce, fish or butter.',
+  bait: 'Live worms, block ice. I’ll pay extra for tools, gas, or a lure made by hand.',
+  produce: 'Picked this week. I’ll pay extra for anything handmade, or a warm blanket.',
+  garage: 'Pump out front still runs. Haven’t eaten all day, so I’ll pay extra for food.',
+  junk: 'Everything’s for sale. I’ll pay extra for handmade things.',
 };
 export const THANKS = 'Pleasure doing business.';
+export const HANDED_BACK = 'Pleasure doing business. Keep the rest, I’ve no use for it.';
 /** Said over the pump, where the rider is on their own. */
 export const PUMP_NOTE = 'Pay as you pump.';

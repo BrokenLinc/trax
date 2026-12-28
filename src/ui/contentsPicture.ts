@@ -1,12 +1,25 @@
 import { posed, type Pose } from '../inventory/inventory.ts';
 import { ITEMS, ITEM_PX, itemUrl, type ItemKind } from '../inventory/items.ts';
-import { SUBSTANCES, parts, volume, type Fill } from '../inventory/substances.ts';
+import {
+  DOUGH,
+  SUBSTANCES,
+  fluff,
+  parts,
+  strength,
+  thickness,
+  volume,
+  type Fill,
+} from '../inventory/substances.ts';
 
 /** Sprite pixels of a container left showing all round its insides, and of a slim one. */
 const RIM = 5;
 const SLIM_RIM = 4;
 /** How much higher powder heaps in the middle than at the sides, sprite pixels. */
 const HEAP = 5;
+/** A dough stands taller than powder does, by this much. */
+const LUMP = 2.4;
+/** Shares of flour between which a mixture goes from lying flat to standing in a lump. */
+const [SAGS, STANDS] = [0.35, 0.75];
 /** The least that shows, so a spoonful in a gas can still can be seen. */
 const LEAST = 0.05;
 /** How dark the hollow above the contents is, 0 to 255. */
@@ -37,32 +50,74 @@ function lumpAt(x: number, y: number, size: number): { out: number; lit: number;
   return { out: Math.hypot(u, v), lit: -(u + v), pick: chance(col, row, 7) };
 }
 
+/** Water by how strong the tea in it is, from none to as dark as it gets. */
+const TEA_COLORS: ReadonlyArray<readonly [strength: number, color: Color]> = [
+  [0, [...SUBSTANCES.water.color]],
+  [0.12, [178, 170, 118]],
+  [0.35, [206, 150, 66]],
+  [1, [158, 76, 28]],
+  [3, [66, 28, 16]],
+];
+
+export function teaColor(strong: number): Color {
+  const next = TEA_COLORS.findIndex(([at]) => at >= strong);
+  const [to, high] = TEA_COLORS[next] ?? TEA_COLORS[TEA_COLORS.length - 1] ?? [0, [0, 0, 0]];
+  const [from, low] = TEA_COLORS[next - 1] ?? [to, high];
+  const t = to > from ? (strong - from) / (to - from) : 1;
+  return [0, 1, 2].map((c) => (low[c] ?? 0) + ((high[c] ?? 0) - (low[c] ?? 0)) * t) as Color;
+}
+
+/** What can be seen of a mixture. What has dissolved can't be. */
+function visible(fill: Fill) {
+  return parts(fill).map(([id, ml]) => {
+    const { color, loose, thickens, lump, tint, dissolves } = { ...PLAIN, ...SUBSTANCES[id] };
+    return {
+      color: id === 'water' ? teaColor(strength(fill)) : color,
+      ml: Math.max(0, ml - dissolves * (fill.water ?? 0)),
+      loose,
+      thickens,
+      lump,
+      tint,
+    };
+  });
+}
+
+const PLAIN = { loose: false, thickens: false, lump: 0, tint: 1, dissolves: 0 };
+
 /** The colour of a mixture at each pixel: liquids blend, and what stays loose shows as flecks. */
-function textureOf(fill: Fill): (x: number, y: number) => Color {
-  const all = parts(fill).map(([id, ml]) => ({ ...looks(id), ml }));
+export function textureOf(fill: Fill): (x: number, y: number) => Color {
+  const all = visible(fill);
   const runs = all.some((s) => !s.loose);
   const lumps = all.filter((s) => s.lump > 0);
-  const flecks = all.filter((s) => s.loose && !s.lump && !(runs && s.dissolves));
+  const flecks = all.filter((s) => s.loose && !s.lump && !(runs && s.thickens));
   const blend = all.filter((s) => !flecks.includes(s) && !lumps.includes(s));
-  const total = volume(fill);
+  const total = all.reduce((sum, s) => sum + s.ml, 0);
   const rest = total - lumps.reduce((sum, s) => sum + s.ml, 0);
-  const smooth = blend.reduce((sum, s) => sum + s.ml, 0);
+  const smooth = blend.reduce((sum, s) => sum + s.ml * s.tint, 0);
   const base = [0, 1, 2].map((c) =>
-    smooth > 0 ? blend.reduce((sum, s) => sum + (s.color[c] ?? 0) * s.ml, 0) / smooth : 0,
+    smooth > 0 ? blend.reduce((sum, s) => sum + (s.color[c] ?? 0) * s.ml * s.tint, 0) / smooth : 0,
   );
+  const thick = thickness(fill);
+  const airy = fluff(fill);
+  const [biggest] = [...lumps].sort((a, b) => b.ml - a.ml);
   const shaded = ([r, g, b]: readonly [number, number, number], by: number): Color => [
     r + by,
     g + by,
     b + by,
   ];
   return (x, y) => {
-    for (const { color, ml, lump } of lumps) {
-      const { out, lit, pick } = lumpAt(x, y, lump);
-      if (pick < ml / total && out <= 1) {
-        return shaded(color, (pick * total * 30) / ml + lit * 26 - (out > 0.8 ? 34 : 0));
+    if (biggest) {
+      // Pieces of every sort lie in the same rows, so none hides another.
+      const { out, lit, pick } = lumpAt(x, y, biggest.lump);
+      let from = 0;
+      for (const { color, ml } of lumps) {
+        const within = (pick * total - from) / ml;
+        from += ml;
+        if (within < 0 || within >= 1) continue;
+        if (out <= 1) return shaded(color, within * 30 + lit * 26 - (out > 0.8 ? 34 : 0));
+        // Nothing between them but shadow.
+        if (rest === 0) return shaded([color[0] * 0.5, color[1] * 0.45, color[2] * 0.45], 0);
       }
-      // Nothing between them but shadow.
-      if (rest === 0) return shaded([color[0] * 0.5, color[1] * 0.45, color[2] * 0.45], 0);
     }
     // Flecks are two pixels across in a liquid, and fine when packed dry.
     const size = runs ? 2 : 1;
@@ -71,18 +126,13 @@ function textureOf(fill: Fill): (x: number, y: number) => Color {
       pick -= ml;
       if (pick < 0) return shaded(color, (chance(x, y, 3) - 0.5) * 44);
     }
-    return shaded([base[0] ?? 0, base[1] ?? 0, base[2] ?? 0], Math.sin(y * 0.12) * 4);
+    // Folds in a dough, then crumbs as it dries out.
+    const folds =
+      thick < DOUGH && airy < 0.4 ? 0 : Math.sin(x * 0.21 + Math.sin(y * 0.3) * 1.6) * 9;
+    const crumb = chance(x >> 1, y >> 1, 5) < (thick - DOUGH) * 1.4 ? -26 : 0;
+    const wave = Math.sin(y * 0.12) * 4;
+    return shaded([base[0] ?? 0, base[1] ?? 0, base[2] ?? 0], wave + folds + crumb);
   };
-}
-
-function looks(id: keyof typeof SUBSTANCES): {
-  color: readonly [number, number, number];
-  loose: boolean;
-  dissolves: boolean;
-  lump: number;
-} {
-  const { color, loose = false, dissolves = false, lump = 0 } = SUBSTANCES[id];
-  return { color, loose, dissolves, lump };
 }
 
 /** Where a container is hollow: its largest solid part under the neck, less a rim. */
@@ -157,10 +207,14 @@ export function paintContents(
   const [from, to] = [Math.min(...span), Math.max(...span)];
   const stuff = after && next > 0 ? after : fill;
   const loose = stuff !== null && parts(stuff).every(([id]) => SUBSTANCES[id].loose);
-  /** Liquid lies flat; powder settles in one low, rounded heap. */
-  const heap = Math.min(HEAP, (to - from) / 6);
+  const thick = thickness(stuff);
+  const flour = Math.min(1, Math.max(0, (thick - SAGS) / (STANDS - SAGS)));
+  // Whipped cream stands up too.
+  const stands = Math.max(flour, fluff(stuff));
+  /** Liquid lies flat; powder settles in one low, rounded heap, and dough in a taller one. */
+  const heap = Math.min(HEAP, (to - from) / 6) * (loose ? 1 : stands * LUMP);
   const swell = (p: number): number => {
-    if (!loose) return 0;
+    if (heap === 0) return 0;
     const across = (along(p) - from) / Math.max(1, to - from);
     return Math.round(heap * Math.sin(Math.PI * across) ** 2);
   };
@@ -202,7 +256,7 @@ export function paintContents(
     // Only a little, or a label's stripes would show in the contents.
     const shade = Math.min(1.12, Math.max(0.85, 0.75 + (0.25 * light(p)) / Math.max(1, usual)));
     [r, g, b] = [r * shade, g * shade, b * shade];
-    if (solid && at - sure < 2 && !loose) {
+    if (solid && at - sure < 2 && !loose && stands < 0.6) {
       if (shiny) {
         const hue = along(p) * 0.35;
         r += 70 * Math.sin(hue) + 30;

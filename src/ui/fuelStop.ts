@@ -1,7 +1,6 @@
 import type { PumpNoise } from '../audio/pumpSound.ts';
 import type { FuelPump } from '../inventory/fuelPump.ts';
 import { dollars } from '../inventory/money.ts';
-import { MoneyGauge } from './moneyGauge.ts';
 import { Hose, type HoseEnd, type Spot } from './hose.ts';
 
 /** The pump's sprite, and the parts of it that do something, in its own pixels. */
@@ -88,8 +87,6 @@ export const FUEL_STOP_STYLE = `
     text-align: center;
   }
   .mode7-pump .is-running output { color: #ffc94d; }
-  /* By the numbers it is turning into, clear of the hose on the other side. */
-  .mode7-pump > .mode7-money.is-loose { right: calc(100% + 12px); bottom: 58%; left: auto; white-space: nowrap; }
   .mode7-pump small { display: block; font-size: 9px; font-weight: 400; }
   .mode7-hose { position: fixed; left: 0; top: 0; z-index: 40; pointer-events: none; image-rendering: pixelated; }
   .mode7-nozzle {
@@ -126,6 +123,7 @@ export interface FuelStopHost {
 
 export interface FuelStopView {
   pump: FuelPump;
+  /** Cents left to pay with. */
   money: number;
 }
 
@@ -155,7 +153,6 @@ export class FuelStop {
   private readonly fuelText = document.createElement('output');
   private readonly canvas = document.createElement('canvas');
   private readonly nozzle = document.createElement('div');
-  private readonly purse: MoneyGauge;
   private readonly hose = new Hose();
   private readonly calm = window.matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -189,7 +186,6 @@ export class FuelStop {
     }
     this.body.append(document.createElement('i'), this.moneyText, this.fuelText);
     this.stand.append(this.body);
-    this.purse = new MoneyGauge(this.stand);
 
     this.el.append(this.stand);
 
@@ -296,8 +292,7 @@ export class FuelStop {
     this.host.changed();
   }
 
-  private write({ pump, money }: FuelStopView): void {
-    this.purse.update({ money, hidden: false });
+  private write({ pump }: FuelStopView): void {
     this.body.classList.toggle('is-running', this.doing.what === 'filling');
     this.moneyText.textContent = dollars(pump.paid);
     const each = document.createElement('small');

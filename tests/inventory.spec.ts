@@ -1,11 +1,12 @@
 import sharp from 'sharp';
-import { describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
   Inventory,
   UPRIGHT,
   footprint,
   gridsOf,
+  isStrainer,
   mirrored,
   posed,
   squaresOf,
@@ -18,16 +19,31 @@ import {
   ITEMS,
   ITEM_KINDS,
   ITEM_PX,
-  OPENED,
+  DICED,
+  JOINED,
+  MADE,
   STARTING_ITEMS,
   isPlace,
   itemMargin,
   itemUrl,
   type ItemKind,
+  type Making,
 } from '../src/inventory/items.ts';
 import { SLOTS, type SlotId } from '../src/inventory/storage.ts';
-import { mix, split, volume } from '../src/inventory/substances.ts';
-import { paintContents } from '../src/ui/contentsPicture.ts';
+import { fillWorth, worth } from '../src/inventory/trade.ts';
+import {
+  churn,
+  mix,
+  sift,
+  split,
+  strength,
+  volume,
+  type Fill,
+} from '../src/inventory/substances.ts';
+import { paintContents, teaColor } from '../src/ui/contentsPicture.ts';
+import { paintPouch } from '../src/ui/pouchPicture.ts';
+import { ShakeMeter } from '../src/inventory/churning.ts';
+import { nameOf } from '../src/inventory/mixtureNames.ts';
 import { itemDetails } from '../src/ui/itemDetails.ts';
 import { dropSpot, rowLayout, turnGrip } from '../src/ui/inventoryScreen.ts';
 import { GEAR_PIECES, NO_GEAR } from '../src/render/riderGear.ts';
@@ -424,26 +440,73 @@ describe('containers', () => {
     const cloth = inv.add('cheesecloth')?.id ?? -1;
     expect(strain(inv, id.canteen)).toBe(false);
     pour(inv, tin, id.canteen);
-    expect(inv.get(id.canteen)?.fill).toEqual({ tea: 750, teaLeaves: 60 });
+    expect(inv.get(id.canteen)?.fill).toEqual({ water: 750, spentLeaves: 60, brew: 1200 });
     expect(strain(inv, id.canteen)).toBe(true);
-    expect(inv.get(id.canteen)?.fill).toEqual({ tea: 750 });
+    expect(inv.get(id.canteen)?.fill).toEqual({ water: 750, brew: 1200 });
+    expect(inv.get(cloth)?.fill).toEqual({ spentLeaves: 60 });
+    // A cloth with something in it is tipped out, even back where it came from.
+    expect(inv.use(cloth, id.canteen)).toBe(true);
+    expect(inv.get(id.canteen)?.fill).toEqual({ water: 750, spentLeaves: 60, brew: 1200 });
+    expect(inv.undo()).toBe(true);
+    expect(inv.use(cloth, tin)).toBe(true);
+    expect(inv.get(tin)?.fill).toEqual({ spentLeaves: 60 });
+    expect(inv.get(cloth)?.fill).toBeNull();
     expect(inv.using(cloth, id.canteen)?.refusal).toBe('nothingToStrain');
   });
 
-  it('are not strained when nothing would be left, or nothing runs', () => {
+  it('steep leaves in a cloth like a tea bag, which lifts out again', () => {
+    const { inv, id } = setUp();
+    const tin = inv.add('teaTin')?.id ?? -1;
+    const cloth = inv.add('cheesecloth')?.id ?? -1;
+    expect(inv.use(cloth, tin)).toBe(true);
+    expect(inv.get(tin)?.fill).toBeNull();
+    expect(inv.get(cloth)?.fill).toEqual({ teaLeaves: 60 });
+    expect(inv.use(id.canteen, cloth)).toBe(true);
+    expect(inv.get(id.canteen)?.fill).toEqual({ water: 750, brew: 1200 });
+    expect(inv.get(cloth)?.fill).toEqual({ spentLeaves: 60 });
+    // Used up: they can't make tea again.
+    expect(inv.using(id.canteen, cloth)?.refusal).toBe('spent');
+    expect(inv.undo()).toBe(true);
+    expect(inv.get(cloth)?.fill).toEqual({ teaLeaves: 60 });
+  });
+
+  it('are strained until the cloth is full, and lose nothing', () => {
+    const { inv } = setUp();
+    const can = inv.add('beans')?.id ?? -1;
+    inv.use(inv.add('canOpener')?.id ?? -1, can);
+    const cloth = inv.add('cheesecloth')?.id ?? -1;
+    expect(inv.use(can, cloth)).toBe(true);
+    expect(inv.get(cloth)?.fill).toEqual({ beans: 200 });
+    expect(inv.get(can)?.fill).toEqual({ beans: 200 });
+    expect(inv.using(can, cloth)?.refusal).toBe('clothFull');
+    expect(inv.pumpRefusal(cloth)).toBe('notContainer');
+  });
+
+  it('are too thick to strain once they are a dough, until thinned', () => {
     const { inv, id } = setUp();
     const cloth = inv.add('cheesecloth')?.id ?? -1;
-    const tin = inv.add('teaTin')?.id ?? -1;
+    const sack = inv.add('flourSack')?.id ?? -1;
+    pour(inv, inv.add('teaTin')?.id ?? -1, id.canteen);
+    pour(inv, id.canteen, id.bottle);
+    pour(inv, id.canteen, sack);
+    expect(inv.using(cloth, sack)?.refusal).toBe('tooThick');
+    expect(inv.use(cloth, id.bottle)).toBe(true);
+  });
+
+  it('are sifted when dry, and only what is coarse is caught', () => {
+    const { inv, id } = setUp();
+    const cloth = inv.add('cheesecloth')?.id ?? -1;
     const sand = inv.add('sandbag')?.id ?? -1;
     const salt = inv.add('saltBox')?.id ?? -1;
-    expect(inv.using(cloth, tin)?.refusal).toBe('noLiquid');
-    expect(inv.using(tin, cloth)?.refusal).toBe('noLiquid');
-    expect(inv.use(cloth, tin)).toBe(false);
-    expect(inv.get(tin)?.fill).toEqual({ teaLeaves: 60 });
     expect(inv.using(cloth, salt)?.refusal).toBe('nothingToStrain');
     pour(inv, sand, salt);
-    expect(inv.using(cloth, salt)?.refusal).toBe('noLiquid');
-    expect(inv.using(cloth, id.bottle)?.refusal).toBe('nothingToStrain');
+    expect(inv.use(salt, cloth)).toBe(true);
+    expect(inv.get(salt)?.fill).toEqual({ salt: 300 });
+    expect(inv.get(cloth)?.fill).toEqual({ sand: 100 });
+    // Only a cloth in hand is tipped out.
+    expect(inv.using(id.bottle, cloth)?.refusal).toBe('nothingToStrain');
+    expect(inv.use(cloth, id.bottle)).toBe(true);
+    expect(inv.get(id.bottle)?.fill).toEqual({ sand: 100 });
   });
 
   it('give an empty teaspoon a spoonful, and take it back full', () => {
@@ -497,10 +560,10 @@ describe('a can opener', () => {
     expect(pour(inv, can, inv.add('mug')?.id ?? -1)).toBe(350);
   });
 
-  it('leaves cans the same size and shape', () => {
-    for (const [shut, open] of Object.entries(OPENED)) {
-      expect(squaresOf(open, UPRIGHT)).toEqual(squaresOf(shut as ItemKind, UPRIGHT));
-      expect(ITEMS[open].found).toBeDefined();
+  it('leaves cans and pumpkins the same size and shape', () => {
+    for (const from of ['beans', 'pumpkin', 'openPumpkin'] as const) {
+      const into = MADE[from]?.into ?? from;
+      expect(squaresOf(into, UPRIGHT)).toEqual(squaresOf(from, UPRIGHT));
     }
   });
 });
@@ -572,6 +635,260 @@ describe('throwing away', () => {
   });
 });
 
+describe('a knife', () => {
+  const setUp = (...kinds: ItemKind[]) => {
+    const inv = fullyPacked();
+    return { inv, ids: kinds.map((kind) => inv.add(kind)?.id ?? -1) as [number, number, number] };
+  };
+
+  it('opens a pumpkin, and carves it once it is hollow', () => {
+    const { inv, ids } = setUp('pocketKnife', 'pumpkin', 'cheesecloth');
+    const [knife, pumpkin, cloth] = ids;
+    expect(inv.use(knife, pumpkin)).toBe(true);
+    expect(inv.get(pumpkin)).toMatchObject({ kind: 'openPumpkin', fill: ITEMS.openPumpkin.found });
+    expect(inv.using(knife, pumpkin)?.refusal).toBe('notHollow');
+    // A cheesecloth takes all of the seeds and none of the goo.
+    expect(inv.use(cloth, pumpkin)).toBe(true);
+    expect(inv.get(cloth)?.fill).toEqual({ pumpkinSeeds: 200 });
+    expect(inv.get(pumpkin)?.fill).toEqual({ pumpkinGoo: 2300 });
+    inv.empty(pumpkin);
+    expect(inv.use(knife, pumpkin)).toBe(true);
+    expect(inv.get(pumpkin)?.kind).toBe('jackOLantern');
+    // Room for one candle, and nothing but a candle.
+    const candle = inv.add('candle');
+    expect(candle?.at).toMatchObject({ bag: pumpkin });
+    expect(inv.refusal('candle', at(pumpkin, 0, 0, 0))).toBe('noRoom');
+    expect(inv.refusal('lighter', at(pumpkin, 0, 0, 0))).toBe('wrongType');
+  });
+
+  it('dices what goes in a container, and leaves the cob of the corn', () => {
+    const { inv, ids } = setUp('glassJar', 'tomato', 'corn');
+    const [jar, tomato, corn] = ids;
+    expect(inv.using(tomato, jar)?.refusal).toBe('noKnife');
+    const knife = inv.add('pocketKnife')?.id ?? -1;
+    expect(inv.use(tomato, jar)).toBe(true);
+    expect(inv.get(tomato)).toBeUndefined();
+    expect(inv.use(corn, jar)).toBe(true);
+    expect(inv.get(jar)?.fill).toEqual({ tomato: 150, kernels: 120 });
+    expect(inv.get(corn)?.kind).toBe('cob');
+    expect(inv.use(knife, corn)).toBe(true);
+    expect(inv.get(corn)?.kind).toBe('cobPipe');
+    expect(inv.undo()).toBe(true);
+    expect(inv.get(corn)?.kind).toBe('cob');
+  });
+
+  it('wastes nothing where it would not all fit', () => {
+    const { inv, ids } = setUp('pocketKnife', 'teaTin', 'tomato');
+    expect(inv.using(ids[2], ids[1])?.refusal).toBe('wontFit');
+    expect(inv.use(ids[2], ids[1])).toBe(false);
+    expect(inv.get(ids[2])?.kind).toBe('tomato');
+  });
+
+  it('makes only what takes no more room, or finds some for it', () => {
+    const inv = new Inventory();
+    const knife = inv.add('pocketKnife')?.id ?? -1;
+    const cob = inv.add('cob')?.id ?? -1;
+    while (inv.add('letter')) void 0;
+    while (inv.add('lighter')) void 0;
+    expect(inv.using(knife, cob)?.refusal).toBe('noRoomFor');
+    inv.add('backpack');
+    expect(inv.use(knife, cob)).toBe(true);
+    expect(inv.get(cob)?.at).toMatchObject({ bag: worn(inv, 'backpack') });
+  });
+
+  it('makes things worth more than what they are made of', () => {
+    for (const [kind, { by, into }] of Object.entries(MADE) as Array<[ItemKind, Making]>) {
+      // Taking things apart is for the parts, not the money.
+      if (by === 'pry') continue;
+      const made = worth({ kind: into, fill: ITEMS[into].found ?? null });
+      expect(made, into).toBeGreaterThan(worth({ kind, fill: null }));
+    }
+    for (const [kind, { fill, leaves }] of Object.entries(DICED) as Array<
+      [ItemKind, { fill: Fill; leaves?: ItemKind }]
+    >) {
+      const made = fillWorth(fill) + (leaves ? worth({ kind: leaves, fill: null }) : 0);
+      expect(made, kind).toBeGreaterThan(worth({ kind, fill: null }));
+    }
+  });
+});
+
+describe('scraps', () => {
+  const kinds = (inv: Inventory): ItemKind[] =>
+    inv
+      .contents(worn(inv, 'saddlebagLeft'))
+      .map((i) => i.kind)
+      .sort();
+  let inv: Inventory;
+  let give: (kind: ItemKind) => number;
+  beforeEach(() => {
+    inv = new Inventory();
+    inv.add('saddlebagLeft');
+    const bag = worn(inv, 'saddlebagLeft');
+    give = (kind) => inv.add(kind, inv.roomIn(bag, kind))?.id ?? -1;
+  });
+
+  it('go from a trout and a can of beans to a lure, and back', () => {
+    const [knife, trout, jar] = [give('pocketKnife'), give('trout'), give('glassJar')];
+    expect(inv.use(trout, jar)).toBe(true);
+    expect(inv.get(jar)?.fill).toEqual({ fish: 400 });
+    expect(inv.get(trout)?.kind).toBe('bones');
+    expect(inv.use(knife, trout)).toBe(true);
+    expect(inv.get(trout)?.kind).toBe('boneHook');
+
+    const [pliers, can] = [give('pliers'), give('openBeans')];
+    inv.use(can, give('mug'));
+    expect(inv.using(pliers, can)?.refusal).toBe('notHollow');
+    inv.empty(can);
+    expect(inv.use(can, pliers)).toBe(true);
+    expect(inv.get(can)?.kind).toBe('tin');
+
+    expect(inv.use(can, trout)).toBe(true);
+    expect(inv.get(trout)?.kind).toBe('handLure');
+    expect(inv.get(can)).toBeUndefined();
+    expect(inv.use(pliers, trout)).toBe(true);
+    expect(kinds(inv)).toEqual(['boneHook', 'glassJar', 'mug', 'pliers', 'pocketKnife', 'tin']);
+    inv.undo();
+    expect(kinds(inv)).toEqual(['glassJar', 'handLure', 'mug', 'pliers', 'pocketKnife']);
+  });
+
+  it('are left by apples, seeds and all', () => {
+    give('pocketKnife');
+    const [apple, jar] = [give('apple'), give('glassJar')];
+    expect(inv.use(apple, jar)).toBe(true);
+    expect(inv.get(apple)?.kind).toBe('core');
+    inv.empty(jar);
+    expect(inv.use(apple, jar)).toBe(true);
+    expect(inv.get(jar)?.fill).toEqual({ appleSeeds: 5 });
+    expect(inv.get(apple)).toBeUndefined();
+  });
+
+  it('come out of a flashlight once its battery is out', () => {
+    const [pliers, light] = [give('pliers'), give('flashlight')];
+    const battery = inv.add('battery')?.id ?? -1;
+    expect(inv.get(battery)?.at).toMatchObject({ bag: light });
+    expect(inv.using(pliers, light)?.refusal).toBe('holding');
+    inv.discard(battery);
+    // Looking at what it would do changes nothing.
+    const asItWas = inv.list();
+    expect(inv.using(pliers, light)?.after.map((i) => i.kind)).toEqual(['wire', 'tin']);
+    expect(inv.list()).toEqual(asItWas);
+    expect(inv.use(pliers, light)).toBe(true);
+    expect(kinds(inv)).toEqual(['pliers', 'tin', 'wire']);
+    const [a, b] = [give('teacup'), give('teacup')];
+    expect(new Set([...inv.list().map((i) => i.id)]).size).toBe(inv.list().length);
+    expect(a).not.toBe(b);
+  });
+
+  it('refuse to come apart where the pieces have no room', () => {
+    const [pliers, light] = [give('pliers'), give('flashlight')];
+    while (inv.add('letter')) void 0;
+    while (inv.add('lighter')) void 0;
+    const asItWas = inv.list();
+    // The flashlight's own squares are enough for only one of them.
+    expect(inv.using(pliers, light)?.refusal).toBe('noRoomFor');
+    expect(inv.list()).toEqual(asItWas);
+  });
+
+  it('hang a jar from a wire, for a candle', () => {
+    const [jar, wire] = [give('glassJar'), give('wire')];
+    inv.use(give('teaTin'), jar);
+    inv.pumpInto(jar, 10);
+    expect(inv.using(wire, jar)?.refusal).toBe('notHollow');
+    inv.empty(jar);
+    expect(inv.use(wire, jar)).toBe(true);
+    expect(inv.get(jar)?.kind).toBe('jarLantern');
+    const candle = give('candle');
+    expect(inv.move(candle, inv.roomIn(jar, 'candle') ?? { slot: 'seat' })).toBe(true);
+    expect(inv.using(give('pliers'), jar)?.refusal).toBe('holding');
+  });
+
+  it('make things worth more than the parts', () => {
+    for (const { of, into } of JOINED) {
+      const parts = of.reduce((sum, kind) => sum + worth({ kind, fill: null }), 0);
+      expect(worth({ kind: into, fill: null }), into).toBeGreaterThan(parts);
+    }
+  });
+});
+
+describe('churning', () => {
+  const ride = (fill: Fill, jolts: number): Fill => {
+    for (let done = 0; done < jolts - 0.001; done += 0.05) fill = churn(fill, 0.05);
+    return fill;
+  };
+
+  it('whips cream, then breaks it into butter and buttermilk, losing none', () => {
+    const names = [0, 0.5, 1, 1.4, 1.8, 2.2].map((jolts) => {
+      const fill = ride({ cream: 400 }, jolts);
+      expect(volume(fill)).toBe(400);
+      return nameOf(fill);
+    });
+    expect(names).toEqual([
+      'cream',
+      'thick cream',
+      'whipped cream',
+      'whipped cream with butter',
+      'buttermilk with butter',
+      'buttermilk with butter',
+    ]);
+    expect(ride({ cream: 400 }, 2.2)).toEqual({ butter: 160, buttermilk: 240 });
+    expect(sift({ butter: 140, buttermilk: 210 }, 200)).toEqual({
+      caught: { butter: 140 },
+      rest: { buttermilk: 210 },
+    });
+  });
+
+  it('works on any amount, and keeps what else is in it', () => {
+    for (const cream of [1, 4, 7, 33]) {
+      const done = ride({ cream, salt: 1 }, 30);
+      expect(done.cream ?? done.whipped).toBeUndefined();
+      expect(volume(done)).toBe(cream + 1);
+      expect(done.salt).toBe(1);
+    }
+    expect(churn({ cream: 100, water: 200 }, 1)).toEqual({ cream: 100, water: 200 });
+    expect(churn({ water: 200 }, 1)).toEqual({ water: 200 });
+  });
+
+  it('is worth the ride', () => {
+    const [cream, whipped] = [fillWorth({ cream: 350 }), fillWorth({ whipped: 350 })];
+    expect(whipped).toBeGreaterThan(cream);
+    expect(fillWorth({ butter: 140 }) + fillWorth({ buttermilk: 210 })).toBeGreaterThan(whipped);
+  });
+
+  it('needs room to slosh', () => {
+    const inv = fullyPacked();
+    const jar = inv.add('glassJar')?.id ?? -1;
+    const [shop] = [inv.arrive('shelf')];
+    inv.stock([{ kind: 'glassJar', fill: { cream: 500 } }]);
+    const [cream] = inv.contents(shop);
+    inv.move(cream?.id ?? -1, at(inv.arrive('counter'), 0, 0, 0));
+    expect(inv.settle(0)).toBe(true);
+    const full = cream?.id ?? -1;
+    expect(inv.jostle(1)).toBe(false);
+    expect(inv.use(full, jar)).toBe(true);
+    expect(inv.jostle(1)).toBe(false);
+    const spoon = inv.add('mug')?.id ?? -1;
+    inv.use(jar, spoon);
+    expect(inv.jostle(1)).toBe(true);
+    expect(inv.get(jar)?.fill).toEqual({ whipped: 150 });
+    // Brimful, so it stayed as it was.
+    expect(inv.get(spoon)?.fill).toEqual({ cream: 350 });
+  });
+
+  it('comes of rough ground and landings, hardly of road', () => {
+    const over = (metres: number, dirt: number): number => {
+      const meter = new ShakeMeter();
+      let sum = 0;
+      for (let m = 0; m < metres; m++) sum += meter.ride(1, dirt, false);
+      return sum;
+    };
+    expect(over(2800, 1)).toBeCloseTo(2, 1);
+    expect(over(2800, 0)).toBeLessThan(0.15);
+    const meter = new ShakeMeter();
+    expect(meter.ride(50, 1, true)).toBe(0);
+    expect(meter.ride(0, 0, false)).toBeGreaterThan(0);
+  });
+});
+
 describe('mixtures', () => {
   it('split without losing a drop, however they divide', () => {
     const fill = { water: 101, salt: 7, sand: 33 };
@@ -584,13 +901,60 @@ describe('mixtures', () => {
     }
   });
 
-  it('brew only as much as the leaves are good for', () => {
+  it('spend leaves on the water, which can only take so much', () => {
     expect(mix({ water: 1000 }, { teaLeaves: 10 })).toEqual({
-      water: 800,
-      tea: 200,
-      teaLeaves: 10,
+      water: 1000,
+      spentLeaves: 10,
+      brew: 200,
     });
-    expect(mix({ water: 800, tea: 200, teaLeaves: 10 }, { salt: 5 })?.tea).toBe(200);
+    // More water finds nothing left in them.
+    expect(mix({ water: 1000, spentLeaves: 10, brew: 200 }, { water: 1000 })?.brew).toBe(200);
+    // What the first water couldn't take waits in the leaves for more.
+    const strong = mix({ water: 100 }, { teaLeaves: 50 });
+    expect(strong).toEqual({ water: 100, teaLeaves: 35, spentLeaves: 15, brew: 300 });
+    expect(mix(strong, { water: 900 })?.teaLeaves).toBeUndefined();
+  });
+
+  it('keep their strength when split, and lose no brew', () => {
+    const tea = { water: 500, spentLeaves: 25, brew: 500 };
+    for (let ml = 0; ml <= 525; ml++) {
+      const { taken, left } = split(tea, ml);
+      expect(volume(taken)).toBe(ml);
+      expect((taken?.brew ?? 0) + (left?.brew ?? 0)).toBe(500);
+      if (taken?.water) expect(strength(taken)).toBeCloseTo(1);
+    }
+  });
+
+  it('are the same whatever order they went in', () => {
+    const [water, leaves, flour] = [{ water: 500 }, { teaLeaves: 25 }, { flour: 500 }];
+    const batter = mix(mix(water, leaves), flour);
+    expect(mix(mix(water, flour), leaves)).toEqual(batter);
+    expect(mix(mix(flour, leaves), water)).toEqual(batter);
+  });
+
+  it.each<[string, Fill]>([
+    ['nothing', {}],
+    ['water', { water: 500, brew: 10 }],
+    ['weak tea', { water: 500, brew: 125 }],
+    ['tea', { water: 500, brew: 500, salt: 1 }],
+    ['strong tea', { water: 500, brew: 1000 }],
+    ['salty tea', { water: 500, brew: 500, salt: 5 }],
+    ['cloudy water', { water: 500, flour: 50 }],
+    ['thin batter', { water: 500, flour: 250 }],
+    ['batter', { water: 300, flour: 300 }],
+    ['dough', { water: 300, flour: 800 }],
+    ['batter', { water: 900, flour: 800 }],
+    ['crumbly dough', { water: 100, flour: 800 }],
+    ['damp flour', { water: 40, flour: 1200 }],
+    ['leafy tea batter', { water: 500, flour: 500, spentLeaves: 25, brew: 500 }],
+    ['tea dough', { water: 500, flour: 1000, brew: 500 }],
+    ['cloudy weak tea', { water: 2500, flour: 500, brew: 500 }],
+    ['flour with tea leaves', { flour: 500, teaLeaves: 25 }],
+    ['wet sand', { water: 50, sand: 800 }],
+    ['gasoline with water', { water: 100, gasoline: 500 }],
+    ['water, flour, beans and sand', { water: 500, flour: 200, beans: 50, sand: 30, salt: 10 }],
+  ])('are called %s', (name, fill) => {
+    expect(nameOf(fill)).toBe(name);
   });
 });
 
@@ -602,7 +966,7 @@ describe('seeing inside', () => {
       .toBuffer();
     return new Uint8ClampedArray(data);
   };
-  const VESSELS = ITEM_KINDS.filter((kind) => ITEMS[kind].capacityMl);
+  const VESSELS = ITEM_KINDS.filter((kind) => ITEMS[kind].capacityMl && !isStrainer(kind));
 
   it.each(VESSELS)('%s shows its true level, whichever way it lies', async (kind) => {
     const sprite = await pixels(kind);
@@ -636,6 +1000,49 @@ describe('seeing inside', () => {
         expect(wetDepth / wet).toBeGreaterThan(dryDepth / (all - wet));
       }
     }
+  });
+});
+
+describe('seeing how thick and strong it is', () => {
+  /** How much higher the contents stand in the middle than at the side. */
+  const stands = async (fill: Fill): Promise<number> => {
+    const { w, h } = ITEMS.glassJar;
+    const data = await sharp(`public${itemUrl('glassJar')}`)
+      .ensureAlpha()
+      .raw()
+      .toBuffer();
+    const out = paintContents(new Uint8ClampedArray(data), 'glassJar', UPRIGHT, { fill });
+    const tops: number[] = [];
+    for (let x = 0; x < w * ITEM_PX; x++) {
+      const ys = Array.from({ length: h * ITEM_PX }, (_, y) => y);
+      const top = ys.find((y) => out[(y * w * ITEM_PX + x) * 4 + 3] === 255);
+      if (top !== undefined) tops.push(top);
+    }
+    return Math.max(...tops) - Math.min(...tops);
+  };
+
+  it('batter lies flatter than dough, and tea flat', async () => {
+    const [tea, batter, dough] = await Promise.all([
+      stands({ water: 250, brew: 250 }),
+      stands({ water: 125, flour: 125 }),
+      stands({ water: 70, flour: 180 }),
+    ]);
+    expect(tea).toBe(0);
+    expect(batter).toBeGreaterThan(tea);
+    expect(dough).toBeGreaterThan(batter);
+  });
+
+  it('tea darkens as it gets stronger', () => {
+    const light = [0.12, 0.35, 1, 2, 3].map((s) => teaColor(s).reduce((a, b) => a + b));
+    expect(light).toEqual([...light].sort((a, b) => b - a));
+    expect(teaColor(9)).toEqual(teaColor(3));
+  });
+
+  it('a cloth swells with what it holds, inside its squares', () => {
+    const covered = (beans: number): number =>
+      paintPouch('cheesecloth', { beans }).filter((v, i) => i % 4 === 3 && v > 0).length;
+    expect(covered(200)).toBeGreaterThan(covered(60));
+    expect(covered(60)).toBeGreaterThan(covered(5));
   });
 });
 
@@ -839,12 +1246,13 @@ describe('dragging', () => {
     ] as const) {
       const { cell, split } = rowLayout(w, h);
       expect(split).toBe(false);
-      expect(cell).toBeGreaterThanOrEqual(w < 1400 ? 15 : 16);
+      expect(cell).toBeGreaterThanOrEqual(w < 1400 ? 14 : 16);
       expect(cell * width).toBeLessThan(w - 40);
       // The bags, and a shelf over a counter, one above the other.
       expect(cell * (12 + 20)).toBeLessThan(h - 180);
     }
-    expect(rowLayout(800, 1000)).toEqual({ cell: 16, split: true });
+    // The dials keep the bottom of the window to themselves.
+    expect(rowLayout(800, 1000)).toEqual({ cell: 15, split: true });
     // On a sharp screen a square is still a whole number of screen pixels per sprite pixel.
     for (const w of [1440, 1512, 1728, 2560]) {
       expect((rowLayout(w, w * 0.62, 2).cell * 2) % ITEM_PX).toBe(0);

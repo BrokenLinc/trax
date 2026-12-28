@@ -21,7 +21,7 @@ export const TANK_GLASS_STYLE = `
     position: fixed;
     right: calc(var(--dev-panel-w, 0px) + ${DIAL_MARGIN}px);
     ${DIAL_PLACE}
-    z-index: 1;
+    z-index: 0;
     border-radius: 50%;
     filter: drop-shadow(0 2px 2px #0009);
   }

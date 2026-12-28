@@ -9,12 +9,15 @@ function ensureStyle(): void {
   const style = document.createElement('style');
   style.id = STYLE_ID;
   style.textContent = `
-    .mode7-money { display: flex; align-items: center; gap: 6px; pointer-events: none; }
-    .mode7-money.is-loose {
+    .mode7-money {
       position: absolute;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      pointer-events: none;
       bottom: 14px;
       left: ${DIAL_MARGIN * 2 + DIAL * DIAL_SCALE}px;
-      z-index: 2;
+      z-index: 29;
       color: #ffe9bf;
       font: 700 18px/1 ui-monospace, 'JetBrains Mono', 'SFMono-Regular', Menlo, monospace;
       text-shadow: 0 0 2px #000, 0 2px 2px #000;
@@ -26,8 +29,8 @@ function ensureStyle(): void {
 }
 
 /**
- * The rider's money clip and what is in it. `loose` it lies over the scenery,
- * beside the speedometer while riding; otherwise it takes on the look of what it is in.
+ * The rider's money clip and what is in it, beside the speedometer wherever
+ * they are.
  */
 export class MoneyGauge {
   readonly el = document.createElement('div');
@@ -35,11 +38,10 @@ export class MoneyGauge {
   private readonly amount = document.createElement('span');
   private shown = '';
 
-  constructor(parent: HTMLElement, loose = true) {
+  constructor(parent: HTMLElement) {
     ensureStyle();
     const scale = window.devicePixelRatio >= 2 ? 2 : 1;
     this.el.className = 'mode7-money';
-    this.el.classList.toggle('is-loose', loose);
     this.clip.width = (ITEMS.cash.w * ITEM_PX) / scale;
     this.clip.height = (ITEMS.cash.h * ITEM_PX) / scale;
     this.clip.alt = '';

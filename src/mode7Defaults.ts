@@ -195,7 +195,8 @@ export const MODE7_DEFAULTS: {
   },
   poi: {
     // A dot from the first range, its distance from the second, a stop button from the third.
-    enabled: true,
+    // The switch is for the first two: the button always shows.
+    enabled: false,
     dotRangeM: 400,
     distanceRangeM: 200,
     actionRangeM: 100,

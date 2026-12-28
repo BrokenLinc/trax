@@ -185,10 +185,12 @@ export class SceneFrame {
 
   /** Put words in the shopkeeper's mouth, or on the wall where there is none. */
   say(text: string): void {
+    const spoken = !this.keeper.hidden;
     const name = document.createElement('b');
     name.textContent = this.view?.name ?? '';
-    this.says.replaceChildren(name, text);
-    this.says.classList.toggle('is-spoken', !this.keeper.hidden);
+    // A shop has its name over the shelf, and what is said there is all theirs.
+    this.says.replaceChildren(...(spoken ? [] : [name]), text);
+    this.says.classList.toggle('is-spoken', spoken);
   }
 
   /** Whether whoever is there can be seen and heard. */

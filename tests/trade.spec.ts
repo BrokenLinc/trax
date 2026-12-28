@@ -4,6 +4,9 @@ import { cents, dollars, priceTag } from '../src/inventory/money.ts';
 import { ITEMS, ITEM_KINDS, type ItemKind } from '../src/inventory/items.ts';
 import {
   billOf,
+  demandFor,
+  fillWorth,
+  interestIn,
   isShop,
   markupAt,
   openingStock,
@@ -44,6 +47,76 @@ describe('what shops deal in', () => {
   });
 });
 
+describe('what shops pay', () => {
+  it('is less for what they sell, more for what they are short of', () => {
+    expect(demandFor('bait', 'lure')).toBe('resale');
+    expect(demandFor('bait', 'wrench')).toBe('needed');
+    // They sell knives, so they don't need one brought.
+    expect(demandFor('bait', 'pocketKnife')).toBe('resale');
+    expect(demandFor('garage', 'beans')).toBe('needed');
+    expect(demandFor('junk', 'wrench')).toBe('plain');
+    const rates = (['lure', 'wrench', 'beans'] as const).map(
+      (kind) => interestIn('bait', { kind, ...FILL })?.rate,
+    );
+    expect(rates).toEqual(['low', 'high', 'fair']);
+    expect(interestIn('bait', { kind: 'lure', ...FILL })?.cents).toBe(336);
+    expect(interestIn('bait', { kind: 'wrench', ...FILL })?.cents).toBe(1610);
+    expect(interestIn('junk', { kind: 'wrench', ...FILL })?.cents).toBe(1150);
+  });
+
+  it('never beats what the same shop asks', () => {
+    for (const shop of SHOPS) {
+      for (const { kind, fill } of Array.from({ length: 30 }, (_, i) =>
+        openingStock('seed', `${i}`, shop),
+      ).flatMap((s) => s.goods)) {
+        const asks = worth({ kind, fill }) * (1 + markupAt(shop));
+        expect(interestIn(shop, { kind, fill })?.cents ?? 0, `${shop} ${kind}`).toBeLessThan(asks);
+      }
+    }
+  });
+
+  it('is told apart for a container and what is in it', () => {
+    const soup = { tomato: 150, kernels: 120 };
+    // The garage wants a meal, not a jar.
+    expect(interestIn('garage', { kind: 'glassJar', fill: soup })).toMatchObject({
+      thing: null,
+      inside: { demand: 'needed' },
+      how: 'part',
+    });
+    // The junk shop wants the jar, not a meal.
+    expect(interestIn('junk', { kind: 'glassJar', fill: soup })).toMatchObject({
+      thing: { demand: 'resale' },
+      inside: null,
+      how: 'part',
+    });
+    expect(interestIn('diner', { kind: 'mug', fill: { water: 300, brew: 300 } })?.how).toBe('all');
+    // Water is worth nothing, so nothing is lost with it.
+    expect(interestIn('junk', { kind: 'canteen', fill: { water: 750 } })?.how).toBe('all');
+    expect(interestIn('junk', { kind: 'letter', ...FILL })).toBeNull();
+    // The diner takes the candle and leaves the lantern.
+    const lantern = { kind: 'jackOLantern', fill: null, holds: [{ kind: 'candle' }] } as const;
+    expect(interestIn('diner', lantern)).toMatchObject({ thing: null, how: 'part', cents: 119 });
+  });
+
+  it('shows on the bill and the tooltip', () => {
+    const jar = { kind: 'glassJar', fill: { tomato: 200 } } as const;
+    expect(billOf([], [jar], 0.15, 'garage').sold).toEqual([
+      { name: 'Glass jar', inside: false, count: 1, cents: 0, kept: true },
+      { name: 'diced tomato', inside: true, count: 1, cents: 77, kept: false },
+    ]);
+    const inv = new Inventory();
+    inv.add('backpack');
+    const item = inv.add('glassJar');
+    if (!item) throw new Error('no room');
+    const about = itemDetails({ ...item, fill: jar.fill }, { money: 0, shop: 'garage' });
+    expect(about.slice(-3)).toEqual([
+      ['They pay', '$0.77'],
+      ['Glass jar', 'You keep it'],
+      ['Diced tomato', '$0.77 (+40%, they need it)'],
+    ]);
+  });
+});
+
 describe('opening stock', () => {
   it('is the same every time for a place, and differs between places', () => {
     expect(openingStock('a', '7', 'junk')).toEqual(openingStock('a', '7', 'junk'));
@@ -73,11 +146,59 @@ describe('opening stock', () => {
   });
 });
 
+describe('a shelf', () => {
+  it('has everything standing on it, with things alike on top of each other', () => {
+    const inv = new Inventory();
+    const shelf = inv.arrive('shelf');
+    const kinds = ['apple', 'tomato', 'apple', 'pumpkin', 'apple', 'apple'] as const;
+    inv.stock(kinds.map((kind) => ({ kind, fill: null })));
+    const all = inv.contents(shelf).map(({ kind, at }) => [kind, at.x, at.y]);
+    expect(all).toEqual([
+      ['apple', 0, 7],
+      ['tomato', 3, 7],
+      ['apple', 0, 4],
+      ['pumpkin', 6, 2],
+      ['apple', 0, 1],
+      // No room for a fourth on the pile.
+      ['apple', 15, 7],
+    ]);
+  });
+
+  it('lets a pile down when something is taken from under it', () => {
+    const inv = new Inventory();
+    const shelf = inv.arrive('shelf');
+    const counter = inv.arrive('counter');
+    inv.stock(Array.from({ length: 3 }, () => ({ kind: 'apple', fill: null }) as const));
+    const heights = (): number[] => inv.contents(shelf).map(({ at }) => at.y);
+    expect(heights()).toEqual([7, 4, 1]);
+    const [bottom] = inv.contents(shelf);
+    const to = { bag: counter, grid: 0, x: 0, y: 0, turn: 0, flipped: false } as const;
+    inv.move(bottom?.id ?? -1, to);
+    expect(heights()).toEqual([7, 4]);
+    inv.clearCounter();
+    expect(heights().sort()).toEqual([1, 4, 7]);
+  });
+});
+
 describe('prices', () => {
   it('count what is inside, but not a mixture', () => {
     const empty = worth({ kind: 'gasCan', ...FILL });
     expect(worth({ kind: 'gasCan', fill: { gasoline: 3800 } })).toBeGreaterThan(empty);
     expect(worth({ kind: 'gasCan', fill: { gasoline: 1900, sand: 1900 } })).toBe(empty);
+    const canteen = worth({ kind: 'canteen', fill: { water: 500 } });
+    expect(canteen).toBe(worth({ kind: 'canteen', ...FILL }));
+  });
+
+  it('go up with every step a mixture took', () => {
+    // 25 ml of leaves are worth a dollar. Steeped they are no more, but strained they are.
+    expect(fillWorth({ water: 500, spentLeaves: 25, brew: 500 })).toBe(100);
+    expect(fillWorth({ water: 500, brew: 500 })).toBe(125);
+    const [tomato, corn] = [fillWorth({ tomato: 150 }), fillWorth({ kernels: 120 })];
+    expect(fillWorth({ tomato: 150, kernels: 120 })).toBeGreaterThan(tomato + corn);
+    // A pinch of salt is no work, and sand ruins it.
+    const batter = fillWorth({ water: 500, flour: 500 });
+    expect(fillWorth({ water: 500, flour: 500, salt: 2 })).toBeLessThan(batter + 3);
+    expect(fillWorth({ water: 500, flour: 500, sand: 5 })).toBe(0);
   });
 
   it('add the markup to what is bought only', () => {
@@ -89,20 +210,28 @@ describe('prices', () => {
       ],
       [{ kind: 'harmonica', ...FILL }],
       0.15,
+      'produce',
     );
-    expect(bill.bought).toContainEqual({ kind: 'mug', count: 2, cents: 770 });
+    expect(bill.bought).toContainEqual({
+      name: 'Tin mug',
+      inside: false,
+      count: 2,
+      cents: 770,
+      kept: false,
+    });
     // $62.65 of goods, and 9.3975 of markup, to the nearest cent.
     expect(bill.markup.cents).toBe(940);
-    expect(bill.total).toBe(6265 + 940 - 1795);
+    // Nobody at the produce stand plays.
+    expect(bill.total).toBe(6265 + 940);
   });
 
   it('can be bent by the markup, which starts at 15%', () => {
     for (const shop of SHOPS) expect(markupAt(shop)).toBe(0.15);
-    expect(billOf([{ kind: 'backpack', ...FILL }], [], 0.5).total).toBe(8243);
+    expect(billOf([{ kind: 'backpack', ...FILL }], [], 0.5, null).total).toBe(8243);
   });
 
   it('mark up even the cheapest thing', () => {
-    expect(billOf([{ kind: 'corn', ...FILL }], [], markupAt('produce')).total).toBe(29);
+    expect(billOf([{ kind: 'corn', ...FILL }], [], markupAt('produce'), null).total).toBe(29);
   });
 
   it('are written as money', () => {
@@ -145,7 +274,7 @@ describe('over the counter', () => {
     inv.setMoney(4000);
     shelf = inv.arrive('shelf');
     counter = inv.arrive('counter');
-    inv.dealWith((kind) => shopBuys('junk', kind));
+    inv.dealWith((item) => interestIn('junk', item));
     inv.stock([
       { kind: 'teacup', fill: null },
       { kind: 'backpack', fill: null },
@@ -168,15 +297,67 @@ describe('over the counter', () => {
     expect(inv.move(lighter, on(counter))).toBe(true);
   });
 
-  it('wants holders emptied first, and nothing put in them after', () => {
+  it('takes a holder with what is in it, and hands back what it has no use for', () => {
     const [wallet, card] = [give('wallet'), give('idCard')];
-    inv.move(card, { bag: wallet, grid: 0, x: 0, y: 0, turn: 0, flipped: false });
-    expect(inv.refusal('wallet', on(counter), wallet)).toBe('notEmpty');
-    inv.move(card, inv.findRoom('letter') ?? on(-1));
-    const pocket = inv.list().find((i) => i.kind === 'jacket')?.id ?? -1;
-    inv.move(card, inv.roomIn(pocket, 'idCard') ?? on(-1));
+    inv.move(card, { ...on(wallet), bag: wallet });
     expect(inv.move(wallet, on(counter))).toBe(true);
-    expect(inv.refusal('idCard', on(wallet), card)).toBe('staged');
+    // Nothing goes in or changes once it is on the counter.
+    const letter = give('letter');
+    expect(inv.refusal('letter', { ...on(wallet), x: 0, y: 0, grid: 1 }, letter)).toBe('staged');
+    expect(inv.settle(0)).toBe(true);
+    expect(inv.get(wallet)?.forSale).toBe(true);
+    expect(inv.contents(wallet)).toHaveLength(0);
+    expect(inv.handedBack().map((i) => i.id)).toEqual([card]);
+    expect(inv.get(card)).toMatchObject({ forSale: false });
+    expect(inv.list().map((i) => i.id)).toContain(card);
+  });
+
+  it('buys a lantern with its candle, and sells it on lit', () => {
+    inv.move(onShelf('backpack'), {
+      bag: counter,
+      grid: 0,
+      x: 0,
+      y: 0,
+      turn: 1,
+      flipped: false,
+    });
+    inv.settle(0);
+    const lantern = give('jackOLantern');
+    const candle = give('candle');
+    expect(inv.get(candle)?.at).toMatchObject({ bag: lantern });
+    inv.move(lantern, on(counter));
+    const { sold } = inv.staged();
+    // Handmade, so 40% more, and they sell candles, so 40% less.
+    expect(billOf([], sold, 0, 'junk').total).toBe(-(1330 + 51));
+    expect(inv.settle(-1381)).toBe(true);
+    expect([lantern, candle].map((id) => inv.get(id)?.forSale)).toEqual([true, true]);
+    expect(inv.discard(candle)).toBe(false);
+    // And back again, candle and all.
+    inv.move(lantern, on(counter));
+    expect(billOf(inv.staged().bought, [], 0, 'junk').total).toBe(950 + 85);
+    expect(inv.settle(1035)).toBe(true);
+    expect([lantern, candle].map((id) => inv.get(id)?.forSale)).toEqual([false, false]);
+  });
+
+  it('gives back the jar when only what is in it was wanted', () => {
+    inv.dealWith((item) => interestIn('garage', item));
+    inv.move(onShelf('backpack'), {
+      bag: counter,
+      grid: 0,
+      x: 0,
+      y: 0,
+      turn: 1,
+      flipped: false,
+    });
+    inv.settle(0);
+    const [jar, tomato] = [give('glassJar'), give('tomato')];
+    give('pocketKnife');
+    expect(inv.use(tomato, jar)).toBe(true);
+    const from = inv.get(jar)?.at;
+    inv.move(jar, on(counter));
+    expect(inv.settle(-58)).toBe(true);
+    expect(inv.get(jar)).toMatchObject({ forSale: false, fill: null, at: from });
+    expect(inv.handedBack().map((i) => i.id)).toEqual([jar]);
   });
 
   it('swaps goods and money when the deal is made', () => {
@@ -185,10 +366,11 @@ describe('over the counter', () => {
     inv.move(lighter, on(counter));
     inv.move(cup, on(counter, 4));
     const { bought, sold } = inv.staged();
-    const { total } = billOf(bought, sold, 0.15);
-    expect(total).toBe(350 + 53 - 225);
+    const { total } = billOf(bought, sold, 0.15, 'junk');
+    // They sell lighters themselves, so they pay 60%.
+    expect(total).toBe(350 + 53 - 135);
     expect(inv.settle(total)).toBe(true);
-    expect(inv.money).toBe(4000 - 178);
+    expect(inv.money).toBe(4000 - 268);
     expect(inv.contents(counter)).toHaveLength(0);
     expect(inv.get(cup)?.forSale).toBe(false);
     expect(inv.contents(shelf).map((i) => i.id)).toContain(lighter);

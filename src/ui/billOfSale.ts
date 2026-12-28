@@ -1,8 +1,6 @@
-import { ITEMS } from '../inventory/items.ts';
 import { dollars } from '../inventory/money.ts';
 import type { Bill, BillLine } from '../inventory/trade.ts';
 import { bezel } from './frame.ts';
-import { MoneyGauge } from './moneyGauge.ts';
 
 /** CSS pixels. */
 const BILL_W = 216;
@@ -27,6 +25,8 @@ export const BILL_STYLE = `
   .mode7-bill h4 { margin: 4px 0 0; color: #7a5a34; font-size: 12px; font-weight: 700; }
   .mode7-bill p { display: flex; justify-content: space-between; gap: 8px; margin: 0; }
   .mode7-bill p > :nth-child(2) { flex: none; }
+  .mode7-bill p.is-inside { padding-left: 10px; }
+  .mode7-bill p.is-unwanted > :nth-child(2) { color: #9a5a12; }
   .mode7-bill p.is-total {
     margin: 6px 0 0;
     padding-top: 6px;
@@ -34,7 +34,6 @@ export const BILL_STYLE = `
     font-size: 14px;
     font-weight: 700;
   }
-  .mode7-bill .mode7-money { margin-top: 4px; font-weight: 700; }
   .mode7-bill em { display: block; min-height: 1.4em; color: #a03222; font-style: normal; }
   .mode7-inventory .mode7-bill button { height: 26px; font-weight: 700; }
   .mode7-inventory .mode7-bill button:disabled { border-color: #b8a57c; background: none; color: #8d7753; }
@@ -47,7 +46,6 @@ export class BillOfSale {
   private readonly total = document.createElement('p');
   private readonly problem = document.createElement('em');
   private readonly deal = document.createElement('button');
-  private readonly purse: MoneyGauge;
 
   constructor(onDeal: () => void) {
     this.el.className = 'mode7-bill';
@@ -59,12 +57,11 @@ export class BillOfSale {
     this.deal.type = 'button';
     this.deal.textContent = 'Make the deal';
     this.deal.addEventListener('click', onDeal);
-    this.el.append(title, this.lines, this.total);
-    this.purse = new MoneyGauge(this.el, false);
-    this.el.append(this.problem, this.deal);
+    this.el.append(title, this.lines, this.total, this.problem, this.deal);
   }
 
-  show({ bought, sold, markup, total }: Bill, money: number, till: number): void {
+  /** Returns whether the deal can be made. */
+  show({ bought, sold, markup, total }: Bill, money: number, till: number): boolean {
     const nothing = bought.length + sold.length === 0;
     this.lines.replaceChildren(
       ...section('You buy', bought),
@@ -72,7 +69,6 @@ export class BillOfSale {
         ? [row(`Markup ${Math.round(markup.rate * 100)}%`, dollars(markup.cents))]
         : []),
       ...section('You sell', sold, '−'),
-      ...(nothing ? [row('Put things on the counter to trade.')] : []),
     );
     const label = total > 0 ? 'You pay' : total < 0 ? 'You get' : nothing ? 'Total' : 'Even trade';
     this.total.replaceChildren(...row(label, dollars(Math.abs(total))).childNodes);
@@ -82,9 +78,9 @@ export class BillOfSale {
         : -total > till
           ? `They only have ${dollars(till)}.`
           : '';
-    const settled = total !== 0 && this.problem.textContent === '';
-    this.purse.update({ money, hidden: false, ...(settled && { after: money - total }) });
-    this.deal.disabled = nothing || this.problem.textContent !== '';
+    const agreed = !nothing && this.problem.textContent === '';
+    this.deal.disabled = !agreed;
+    return agreed;
   }
 }
 
@@ -106,8 +102,15 @@ function section(title: string, lines: readonly BillLine[], sign = ''): HTMLElem
   head.textContent = title;
   return [
     head,
-    ...lines.map(({ kind, count, cents }) =>
-      row(ITEMS[kind].name + (count > 1 ? ` ×${count}` : ''), sign + dollars(cents)),
-    ),
+    ...lines.map(({ name, inside, count, cents, kept }) => {
+      const label = name.charAt(0).toUpperCase() + name.slice(1) + (count > 1 ? ` ×${count}` : '');
+      const line = row(
+        label,
+        kept ? 'You keep it' : cents > 0 ? sign + dollars(cents) : 'No offer',
+      );
+      line.classList.toggle('is-inside', inside);
+      line.classList.toggle('is-unwanted', cents === 0);
+      return line;
+    }),
   ];
 }

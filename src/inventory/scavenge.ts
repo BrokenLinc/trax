@@ -34,6 +34,9 @@ const HOUSE: Finds = [
   ['lure', 3],
   ['houseKey', 3],
   ['blanket', 2],
+  ['candle', 5],
+  ['pliers', 4],
+  ['wire', 4],
 ];
 
 /** What people keep in a glovebox, a door pocket and a trunk. */
@@ -49,6 +52,8 @@ const CAR: Finds = [
   ['blanket', 4],
   ['lighter', 4],
   ['toolRoll', 2],
+  ['pliers', 5],
+  ['wire', 3],
   ['pocketKnife', 2],
   ['letter', 3],
   ['houseKey', 3],
@@ -62,6 +67,8 @@ const BURNT: Finds = [
   ['wrench', 6],
   ['sparkPlug', 6],
   ['canOpener', 3],
+  ['pliers', 3],
+  ['tin', 3],
   ['mug', 4],
   ['teaspoon', 3],
   ['teacup', 2],
@@ -81,25 +88,28 @@ interface Haul {
   finds: Finds;
   fewest: number;
   most: number;
+  /** Least and most that lies where it is too dark to see. */
+  dark: readonly [number, number];
 }
 
 const HAULS: Readonly<Partial<Record<BuildingDesign, Haul>>> = {
-  rustedCar: { finds: CAR, fewest: 2, most: 5 },
-  burntCar: { finds: BURNT, fewest: 1, most: 3 },
+  rustedCar: { finds: CAR, fewest: 2, most: 5, dark: [0, 2] },
+  // Nothing left of it to throw a shadow.
+  burntCar: { finds: BURNT, fewest: 1, most: 3, dark: [0, 0] },
 };
-const HOUSE_HAUL: Haul = { finds: HOUSE, fewest: 3, most: 6 };
+const HOUSE_HAUL: Haul = { finds: HOUSE, fewest: 3, most: 6, dark: [1, 3] };
 
 /**
  * What is lying around in a place, the same on every visit. No two alike, and
- * containers are mostly part used.
+ * containers are mostly part used. `dark` is what only a flashlight finds.
  */
 export function findsAt(
   seed: string,
   place: string,
   design: BuildingDesign = 'ruin',
   hadBackpack = true,
-): { loot: Loot[]; rng: Rng } {
-  const { finds, fewest, most } = HAULS[design] ?? HOUSE_HAUL;
+): { loot: Loot[]; dark: Loot[]; rng: Rng } {
+  const { finds, fewest, most, dark: unlit } = HAULS[design] ?? HOUSE_HAUL;
   const rng = createRng(deriveSeed(seed, `finds:${place}`));
   const left = [...finds];
   const loot: Loot[] = [];
@@ -115,15 +125,26 @@ export function findsAt(
     }
   }
   const count = fewest + Math.floor(rng() * (most - fewest + 1));
-  while (loot.length < count && left.length > 0) {
-    let pick = rng() * left.reduce((sum, [, weight]) => sum + weight, 0);
-    const at = left.findIndex(([, weight]) => (pick -= weight) < 0);
-    const [found] = left.splice(Math.max(0, at), 1);
-    if (!found) break;
-    const [kind] = found;
-    const full = ITEMS[kind].found ?? null;
-    const share = 0.25 + rng() * 0.75;
-    loot.push({ kind, fill: full && split(full, Math.round(volume(full) * share)).taken });
-  }
-  return { loot, rng };
+  while (loot.length < count && left.length > 0) loot.push(...pickOne(left, rng));
+
+  // Others have been through here, and missed what they couldn't see: the rarer, the likelier.
+  const missed = left.map(([kind, weight]) => [kind, 1 / weight] as const);
+  const gloom = createRng(deriveSeed(seed, `dark:${place}`));
+  const [least, greatest] = unlit;
+  const dark: Loot[] = [];
+  const hidden = least + Math.floor(gloom() * (greatest - least + 1));
+  while (dark.length < hidden && missed.length > 0) dark.push(...pickOne(missed, gloom));
+  return { loot, dark, rng };
+}
+
+/** Take one out of what is left, the heavier the likelier, with some of what it came with. */
+function pickOne(left: Array<Finds[number]>, rng: Rng): Loot[] {
+  let pick = rng() * left.reduce((sum, [, weight]) => sum + weight, 0);
+  const at = left.findIndex(([, weight]) => (pick -= weight) < 0);
+  const [found] = left.splice(Math.max(0, at), 1);
+  if (!found) return [];
+  const [kind] = found;
+  const full = ITEMS[kind].found ?? null;
+  const share = 0.25 + rng() * 0.75;
+  return [{ kind, fill: full && split(full, Math.round(volume(full) * share)).taken }];
 }

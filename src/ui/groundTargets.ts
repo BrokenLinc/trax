@@ -1,4 +1,4 @@
-import { bezel } from './frame.ts';
+import { DIAL, DIAL_MARGIN, DIAL_SCALE, DIAL_STRIP } from './dial.ts';
 
 /** Letting go here empties a container, or throws the item away. */
 export type GroundUse = 'empty' | 'discard';
@@ -22,34 +22,33 @@ const ICONS: Readonly<Record<GroundUse, string>> = {
 };
 
 export const GROUND_STYLE = `
+  /* The dirt under the bags, between the money and the fuel, down to the very edge of the window. */
   .mode7-ground {
     position: absolute;
-    left: 50%;
-    bottom: calc(var(--inventory-h, 0px) + 8px);
-    translate: -50% 0;
-    z-index: 99999;
+    right: ${DIAL_MARGIN * 2 + DIAL * DIAL_SCALE}px;
+    bottom: 0;
+    left: 290px;
+    z-index: 5;
     display: none;
-    gap: 8px;
-    pointer-events: none;
+    gap: 6px;
+    height: ${DIAL_STRIP - 10}px;
   }
   .mode7-ground.is-on { display: flex; }
-  /* At a stop the middle is taken, so they go in the corner. */
-  .has-scene > .mode7-ground { left: 14px; top: 14px; bottom: auto; flex-direction: column; translate: none; }
   .mode7-ground > div {
     display: grid;
+    flex: 1;
     place-items: center;
-    width: 84px;
-    height: 84px;
-    background: #1f1812e6;
-    ${bezel()}
+    border-top: 3px solid #8a6a3f;
+    background:
+      repeating-radial-gradient(ellipse at 30% 160%, #0000 0 7px, #1a120b66 7px 9px),
+      linear-gradient(to bottom, #6a5238, #3a2b1e);
   }
   .mode7-ground > div[hidden] { display: none; }
-  .mode7-ground > div.is-over { background-color: #55391f; }
+  .mode7-ground > div.is-over { border-color: #f0d08a; filter: brightness(1.45); }
   .mode7-ground svg { width: 64px; height: 64px; }
-  .mode7-ground .is-over svg { transform: scale(1.12); }
 `;
 
-/** Two places clear of the bags, there only while something is in hand. */
+/** Two stretches of ground under the bags, there only while something is in hand. */
 export class GroundTargets {
   readonly el = document.createElement('div');
   private readonly spots: ReadonlyArray<readonly [GroundUse, HTMLElement]>;

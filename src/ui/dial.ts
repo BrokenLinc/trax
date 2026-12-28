@@ -8,9 +8,12 @@ const FINE_DEG = 0.5;
 
 const STYLE_ID = 'mode7-dial-style';
 
-/** Where both kinds of round instrument sit. The bags lift them when there is no room beside. */
+/** Clear along the bottom of the screen for the dials, and what lies between them. */
+export const DIAL_STRIP = DIAL * DIAL_SCALE + DIAL_MARGIN + 6;
+
+/** Where both kinds of round instrument sit, bags open or not. */
 export const DIAL_PLACE = `
-  bottom: calc(var(--dial-lift, 0px) + ${DIAL_MARGIN}px);
+  bottom: ${DIAL_MARGIN}px;
   width: ${DIAL * DIAL_SCALE}px;
   height: ${DIAL * DIAL_SCALE}px;`;
 
@@ -22,8 +25,8 @@ function ensureStyle(): void {
     .mode7-dial {
       position: absolute;
       ${DIAL_PLACE}
-      /* Over the frame round the bags, whose corners they may sit on. */
-      z-index: 31;
+      /* Under the bags, so a window dragged over them covers them. */
+      z-index: 29;
       pointer-events: none;
       filter: drop-shadow(0 2px 2px #0009);
     }
