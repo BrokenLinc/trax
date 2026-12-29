@@ -6,12 +6,14 @@ import {
   SCENE_PX,
   lightPainted,
   loadPainted,
+  loadParts,
   neighbourUrl,
   paintBackdrop,
   paintFront,
   paintKeeper,
   paintNeighbour,
   paintRail,
+  paintedParts,
   paintedUrl,
   preloadPainted,
   standPainted,
@@ -98,9 +100,8 @@ export const SCENE_STYLE = `
     translate: -50%;
     animation: mode7-breathe 3.2s steps(2, jump-none) infinite alternate;
   }
-  /* Out to the edges of the frame, past the space round the parts. */
-  .mode7-front { left: ${-PAD}px; right: 0; bottom: ${-PAD}px; height: ${FRONT_H}px; overflow: hidden; }
-  .mode7-front.is-long { right: auto; width: var(--scene-w); }
+  /* The whole way along, behind the goods. */
+  .mode7-front { left: ${-PAD}px; width: var(--scene-w); bottom: ${-PAD}px; height: ${FRONT_H}px; overflow: hidden; }
   .mode7-keeper[hidden], .mode7-front[hidden] { display: none; }
   .mode7-keeper > * { display: block; }
   .mode7-front > * { width: 100%; height: 100%; }
@@ -202,15 +203,16 @@ export class SceneFrame {
     this.el.setAttribute('aria-label', name);
     const shop = scene === 'counter' && isShop(place) ? place : null;
     const who = home?.who ?? null;
-    this.keeper.hidden = this.front.hidden = !shop && !who;
-    if (who) {
-      this.front.replaceChildren(paintRail(200, FRONT_H / SCENE_PX));
-    }
-    // A counter runs the whole way along, behind the goods. A rail stops at the door.
-    this.front.classList.toggle('is-long', shop !== null);
-    if (shop) {
-      const edge = paintedUrl(`${shop}-front`);
-      this.front.replaceChildren(edge ? strip(edge) : paintFront(shop, 700, FRONT_H / SCENE_PX));
+    this.keeper.hidden = !shop && !who;
+    this.front.hidden = !shop && scene !== 'porch';
+    if (!this.front.hidden) {
+      // Out on a porch there is only what comes through the window.
+      const dark = view.light.lamps * (shop ? 0.15 : 0.55);
+      this.front.style.filter = `brightness(${1 - dark})`;
+      const [edge, h] = [paintedUrl(`${place}-front`), FRONT_H / SCENE_PX];
+      this.front.replaceChildren(
+        edge ? strip(edge) : shop ? paintFront(shop, 700, h) : paintRail(700, h),
+      );
     }
     this.say(scene === 'pump' ? PUMP_NOTE : scene === 'back' ? BACK_NOTE : GREETINGS[place]);
     this.showTabs(scenesAt(place), scene);
@@ -309,28 +311,30 @@ export class SceneFrame {
     const { view } = this;
     if (!view) return;
     const { place, scene, light, home } = view;
-    const url = paintedUrl(`${place}-${scene}`);
+    const parts = paintedParts(place, scene, home);
     const [w, h] = [this.backdrop.clientWidth, this.backdrop.clientHeight].map((n) =>
-      Math.ceil(n / (url ? PAINTED_PX : SCENE_PX)),
+      Math.ceil(n / (parts ? PAINTED_PX : SCENE_PX)),
     );
-    const key = `${place}|${scene}|${w}|${h}|${home ? Number(home.who !== null) : ''}`;
+    const key = `${place}|${scene}|${w}|${h}|${home ? `${home.who !== null}${home.lantern}` : ''}`;
     if (!w || !h || key === this.painted) return;
     this.painted = key;
-    if (!url) {
+    const standIn = (): void => {
       this.backdrop.replaceChildren(paintBackdrop(place, scene, light, w, h, home));
+    };
+    if (!parts) {
+      standIn();
       return;
     }
-    const outside = scene === 'counter' ? paintedUrl(`${place}-pump`) : null;
-    Promise.all([loadPainted(url), outside ? loadPainted(outside) : null])
-      .then(([img, yard]) => {
-        // The rider may have moved on while it was on its way.
-        if (this.view !== view || this.painted !== key) return;
-        this.backdrop.replaceChildren(lightPainted(`${place}-${scene}`, img, yard, light, w, h));
+    // The rider may have moved on while it was on its way.
+    const still = (): boolean => this.view === view && this.painted === key;
+    loadParts(parts)
+      .then((loaded) => {
+        if (!still()) return;
+        this.backdrop.replaceChildren(lightPainted(place, scene, loaded, light, w, h, home));
       })
       .catch((error: unknown) => {
-        console.warn(`[scene] ${url} would not load, so its stand-in is up`, error);
-        if (this.view !== view || this.painted !== key) return;
-        this.backdrop.replaceChildren(paintBackdrop(place, scene, light, w, h, home));
+        console.warn(`[scene] ${parts.back} would not load, so its stand-in is up`, error);
+        if (still()) standIn();
       });
   }
 

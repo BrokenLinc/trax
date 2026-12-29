@@ -21,7 +21,12 @@ interface Cut {
   figure?: true;
   /** Painted louder than what goes round it. */
   quieter?: true;
+  /** What to fill the clear parts with, where too much would show through them. */
+  behind?: string;
 }
+
+/** Close in, with the door behind whoever answers it. */
+const PORCH = { left: 0.045, top: 0.15, right: 0.92, bottom: 0.88 };
 
 /**
  * Backdrops are kept larger than they are shown: the game draws them down to
@@ -32,6 +37,18 @@ const CUTS: Record<string, Cut> = {
   // Down to the lip of the island, so the pump stands on top of it.
   'garage-pump': { w: 960, keep: { top: 0.06, bottom: 0.925 } },
   'garage-front': { w: 288, quieter: true },
+  'diner-counter': { w: 960, keep: { top: 0.1 } },
+  'diner-front': { w: 288, quieter: true },
+  'bait-counter': { w: 960, keep: { top: 0.1 } },
+  'bait-front': { w: 288 },
+  'produce-counter': { w: 960, keep: { top: 0.1 } },
+  'produce-front': { w: 288 },
+  'junk-counter': { w: 960, keep: { top: 0.1 } },
+  'junk-front': { w: 288 },
+  'shack-porch': { w: 960, keep: PORCH },
+  'shack-porch-open': { w: 960, keep: PORCH },
+  'shack-front': { w: 288, behind: '#1b1610' },
+  'shack-lantern': { w: 72, figure: true },
 };
 /** People, all painted the same way: big enough for the largest window. */
 for (const name of [
@@ -55,7 +72,7 @@ const FRINGE = 5;
 
 await mkdir(OUT, { recursive: true });
 
-for (const [name, { w, keep, figure, quieter }] of Object.entries(CUTS)) {
+for (const [name, { w, keep, figure, quieter, behind }] of Object.entries(CUTS)) {
   const { data, info } = await sharp(artSource(`${name}-raw.png`))
     .ensureAlpha()
     .raw()
@@ -96,13 +113,15 @@ for (const [name, { w, keep, figure, quieter }] of Object.entries(CUTS)) {
   }
   const box = { left: x0, top: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
   const h = Math.round((box.height * w) / box.width);
-  const small = await sharp(data, { raw: { width, height, channels: 4 } })
+  const whole = sharp(data, { raw: { width, height, channels: 4 } });
+  const small = await (behind ? whole.flatten({ background: behind }).ensureAlpha() : whole)
     .extract(box)
     .resize(w, h, { fit: 'fill', kernel: 'lanczos3' })
     .modulate(quieter ? { brightness: 0.85, saturation: 0.75 } : {})
     .raw()
     .toBuffer();
-  for (let p = 3; p < small.length; p += 4) small[p] = (small[p] ?? 0) > 127 ? 255 : 0;
+  // A figure is cut hard. The game softens a backdrop's edges as it draws it down.
+  for (let p = 3; figure && p < small.length; p += 4) small[p] = (small[p] ?? 0) > 127 ? 255 : 0;
   const { size } = await sharp(small, { raw: { width: w, height: h, channels: 4 } })
     .png({ palette: true, colours: 200, dither: 0 })
     .toFile(resolve(OUT, `${name}.png`));

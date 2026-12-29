@@ -17,6 +17,18 @@ const PAINTED: ReadonlySet<string> = new Set([
   'garage-counter',
   'garage-pump',
   'garage-front',
+  'diner-counter',
+  'diner-front',
+  'bait-counter',
+  'bait-front',
+  'produce-counter',
+  'produce-front',
+  'junk-counter',
+  'junk-front',
+  'shack-porch',
+  'shack-porch-open',
+  'shack-front',
+  'shack-lantern',
   'garage-keeper',
   'diner-keeper',
   'bait-keeper',
@@ -437,26 +449,99 @@ interface Lamp {
   y: number;
   reach: number;
 }
+const HANGING: readonly Lamp[] = [{ x: 0.165, y: 0.07, reach: 1.1 }];
 const LAMPS: Readonly<Record<string, readonly Lamp[]>> = {
-  'garage-counter': [{ x: 0.165, y: 0.07, reach: 1.1 }],
+  'garage-counter': HANGING,
+  'diner-counter': HANGING,
+  'bait-counter': HANGING,
+  'produce-counter': HANGING,
+  'junk-counter': HANGING,
   // The workshop, and the globe on top of the pump.
   'garage-pump': [
     { x: 0.21, y: 0.52, reach: 0.62 },
     { x: 0.725, y: 0.4, reach: 0.5 },
   ],
 };
+/** What gives light at a shack with somebody in it. */
+const HOME_LAMPS = {
+  window: { x: 0.88, y: 0.39, reach: 0.6 },
+  door: { x: 0.166, y: 0.5, reach: 0.8 },
+  lantern: { x: 0.728, y: 0.29, reach: 0.75 },
+} as const satisfies Record<string, Lamp>;
+/** How tall the lantern hangs, as a fraction of the picture. */
+const LANTERN_H = 0.24;
+
+/** Every picture a scene is put together from, by what it is for. */
+export interface PaintedParts {
+  back: string;
+  /** What a window looks out on. */
+  yard?: string;
+  lantern?: string;
+}
+
+export function paintedParts(
+  place: BuildingDesign,
+  scene: SceneKind,
+  home?: Home,
+): PaintedParts | null {
+  const name = `${place}-${scene}`;
+  const back = (home?.who && paintedUrl(`${name}-open`)) || paintedUrl(name);
+  if (!back) return null;
+  // The produce stand is open to its own view.
+  const yard = scene === 'counter' && place !== 'produce' ? paintedUrl('garage-pump') : null;
+  const lantern = home?.lantern ? paintedUrl(`${place}-lantern`) : null;
+  return { back, ...(yard && { yard }), ...(lantern && { lantern }) };
+}
+
+type Loaded = { [part in keyof PaintedParts]: HTMLImageElement };
+
+export async function loadParts({ back, yard, lantern }: PaintedParts): Promise<Loaded> {
+  const [b, y, l] = await Promise.all([
+    loadPainted(back),
+    yard ? loadPainted(yard) : null,
+    lantern ? loadPainted(lantern) : null,
+  ]);
+  return { back: b, ...(y && { yard: y }), ...(l && { lantern: l }) };
+}
+
+/** A lamplit room through its window, centred on `x`, `y`: a curtain each side, and things on the sill. */
+function lampRoom(c: Ctx, x: number, y: number, size: number): void {
+  const [half, tall] = [size * 0.2, size * 0.21];
+  const light = c.createRadialGradient(x, y - tall * 0.2, 0, x, y, half * 1.3);
+  light.addColorStop(0, '#ffe2a0');
+  light.addColorStop(0.45, '#e9a64e');
+  light.addColorStop(1, '#7a4420');
+  c.fillStyle = light;
+  c.fillRect(x - half * 2, y - tall * 2, half * 4, tall * 4);
+  for (const side of [-1, 1]) {
+    for (let v = -tall; v < tall; v++) {
+      // Tied back low down.
+      const wide = half * (0.5 - 0.22 * Math.sin(((v + tall) / (tall * 2)) * Math.PI));
+      box(c, '#6b3a24b0', side < 0 ? x - half : x + half - wide, y + v, wide, 1);
+    }
+  }
+  const sill = y + tall * 0.95;
+  for (const [at, wide, high] of [
+    [-0.42, 0.13, 0.42],
+    [-0.2, 0.17, 0.26],
+    [0.3, 0.12, 0.5],
+  ] as const) {
+    box(c, '#4a2716', x + at * half, sill - high * tall, wide * half, high * tall * 2);
+  }
+}
 
 /**
  * A painted picture with the hour laid over it, `w` by `h` of its pixels. It is
- * clear where the sky is. `yard` is what a window looks out on.
+ * clear where the sky is, or the glass of a house.
  */
 export function lightPainted(
-  name: string,
-  img: HTMLImageElement,
-  yard: HTMLImageElement | null,
+  place: BuildingDesign,
+  scene: SceneKind,
+  { back: img, yard, lantern }: Loaded,
   light: SceneLight,
   w: number,
   h: number,
+  home?: Home,
 ): HTMLCanvasElement {
   const [canvas, lit] = [document.createElement('canvas'), document.createElement('canvas')];
   canvas.width = lit.width = w;
@@ -485,7 +570,14 @@ export function lightPainted(
       glow(l, x + lamp.x * iw, y + lamp.y * ih, lamp.reach * h, light.lamps * 0.5);
     }
   };
-  l.imageSmoothingQuality = 'high';
+  const lamps = home
+    ? [
+        HOME_LAMPS.window,
+        ...(home.who ? [HOME_LAMPS.door] : []),
+        ...(home.lantern ? [HOME_LAMPS.lantern] : []),
+      ]
+    : (LAMPS[`${place}-${scene}`] ?? []);
+  l.imageSmoothingQuality = c.imageSmoothingQuality = 'high';
   if (yard) {
     // The trees at the back of it, a good way off.
     l.drawImage(
@@ -505,15 +597,28 @@ export function lightPainted(
     l.clearRect(0, 0, w, h);
   }
   l.drawImage(img, x, y, iw, ih);
-  night(yard ? 0.6 : 0.8, LAMPS[name] ?? []);
+  night(scene === 'counter' ? 0.6 : 0.8, lamps);
   // Tinting spills over the clear parts, so cut the picture back out.
   l.globalCompositeOperation = 'destination-in';
   l.drawImage(img, x, y, iw, ih);
-  c.globalCompositeOperation = 'destination-over';
-  sky(c, light, 0, 0, w, h);
+  // A house has no yard behind its glass, so there is nothing yet to go under.
+  c.globalCompositeOperation = home ? 'source-over' : 'destination-over';
+  if (home) lampRoom(c, x + HOME_LAMPS.window.x * iw, y + HOME_LAMPS.window.y * ih, ih);
+  else {
+    // Nobody in, so the glass has only a dark room behind it and a little sky on it.
+    if (scene === 'porch') box(c, '#14120fd0', 0, 0, w, h);
+    sky(c, light, 0, 0, w, h);
+  }
   c.globalCompositeOperation = 'source-over';
   c.drawImage(lit, 0, 0);
-  if (yard) dimMiddle(c, w, h);
+  if (lantern) {
+    const { x: at, y: middle } = HOME_LAMPS.lantern;
+    const tall = LANTERN_H * ih;
+    const wide = (lantern.width / lantern.height) * tall;
+    glow(c, x + at * iw, y + middle * ih, tall, 0.25 + light.lamps * 0.25);
+    c.drawImage(lantern, x + at * iw - wide / 2, y + middle * ih - tall / 2, wide, tall);
+  }
+  if (scene === 'counter') dimMiddle(c, w, h);
   return canvas;
 }
 
