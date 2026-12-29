@@ -34,10 +34,18 @@ const PAINTED: ReadonlySet<string> = new Set([
   'bait-keeper',
   'produce-keeper',
   'junk-keeper',
+  'codger-0',
+  'codger-0-blanket',
+  'codger-0-pipe',
+  'codger-0-blanket-pipe',
   'codger-1',
   'codger-1-blanket',
   'codger-1-pipe',
   'codger-1-blanket-pipe',
+  'codger-2',
+  'codger-2-blanket',
+  'codger-2-pipe',
+  'codger-2-blanket-pipe',
 ]);
 /** CSS pixels to one of a painted backdrop's, finer than a stand-in's. */
 export const PAINTED_PX = 2;
