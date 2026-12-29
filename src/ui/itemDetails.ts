@@ -24,16 +24,21 @@ export interface Dealings {
   money: number;
   /** The shop the rider is dealing with. */
   shop: ShopKind | null;
+  /** Where a key's lock is from here, in words. */
+  whereIs: (place: string) => string;
 }
 
 /** What there is to know about an item, as labels and values for its tooltip. */
 export function itemDetails(
   item: InventoryItem & Pick<Priced, 'holds'>,
-  { money, shop }: Dealings,
+  { money, shop, whereIs }: Dealings,
 ): Array<readonly [label: string, value: string]> {
   const { type, accepts, capacityMl, only, price, name } = ITEMS[item.kind];
   if (item.kind === 'cash') return [['Money', dollars(money)]];
   const about: Array<readonly [string, string]> = [['Type', ITEM_TYPES[type].name]];
+  if (item.kind === 'houseKey') {
+    about.push(['Fits', item.fits ? whereIs(item.fits) : 'Your own front door, a long way back']);
+  }
   if (accepts) {
     const { many } = ITEM_TYPES[accepts];
     about.push(['Storage', `${capital(many)} only`]);

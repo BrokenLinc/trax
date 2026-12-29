@@ -7,6 +7,13 @@ const NOTES = {
 const NOTE_SEC = 0.07;
 const GAIN = 0.12;
 
+/** Knuckles on a door: seconds apart, and how hard. */
+const KNOCKS = [
+  [0, 0.5],
+  [0.17, 0.42],
+  [0.34, 0.6],
+] as const;
+
 /**
  * Short interface blips. Kept apart from the engine's audio, which is
  * suspended whenever the engine sound is off.
@@ -32,6 +39,25 @@ export class CueSound {
       osc.start(start);
       osc.stop(end);
     });
+  }
+
+  /** Three on a wooden door. */
+  knock(): void {
+    this.ctx ??= new AudioContext();
+    const ctx = this.ctx;
+    void ctx.resume();
+    for (const [after, loud] of KNOCKS) {
+      const start = ctx.currentTime + after + 0.01;
+      const osc = new OscillatorNode(ctx, { type: 'triangle', frequency: 190 });
+      osc.frequency.exponentialRampToValueAtTime(85, start + 0.07);
+      const gain = new GainNode(ctx, { gain: 0 });
+      gain.gain.setValueAtTime(0, start);
+      gain.gain.linearRampToValueAtTime(loud, start + 0.003);
+      gain.gain.exponentialRampToValueAtTime(0.0005, start + 0.11);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.12);
+    }
   }
 
   dispose(): void {

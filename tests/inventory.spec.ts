@@ -1050,7 +1050,9 @@ describe('item details', () => {
   const about = (inv: Inventory, kind: ItemKind): string[] => {
     const item = inv.list().find((i) => i.kind === kind);
     return item
-      ? itemDetails(item, { money: 40, shop: null }).map(([label, value]) => `${label}: ${value}`)
+      ? itemDetails(item, { money: 40, shop: null, whereIs: String }).map(
+          ([label, value]) => `${label}: ${value}`,
+        )
       : [];
   };
 

@@ -1,0 +1,170 @@
+import { describe, expect, it } from 'vitest';
+
+import { Inventory, gridsOf } from '../src/inventory/inventory.ts';
+import { ITEM_KINDS, WRITTEN, type ItemKind } from '../src/inventory/items.ts';
+import {
+  CONTENT,
+  GRUMBLES,
+  NO_USE,
+  Neighbour,
+  RECIPES,
+  answerTo,
+  type Trouble,
+} from '../src/inventory/neighbour.ts';
+import { findsAt } from '../src/inventory/scavenge.ts';
+import type { Fill } from '../src/inventory/substances.ts';
+import { interestIn } from '../src/inventory/trade.ts';
+import { nextBuilding, type BuildingDesign } from '../src/world/buildings.ts';
+import { isLivedIn } from '../src/world/homes.ts';
+
+const FLAT = { at: () => 0 };
+const TROUBLES: Trouble[] = ['cold', 'pipe', 'dark'];
+const thing = (kind: ItemKind, fill: Fill | null = null, holds: ItemKind[] = []) => ({
+  kind,
+  fill,
+  holds: holds.map((k) => ({ kind: k })),
+});
+const helpOf = (trouble: Trouble, item: ReturnType<typeof thing>): string => {
+  const answer = answerTo(trouble, item);
+  return typeof answer === 'string' ? 'none' : `${answer.help} ${answer.keeps}`;
+};
+
+describe('homes', () => {
+  it('has somebody in most shacks, and nobody anywhere else', () => {
+    const rows = Array.from({ length: 1000 }, (_, i) => i * 72);
+    const lived = (design: BuildingDesign): number =>
+      rows.filter((row) => isLivedIn('mode7', { design, row, side: 1 })).length;
+    expect(lived('shack')).toBeGreaterThan(550);
+    expect(lived('shack')).toBeLessThan(750);
+    for (const design of ['ruin', 'diner', 'rustedCar'] as const) expect(lived(design)).toBe(0);
+  });
+
+  it('finds the next house of a kind down the road', () => {
+    const first = nextBuilding('ruin', 'mode7', 0, 3000, FLAT, 4);
+    const second = nextBuilding('ruin', 'mode7', first?.row ?? 0, 3000, FLAT, 4);
+    expect(first?.design).toBe('ruin');
+    expect(second?.row).toBeGreaterThan(first?.row ?? Infinity);
+    expect(nextBuilding('ruin', 'mode7', 0, 0, FLAT, 4)).toBeNull();
+  });
+});
+
+describe('what helps', () => {
+  it('is up to what ails them', () => {
+    expect(helpOf('cold', thing('blanket'))).toBe('much thing');
+    expect(helpOf('cold', thing('candle'))).toBe('some thing');
+    expect(helpOf('pipe', thing('cobPipe'))).toBe('much thing');
+    expect(helpOf('pipe', thing('cob'))).toBe('some thing');
+    expect(answerTo('pipe', thing('blanket'))).toBe(NO_USE);
+  });
+
+  it('takes tea and leaves the cup, if it is tea', () => {
+    expect(helpOf('cold', thing('mug', { water: 300, brew: 300 }))).toBe('much inside');
+    expect(helpOf('cold', thing('mug', { water: 300, brew: 30 }))).toBe('none');
+    expect(helpOf('cold', thing('mug', { water: 300 }))).toBe('none');
+    expect(helpOf('cold', thing('mug', { water: 300, brew: 300, gasoline: 5 }))).toBe('none');
+    expect(helpOf('cold', thing('teaTin', { teaLeaves: 40 }))).toBe('some inside');
+  });
+
+  it('wants a light that lights', () => {
+    expect(helpOf('dark', thing('flashlight'))).toBe('none');
+    expect(answerTo('dark', thing('flashlight'))).not.toBe(NO_USE);
+    expect(helpOf('dark', thing('flashlight', null, ['battery', 'battery']))).toBe('much thing');
+    expect(helpOf('dark', thing('jarLantern'))).toBe('none');
+    expect(helpOf('dark', thing('jarLantern', null, ['candle']))).toBe('much thing');
+  });
+
+  it('never takes the last thing a rider could want back', () => {
+    for (const trouble of TROUBLES) {
+      for (const kind of ['cash', 'wallet', 'bikeKey', 'keyring', 'letter', 'tinStar'] as const) {
+        expect(helpOf(trouble, thing(kind))).toBe('none');
+      }
+    }
+  });
+});
+
+describe('a neighbour', () => {
+  const good = { help: 'much', keeps: 'thing', thanks: '' } as const;
+  const fair = { ...good, help: 'some' } as const;
+  const never = (): boolean => false;
+
+  it('has every trouble once, in an order of their own, one to a visit', () => {
+    const orders = new Set<string>();
+    for (let i = 0; i < 40; i++) {
+      const who = new Neighbour('mode7', `shack:${i}:1`);
+      const order: Array<Trouble | null> = [];
+      for (let visit = 0; visit < 3; visit++) {
+        expect(who.greet()).toBe(GRUMBLES[who.trouble ?? 'cold']);
+        order.push(who.trouble);
+        who.accept(thing('candle'), fair, never, true);
+        expect(who.trouble).toBeNull();
+      }
+      expect(new Set(order)).toEqual(new Set(TROUBLES));
+      expect(who.greet()).toBe(CONTENT);
+      orders.add(order.join());
+    }
+    expect(orders.size).toBe(6);
+  });
+
+  it('gives a key, a recipe and a keepsake, and more for just the thing', () => {
+    const who = new Neighbour('mode7', 'shack:1:1');
+    const had = new Set<ItemKind>();
+    const visit = (answer: typeof good | typeof fair): ItemKind[] => {
+      who.greet();
+      const gifts = who.accept(thing('candle'), answer, (k) => had.has(k), true);
+      gifts.forEach((k) => had.add(k));
+      return gifts;
+    };
+    expect(visit(good)).toEqual(['houseKey', 'lureRecipe']);
+    expect(visit(fair)).toEqual(['lanternRecipe']);
+    expect(visit(good)).toEqual(['tinStar', 'butterRecipe']);
+  });
+
+  it('gives a recipe where there is no house for a key', () => {
+    expect(new Neighbour('a', 'b').accept(thing('cob'), fair, never, false)).toEqual([RECIPES[0]]);
+  });
+});
+
+describe('gifts', () => {
+  it('are not for sale, and say what they are', () => {
+    for (const kind of [...RECIPES, 'tinStar'] as const) {
+      expect(WRITTEN[kind]?.note).toBeTruthy();
+      expect(interestIn('junk', thing(kind))).toBeNull();
+    }
+  });
+
+  it('are set down on the step, and what is given stays given', () => {
+    const inv = new Inventory();
+    inv.add('backpack');
+    const step = inv.arrive('floor');
+    const mug = inv.setDown({ kind: 'mug', fill: { water: 200, brew: 200 } });
+    const light = inv.setDown({ kind: 'flashlight', fill: null });
+    inv.giveAway(mug?.id ?? -1, true);
+    expect(inv.get(mug?.id ?? -1)?.fill).toBeNull();
+    inv.giveAway(light?.id ?? -1, false);
+    expect(inv.contents(step).map((i) => i.kind)).toEqual(['mug']);
+    expect(inv.canUndo()).toBe(false);
+  });
+
+  it('have the key fit one house, wherever it is carried', () => {
+    const inv = new Inventory();
+    inv.add('jacket');
+    inv.add('keyring');
+    inv.arrive('floor');
+    const key = inv.setDown({ kind: 'houseKey', fill: null, fits: 'mode7|ruin:9:1' });
+    expect(inv.hasKeyTo('mode7|ruin:9:1')).toBe(true);
+    expect(inv.hasKeyTo('mode7|ruin:8:1')).toBe(false);
+    inv.leave('floor');
+    expect(inv.hasKeyTo('mode7|ruin:9:1')).toBe(false);
+    expect(inv.get(key?.id ?? -1)?.fits).toBe('mode7|ruin:9:1');
+  });
+
+  it('make a locked room worth the ride', () => {
+    for (let i = 0; i < 100; i++) {
+      const { loot, dark } = findsAt('mode7', `ruin:${i}:1:back`, 'backRoom');
+      expect(loot.length).toBeGreaterThanOrEqual(3);
+      expect(dark.length).toBeGreaterThanOrEqual(1);
+      for (const { kind } of loot) expect(ITEM_KINDS).toContain(kind);
+    }
+    expect(gridsOf('floor')).toHaveLength(1);
+  });
+});

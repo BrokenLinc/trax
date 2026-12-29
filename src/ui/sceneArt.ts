@@ -13,10 +13,47 @@ export const KEEPER = { w: 60, h: 74 };
  * `garage-front` and whoever stands behind that `garage-keeper`. Add a name
  * here once its picture is there.
  */
-const PAINTED: ReadonlySet<string> = new Set<string>();
+const PAINTED: ReadonlySet<string> = new Set([
+  'garage-counter',
+  'garage-pump',
+  'garage-front',
+  'garage-keeper',
+  'diner-keeper',
+  'bait-keeper',
+  'produce-keeper',
+  'junk-keeper',
+  'codger-1',
+  'codger-1-blanket',
+  'codger-1-pipe',
+  'codger-1-blanket-pipe',
+]);
+/** CSS pixels to one of a painted backdrop's, finer than a stand-in's. */
+export const PAINTED_PX = 2;
 
 export function paintedUrl(name: string): string | null {
   return PAINTED.has(name) ? `/sprites/scenes/${name}.png` : null;
+}
+
+const loaded = new Map<string, Promise<HTMLImageElement>>();
+
+/** Every painted picture is fetched once, and kept. */
+export function loadPainted(url: string): Promise<HTMLImageElement> {
+  const had = loaded.get(url);
+  if (had) return had;
+  const img = new Image();
+  img.src = url;
+  const ready = img.decode().then(() => img);
+  loaded.set(url, ready);
+  return ready;
+}
+
+/** Fetch them before the first stop, so no scene opens on bare boards. */
+export function preloadPainted(): void {
+  for (const name of PAINTED) {
+    const url = paintedUrl(name);
+    // One that will not load is tried again, and reported, by the scene that needs it.
+    if (url) loadPainted(url).catch(() => loaded.delete(url));
+  }
 }
 
 /** The light outside: the sky's colours, and how far the lamps are on. */
@@ -25,6 +62,51 @@ export interface SceneLight {
   skyLow: string;
   /** 0 by day to 1 at night. */
   lamps: number;
+}
+
+/** A house somebody lives in, and who has come to the door, once they have. */
+export interface Home {
+  who: NeighbourLook | null;
+  /** The rider has brought them something to see by. */
+  lantern: boolean;
+}
+
+export interface NeighbourLook {
+  /** One of a few. */
+  look: number;
+  pipe: boolean;
+  blanket: boolean;
+}
+
+/** The picture of them with whatever they have been given, if it is painted. */
+export function neighbourUrl({ look, pipe, blanket }: NeighbourLook): string | null {
+  return paintedUrl(`codger-${look}${blanket ? '-blanket' : ''}${pipe ? '-pipe' : ''}`);
+}
+
+/**
+ * Stand somebody up as large as the room they have, `w` by `h` CSS pixels,
+ * in pixels the size of the scene's.
+ */
+export function standPainted(img: HTMLImageElement, w: number, h: number): HTMLCanvasElement {
+  const scale = Math.min(w / img.width, h / img.height) / PAINTED_PX;
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(img.width * scale);
+  canvas.height = Math.round(img.height * scale);
+  canvas.style.width = `${canvas.width * PAINTED_PX}px`;
+  canvas.style.height = `${canvas.height * PAINTED_PX}px`;
+  const c = canvas.getContext('2d');
+  if (!c) return canvas;
+  c.imageSmoothingQuality = 'high';
+  c.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+/** The same for a stand-in, whose pixels grow by whole numbers. */
+export function standUp(figure: HTMLCanvasElement, w: number, h: number): HTMLCanvasElement {
+  const px = Math.max(SCENE_PX, Math.floor(Math.min(w / KEEPER.w, h / KEEPER.h)));
+  figure.style.width = `${KEEPER.w * px}px`;
+  figure.style.height = `${KEEPER.h * px}px`;
+  return figure;
 }
 
 interface Look {
@@ -236,39 +318,80 @@ function wreckField(c: Ctx, w: number, h: number, light: SceneLight, burnt: bool
   if (!burnt) box(c, '#e0c27a', w * 0.925, y + 5, 4, 6);
 }
 
-function porch(c: Ctx, w: number, h: number, light: SceneLight): void {
+/** Crates and dust sheets, in what light gets round the boards. */
+function backRoom(c: Ctx, w: number, h: number, light: SceneLight): void {
+  planks(c, w, h, '#3b3027');
+  const floor = h * 0.82;
+  box(c, '#1d1510', 0, floor, w, h - floor);
+  const crate = (x: number, y: number, s: number): void => {
+    box(c, '#120d09', x - 1, y - 1, s + 2, s + 2);
+    box(c, '#6d4c2c', x, y, s, s);
+    for (let v = 0; v < s; v += 6) box(c, '#00000040', x, y + v, s, 1);
+    box(c, '#8a6238', x, y, s, 2);
+    box(c, '#8a6238', x, y, 2, s);
+    box(c, '#4b321b', x + s - 2, y, 2, s);
+  };
+  crate(w * 0.04, floor - 22, 30);
+  crate(w * 0.13, floor - 14, 22);
+  crate(w * 0.055, floor - 45, 22);
+  crate(w * 0.86, floor - 26, 34);
+  // A sheet over something with shoulders.
+  blob(c, '#a89d88', w * 0.78, floor - 20, 16, 22);
+  box(c, '#a89d88', w * 0.78 - 16, floor - 20, 33, 26);
+  for (const dx of [-9, 0, 8]) box(c, '#00000026', w * 0.78 + dx, floor - 24, 2, 30);
+  const day = 0.2 * (1 - light.lamps);
+  for (const [x, wide] of [
+    [0.24, 5],
+    [0.72, 8],
+  ] as const) {
+    c.fillStyle = `rgb(255 232 180 / ${day})`;
+    c.beginPath();
+    c.moveTo(w * x, 0);
+    c.lineTo(w * x + wide, 0);
+    c.lineTo(w * x + wide + h * 0.5, h);
+    c.lineTo(w * x + h * 0.3, h);
+    c.fill();
+  }
+}
+
+function porch(c: Ctx, w: number, h: number, light: SceneLight, home?: Home): void {
   planks(c, w, h, '#5a4a38');
   box(c, '#2f3a34', 0, 0, w, 12);
   box(c, '#8a6a3f', 0, 12, w, 2);
-  const door = { x: w * 0.42, w: w * 0.16 };
+  // On the left, where whoever opens it is stood.
+  const door = { x: w * 0.045, w: w * 0.18 };
   box(c, '#120d09', door.x - 4, h * 0.2, door.w + 8, h);
   box(c, '#6b3b28', door.x, h * 0.23, door.w, h);
   for (const y of [0.29, 0.56]) box(c, '#4b2819', door.x + 6, h * y, door.w - 12, h * 0.21);
   box(c, '#d9b26a', door.x + door.w - 7, h * 0.52, 3, 4);
-  paneOf(c, light, '#8a6a3f', w * 0.7, h * 0.27, w * 0.14, h * 0.3);
+  if (home?.who) {
+    // Swung inwards, on a room with one lamp in it.
+    box(c, '#2a1c12', door.x, h * 0.23, door.w, h);
+    glow(c, door.x + door.w * 0.5, h * 0.45, h * 0.6, 0.5);
+    box(c, '#4b2819', door.x, h * 0.23, 7, h);
+  }
+  const pane = [w * 0.8, h * 0.27, w * 0.13, h * 0.3] as const;
+  paneOf(c, light, '#8a6a3f', ...pane);
+  // Nobody home, and the glass only shows the sky.
+  if (home) {
+    box(c, '#ffc66ad0', ...pane);
+    box(c, '#8a6a3f', pane[0] + pane[2] / 2 - 1, pane[1], 2, pane[3]);
+    glow(c, pane[0] + pane[2] / 2, pane[1] + pane[3] / 2, h * 0.5, 0.15 + light.lamps * 0.3);
+  }
+  if (home?.lantern) {
+    const [x, y] = [w * 0.74, h * 0.3];
+    box(c, '#120d09', x, y - 12, 1, 10);
+    box(c, '#120d09', x - 5, y - 3, 11, 17);
+    box(c, '#ffd98a', x - 4, y - 1, 9, 13);
+    box(c, '#fff6d8', x - 1, y + 4, 3, 6);
+    glow(c, x, y + 5, h * 0.45, 0.4 + light.lamps * 0.4);
+  }
   box(c, '#7d6749', 0, h * 0.88, w, h);
   for (let x = 0; x < w; x += 16) box(c, '#0000004d', x, h * 0.88, 1, h);
 }
 
-/** A stand-in for the painted picture of a place, `w` by `h` of its pixels. */
-export function paintBackdrop(
-  place: BuildingDesign,
-  scene: SceneKind,
-  light: SceneLight,
-  w: number,
-  h: number,
-): HTMLCanvasElement {
-  const canvas = document.createElement('canvas');
-  [canvas.width, canvas.height] = [w, h];
-  const c = canvas.getContext('2d');
-  if (!c) return canvas;
-  if (scene === 'pump') pumpYard(c, w, h, light);
-  else if (scene === 'porch') porch(c, w, h, light);
-  else if (scene === 'counter') shopInside(c, w, h, LOOKS[place as ShopKind], light);
-  else if (isWreck(place)) wreckField(c, w, h, light, place === 'burntCar');
-  else ruinInside(c, w, h, light);
-  if (scene === 'pump' || scene === 'porch') return canvas;
-  // Out of the way of what is laid over the middle.
+/** Darker behind what is laid over the middle, to keep out of its way. */
+function dimMiddle(c: Ctx, w: number, h: number): void {
   const dim = c.createLinearGradient(0, 0, w, 0);
   for (const [at, dark] of [
     [0, 0],
@@ -282,6 +405,115 @@ export function paintBackdrop(
   }
   c.fillStyle = dim;
   c.fillRect(0, 0, w, h);
+}
+
+/** A stand-in for the painted picture of a place, `w` by `h` of its pixels. */
+export function paintBackdrop(
+  place: BuildingDesign,
+  scene: SceneKind,
+  light: SceneLight,
+  w: number,
+  h: number,
+  home?: Home,
+): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  [canvas.width, canvas.height] = [w, h];
+  const c = canvas.getContext('2d');
+  if (!c) return canvas;
+  if (scene === 'pump') pumpYard(c, w, h, light);
+  else if (scene === 'porch') porch(c, w, h, light, home);
+  else if (scene === 'back') backRoom(c, w, h, light);
+  else if (scene === 'counter') shopInside(c, w, h, LOOKS[place as ShopKind], light);
+  else if (isWreck(place)) wreckField(c, w, h, light, place === 'burntCar');
+  else ruinInside(c, w, h, light);
+  if (scene === 'pump' || scene === 'porch') return canvas;
+  dimMiddle(c, w, h);
+  return canvas;
+}
+
+/** Where the lamps are in a painted picture, as fractions of it, and how far each reaches. */
+interface Lamp {
+  x: number;
+  y: number;
+  reach: number;
+}
+const LAMPS: Readonly<Record<string, readonly Lamp[]>> = {
+  'garage-counter': [{ x: 0.165, y: 0.07, reach: 1.1 }],
+  // The workshop, and the globe on top of the pump.
+  'garage-pump': [
+    { x: 0.21, y: 0.52, reach: 0.62 },
+    { x: 0.725, y: 0.4, reach: 0.5 },
+  ],
+};
+
+/**
+ * A painted picture with the hour laid over it, `w` by `h` of its pixels. It is
+ * clear where the sky is. `yard` is what a window looks out on.
+ */
+export function lightPainted(
+  name: string,
+  img: HTMLImageElement,
+  yard: HTMLImageElement | null,
+  light: SceneLight,
+  w: number,
+  h: number,
+): HTMLCanvasElement {
+  const [canvas, lit] = [document.createElement('canvas'), document.createElement('canvas')];
+  canvas.width = lit.width = w;
+  canvas.height = lit.height = h;
+  const [c, l] = [canvas.getContext('2d'), lit.getContext('2d')];
+  if (!c || !l) return canvas;
+  // Fill the frame from the ground up, and let the top go where it is too wide.
+  const scale = Math.max(w / img.width, h / img.height);
+  const [iw, ih] = [img.width * scale, img.height * scale];
+  const [x, y] = [(w - iw) / 2, h - ih];
+  /** Lay the dark over what is drawn so far, thinner round each lamp. */
+  const night = (strength: number, lamps: readonly Lamp[]): void => {
+    const dark = document.createElement('canvas');
+    [dark.width, dark.height] = [w, h];
+    const d = dark.getContext('2d');
+    if (!d) return;
+    d.fillStyle = `rgb(8 13 34 / ${light.lamps * strength})`;
+    d.fillRect(0, 0, w, h);
+    d.globalCompositeOperation = 'destination-out';
+    for (const lamp of lamps) glow(d, x + lamp.x * iw, y + lamp.y * ih, lamp.reach * h, 0.95);
+    l.globalCompositeOperation = 'source-atop';
+    l.drawImage(dark, 0, 0);
+    // Lamplight tints what it falls on, and cannot wash it out.
+    l.globalCompositeOperation = 'soft-light';
+    for (const lamp of lamps) {
+      glow(l, x + lamp.x * iw, y + lamp.y * ih, lamp.reach * h, light.lamps * 0.5);
+    }
+  };
+  l.imageSmoothingQuality = 'high';
+  if (yard) {
+    // The trees at the back of it, a good way off.
+    l.drawImage(
+      yard,
+      yard.width * 0.5,
+      0,
+      yard.width * 0.5,
+      yard.height * 0.8,
+      0,
+      0,
+      iw * 0.3,
+      h * 0.72,
+    );
+    night(0.85, []);
+    c.drawImage(lit, 0, 0);
+    l.globalCompositeOperation = 'source-over';
+    l.clearRect(0, 0, w, h);
+  }
+  l.drawImage(img, x, y, iw, ih);
+  night(yard ? 0.6 : 0.8, LAMPS[name] ?? []);
+  // Tinting spills over the clear parts, so cut the picture back out.
+  l.globalCompositeOperation = 'destination-in';
+  l.drawImage(img, x, y, iw, ih);
+  c.globalCompositeOperation = 'destination-over';
+  sky(c, light, 0, 0, w, h);
+  c.globalCompositeOperation = 'source-over';
+  c.drawImage(lit, 0, 0);
+  if (yard) dimMiddle(c, w, h);
   return canvas;
 }
 
@@ -304,6 +536,24 @@ export function paintFront(place: ShopKind, w: number, h: number): HTMLCanvasEle
   return canvas;
 }
 
+/** A porch rail, over the feet of whoever has come to the door. */
+export function paintRail(w: number, h: number): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  [canvas.width, canvas.height] = [w, h];
+  const c = canvas.getContext('2d');
+  if (!c) return canvas;
+  box(c, '#33261b', 0, 0, w, h);
+  for (let x = 3; x < w; x += 13) {
+    box(c, '#6d583c', x, 5, 8, h);
+    box(c, '#8a7350', x, 5, 1, h);
+  }
+  box(c, '#120d09', 0, 0, w, 1);
+  box(c, '#9a8058', 0, 1, w, 5);
+  box(c, '#ffffff33', 0, 1, w, 1);
+  box(c, '#00000059', 0, 6, w, 2);
+  return canvas;
+}
+
 interface Person {
   skin: string;
   hair: string;
@@ -314,6 +564,8 @@ interface Person {
   head: 'cap' | 'brim' | 'bun';
   beard?: boolean;
   glasses?: boolean;
+  pipe?: boolean;
+  blanket?: boolean;
 }
 
 const PEOPLE: Readonly<Record<ShopKind, Person>> = {
@@ -357,11 +609,51 @@ const PEOPLE: Readonly<Record<ShopKind, Person>> = {
 
 /** A stand-in for whoever keeps a shop, from the waist up. */
 export function paintKeeper(place: ShopKind): HTMLCanvasElement {
+  return paintPerson(PEOPLE[place]);
+}
+
+const NEIGHBOURS: readonly Person[] = [
+  {
+    skin: '#d3a07c',
+    hair: '#d8d3c8',
+    shirt: '#9a3b2e',
+    over: '#4a5566',
+    hat: '#5d6b45',
+    head: 'cap',
+    beard: true,
+  },
+  {
+    skin: '#7d5138',
+    hair: '#b9b4aa',
+    shirt: '#6f7f5a',
+    over: '#7a5a38',
+    head: 'bun',
+    glasses: true,
+  },
+  {
+    skin: '#c48f69',
+    hair: '#8f8a82',
+    shirt: '#c2a66a',
+    over: '#3f4d3c',
+    hat: '#6b4a30',
+    head: 'brim',
+    beard: true,
+    glasses: true,
+  },
+];
+
+/** Whoever has come to the door of a shack, with what the rider has brought them. */
+export function paintNeighbour({ look, pipe, blanket }: NeighbourLook): HTMLCanvasElement {
+  const person = NEIGHBOURS[look % NEIGHBOURS.length] ?? PEOPLE.junk;
+  return paintPerson({ ...person, pipe, blanket });
+}
+
+function paintPerson(who: Person): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   [canvas.width, canvas.height] = [KEEPER.w, KEEPER.h];
   const c = canvas.getContext('2d');
   if (!c) return canvas;
-  const { skin, hair, shirt, over, hat, head, beard, glasses } = PEOPLE[place];
+  const { skin, hair, shirt, over, hat, head, beard, glasses, pipe, blanket } = who;
   const x = KEEPER.w / 2;
   const person = (): void => {
     blob(c, shirt, x, 58, 24, 18);
@@ -391,6 +683,26 @@ export function paintKeeper(place: ShopKind): HTMLCanvasElement {
       for (const eye of [-8, 2]) {
         box(c, '#d9b26a', x + eye, 22, 7, 1);
         box(c, '#d9b26a', x + eye, 27, 7, 1);
+      }
+    }
+    if (blanket) {
+      for (const side of [-1, 1]) {
+        blob(c, '#a8432f', x + side * 17, 58, 10, 17);
+        box(c, '#a8432f', x + side * 17 - 10, 58, 21, 20);
+        for (const y of [56, 60, 68]) box(c, '#e2cfa4', x + side * 17 - 9, y, 19, 1);
+      }
+      box(c, '#8a3324', x - 8, 42, 16, 4);
+    }
+    if (pipe) {
+      box(c, '#8a6238', x + 3, 32, 8, 2);
+      box(c, '#d9b25a', x + 9, 27, 6, 7);
+      box(c, '#7a5226', x + 9, 27, 6, 2);
+      for (const [dx, y] of [
+        [12, 22],
+        [14, 17],
+        [11, 12],
+      ] as const) {
+        box(c, '#d8d3c8', x + dx, y, 3, 2);
       }
     }
     if (hat && head === 'cap') {

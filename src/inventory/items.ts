@@ -14,6 +14,7 @@ export const ITEM_TYPES = {
   handmade: { name: 'Handmade', many: 'handmade things' },
   holder: { name: 'Holder', many: 'holders' },
   instrument: { name: 'Instrument', many: 'instruments' },
+  keepsake: { name: 'Keepsake', many: 'keepsakes' },
   key: { name: 'Key', many: 'keys' },
   bike: { name: 'Part of the bike', many: 'parts' },
   produce: { name: 'Produce', many: 'produce' },
@@ -402,6 +403,11 @@ const ITEM_SPECS = {
     accepts: 'candle',
     grids: places(1, 1, 2, 3),
   },
+  // Not for sale anywhere: somebody has to think well of the rider.
+  lureRecipe: { name: 'Recipe: a lure', type: 'card', w: 3, h: 2 },
+  lanternRecipe: { name: 'Recipe: a lantern', type: 'card', w: 3, h: 2 },
+  butterRecipe: { name: 'Recipe: butter', type: 'card', w: 3, h: 2 },
+  tinStar: { name: 'Tin star', type: 'keepsake', w: 3, h: 3 },
   lure: { name: 'Fishing lure', type: 'tackle', w: 4, h: 3, price: 5.6 },
   sparkPlug: { name: 'Spark plug', type: 'spare', w: 2, h: 4, price: 6.45 },
   // Too long for a backpack: the seat is the place for it.
@@ -444,6 +450,30 @@ export const JOINED: ReadonlyArray<{ of: readonly [ItemKind, ItemKind]; into: It
   { of: ['boneHook', 'tin'], into: 'handLure' },
   { of: ['glassJar', 'wire'], into: 'jarLantern' },
 ];
+
+/**
+ * What is on a recipe card, in somebody's own hand, and pictures of what it
+ * takes. Cards unlock nothing: they tell of what could be done all along.
+ */
+export const WRITTEN: Readonly<
+  Partial<Record<ItemKind, { note: string; from: readonly ItemKind[]; into?: ItemKind }>>
+> = {
+  lureRecipe: {
+    note: 'Whittle a hook from fish bones. Hang a scrap of tin on it. Trout can’t help themselves.',
+    from: ['boneHook', 'tin'],
+    into: 'handLure',
+  },
+  lanternRecipe: {
+    note: 'Copper wire round an empty jar. Candle inside. Mind your eyebrows.',
+    from: ['glassJar', 'wire', 'candle'],
+    into: 'jarLantern',
+  },
+  butterRecipe: {
+    note: 'Cream in a jar, room left to slosh. Then the worst road you can find. Don’t stop when it’s whipped.',
+    from: ['glassJar', 'saddlebagRight'],
+  },
+  tinStar: { note: '“Deputy.” The pin is bent and the name has worn off.', from: [] },
+};
 
 /** What goes into a container in pieces, for a rider with a knife, and what is left over. */
 export const DICED: Readonly<Partial<Record<ItemKind, { fill: Fill; leaves?: ItemKind }>>> = {

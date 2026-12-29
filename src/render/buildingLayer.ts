@@ -41,6 +41,8 @@ import {
   PARK_SHORT_M,
   pullOffFor,
 } from '../world/pullOff.ts';
+import { isLivedIn, placeId } from '../world/homes.ts';
+import { ChimneySmoke } from './chimneySmoke.ts';
 import { BULB_OUT_M, StoopLights } from './stoopLight.ts';
 import { depthHeight, type SpriteAnchor } from './spriteLayer.ts';
 import { buildWreckGeometry, paintWreck } from './wreck.ts';
@@ -59,6 +61,8 @@ const BUILDING_ROWS_BEHIND = PULL_OFF_REACH_ROWS + 3;
 const FOUNDATION_SINK_M = 0.4;
 /** A marker floats this far above the ridge, clear of the roof up close. */
 const POI_LIFT_M = 0.8;
+/** Where the stovepipe comes through the ridge, as a share of its length from the near end. */
+const CHIMNEY_ALONG = 0.3;
 /** The roof sprite tiles every this many metres. */
 const ROOF_TILE_M = 2;
 
@@ -527,7 +531,7 @@ class PaintJob {
   }
 }
 
-const keyOf = (b: BuildingInstance): string => `${b.design}:${b.row}:${b.side}`;
+const keyOf = placeId;
 
 /**
  * Roadside buildings, parented to the world root next to the scenery cards.
@@ -540,6 +544,7 @@ export class BuildingLayer {
   private readonly steps = paintedMaterial(paintSteps(), true);
   private readonly decor: THREE.MeshLambertMaterial;
   private readonly lamps = new StoopLights();
+  private readonly smoke = new ChimneySmoke();
   private live = new Map<string, LiveBuilding>();
   private readonly painting = new Map<string, PaintJob>();
   /** Seed, spacing and world params: when this changes every building reshapes. */
@@ -565,11 +570,22 @@ export class BuildingLayer {
   /** Windows and stoop lamps, 0 by day to 1 at night: `DayNightSample.lamps`. */
   setLampLevel(level: number): void {
     this.lamps.setLevel(level);
+    this.smoke.setLampLevel(level);
     for (const l of this.live.values()) this.light(l.own);
   }
 
   private light(own: readonly THREE.MeshLambertMaterial[]): void {
     for (const mat of own) if (mat.emissiveMap) mat.emissiveIntensity = this.lamps.getLevel();
+  }
+
+  /** Let the chimneys smoke for a while. */
+  drift(dt: number): void {
+    this.smoke.drift(dt);
+  }
+
+  /** A shack with nobody in it shows no light. */
+  private isEmpty(building: BuildingInstance): boolean {
+    return building.design === 'shack' && !isLivedIn(this.world.getSeed(), building);
   }
 
   setWorld(world: World): void {
@@ -630,6 +646,7 @@ export class BuildingLayer {
     disposeMaterial(this.steps);
     disposeMaterial(this.decor);
     this.lamps.dispose();
+    this.smoke.dispose();
     this.group.removeFromParent();
   }
 
@@ -705,9 +722,10 @@ export class BuildingLayer {
     for (const g of built.groups) geometry.addGroup(g.start, g.count, g.materialIndex);
     geometry.computeVertexNormals();
     geometry.computeBoundingSphere();
+    const lit = !this.isEmpty(building);
     const own = [
-      paintedMaterial(front.color, false, front.glow),
-      paintedMaterial(side.color, false, side.glow),
+      paintedMaterial(front.color, false, lit ? front.glow : undefined),
+      paintedMaterial(side.color, false, lit ? side.glow : undefined),
       paintedMaterial(roof, true),
       ...(sign ? [paintedMaterial(sign.color, false, sign.glow)] : []),
     ];
@@ -793,7 +811,17 @@ export class BuildingLayer {
       Math.floor(building.row / getBuildingSpawn().lotRows) % 2 === 0,
     );
     mesh.add(lane);
-    if (!bulb || isAbandoned(building.design)) return { mesh, own };
+    if (isLivedIn(world.getSeed(), building)) {
+      const shape = BUILDING_SHAPES[building.design];
+      const along = shape.lengthM * CHIMNEY_ALONG;
+      const x =
+        shift(building.row + along / rowSpacing) +
+        building.side * (building.frontM + shape.depthM / 2);
+      const floor = buildingFloor(footprintGround(building, height, rowSpacing));
+      const ridge = floor + shape.wallM + shape.ridgeM - mesh.position.y;
+      mesh.add(...this.smoke.make(x, ridge, -along));
+    }
+    if (!bulb || isAbandoned(building.design) || this.isEmpty(building)) return { mesh, own };
     mesh.add(
       ...this.lamps.make({
         building,

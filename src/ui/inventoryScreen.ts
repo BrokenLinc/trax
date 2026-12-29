@@ -31,6 +31,7 @@ import {
   isPlace,
   itemUrl,
   type ItemKind,
+  WRITTEN,
 } from '../inventory/items.ts';
 import { dollars, priceTag } from '../inventory/money.ts';
 import { volume } from '../inventory/substances.ts';
@@ -458,6 +459,7 @@ function ensureStyle(): void {
     .mode7-inventory .mode7-foot button[hidden] { display: none; }
     .mode7-floor { display: flex; flex-direction: column; align-items: center; gap: 10px; }
     .mode7-floor[hidden] { display: none; }
+    .mode7-floor.is-shut .mode7-slot, .mode7-inventory .mode7-search[hidden] { display: none; }
     /* The scene says where this is. */
     .mode7-floor header, .mode7-trade [data-slot='counter'] header { display: none; }
     .mode7-floor .mode7-room {
@@ -593,6 +595,9 @@ function ensureStyle(): void {
     .mode7-tip dl { display: grid; grid-template-columns: auto auto; gap: 0 10px; margin: 0; }
     .mode7-tip dt { color: #a08a64; }
     .mode7-tip dd { margin: 0; color: #e2cfa4; }
+    .mode7-tip p { max-width: 250px; margin: 6px 0 2px; color: #ffe9bf; font-style: italic; white-space: normal; }
+    .mode7-tip div { display: flex; align-items: center; gap: 8px; margin: 6px 0 4px; padding: 6px 8px; background: #e9dcb8; color: #3a2a1a; font-size: 16px; font-weight: 700; }
+    .mode7-tip img { width: 44px; height: 52px; object-fit: contain; image-rendering: pixelated; }
     .mode7-held.is-going { opacity: 0.6; }
     .mode7-item.is-refusing { animation: mode7-refuse 0.3s linear; }
     @keyframes mode7-refuse {
@@ -799,6 +804,8 @@ export class InventoryScreen {
       /** Another part of the place was picked. */
       go: (scene: SceneKind) => void;
       pumpNoise: (noise: PumpNoise) => void;
+      /** Where a key's lock is from here, in words. */
+      whereIs: (place: string) => string;
       /** Something is being filled at the pump, called every frame of it. */
       pouring: (capacityMl: number, share: number) => void;
     },
@@ -945,6 +952,8 @@ export class InventoryScreen {
   setPlace(place: { more: boolean; dark: boolean; outdoors: boolean } | null): void {
     this.floor.hidden = place === null;
     if (!place) return;
+    this.floor.classList.remove('is-shut');
+    this.searchButton.hidden = false;
     this.floor.classList.toggle('is-outdoors', place.outdoors);
     this.searchButton.disabled = !place.more;
     this.floor.classList.toggle('is-dark', place.dark);
@@ -955,6 +964,30 @@ export class InventoryScreen {
         ? 'Too dark to see more'
         : 'Nothing more';
     this.refresh();
+  }
+
+  /** Stand at somebody's door: to knock on it, or with the step to put things down on. */
+  setPorch(answered: boolean): void {
+    this.setPlace({ more: true, dark: false, outdoors: false });
+    this.floor.classList.toggle('is-shut', !answered);
+    this.searchButton.textContent = 'Knock';
+    this.searchButton.hidden = answered;
+  }
+
+  /** Have whoever is there say something, or put the words up where the rider is looking. */
+  tell(text: string): void {
+    if (this.scene.readable) this.scene.say(text);
+    else this.warn(text);
+  }
+
+  /** Say why something can't be done, where the rider is pointing. */
+  deny(why: string): void {
+    this.warn(why);
+  }
+
+  /** Show off what somebody has just set down. */
+  showGift(items: readonly InventoryItem[]): void {
+    for (const { id } of items) this.itemEl(id)?.classList.add('is-found');
   }
 
   /** Show a shop's shelf and counter, or put them away. */
@@ -1225,7 +1258,8 @@ export class InventoryScreen {
   }
 
   private dealings(): Dealings {
-    return { money: this.inventory.money, shop: this.shop?.kind ?? null };
+    const { whereIs } = this.on;
+    return { money: this.inventory.money, shop: this.shop?.kind ?? null, whereIs };
   }
 
   /** Size the squares to the window. Call when the space beside the debug panel changes too. */
@@ -1295,7 +1329,7 @@ export class InventoryScreen {
       dd.textContent = value;
       about.append(dt, dd);
     }
-    this.tip.replaceChildren(name, about);
+    this.tip.replaceChildren(name, about, ...writing(item.kind));
     this.putBeside(this.tip, { x: e.clientX, y: e.clientY });
   }
 
@@ -1643,6 +1677,26 @@ function place(el: HTMLElement, x: number, y: number, w: number, h: number): voi
 function poseOf({ at }: InventoryItem): Pose {
   // Only these two: a place has more to it, which must not follow the item to the next.
   return at && !isSlot(at) ? { turn: at.turn, flipped: at.flipped } : UPRIGHT;
+}
+
+/** What is written on something, over pictures of what it tells of. */
+function writing(kind: ItemKind): HTMLElement[] {
+  const written = WRITTEN[kind];
+  if (!written) return [];
+  const { note, from, into } = written;
+  const words = document.createElement('p');
+  words.textContent = note;
+  if (from.length === 0) return [words];
+  const picture = (of: ItemKind): HTMLImageElement => {
+    const img = new Image();
+    img.src = itemUrl(of);
+    img.alt = ITEMS[of].name;
+    return img;
+  };
+  const pictures = document.createElement('div');
+  from.forEach((of, i) => pictures.append(...(i > 0 ? ['+'] : []), picture(of)));
+  if (into) pictures.append('=', picture(into));
+  return [words, pictures];
 }
 
 function describe(item: InventoryItem & Partial<PricedItem>, dealings: Dealings): string {

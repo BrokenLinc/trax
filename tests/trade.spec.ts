@@ -108,7 +108,10 @@ describe('what shops pay', () => {
     inv.add('backpack');
     const item = inv.add('glassJar');
     if (!item) throw new Error('no room');
-    const about = itemDetails({ ...item, fill: jar.fill }, { money: 0, shop: 'garage' });
+    const about = itemDetails(
+      { ...item, fill: jar.fill },
+      { money: 0, shop: 'garage', whereIs: String },
+    );
     expect(about.slice(-3)).toEqual([
       ['They pay', '$0.77'],
       ['Glass jar', 'You keep it'],
@@ -454,7 +457,7 @@ describe('the money clip', () => {
     const clip = inv.add('cash');
     if (!clip) throw new Error('no room');
     inv.setMoney(123440.4);
-    const about = itemDetails(clip, { money: inv.money, shop: null });
+    const about = itemDetails(clip, { money: inv.money, shop: null, whereIs: String });
     expect(about).toEqual([['Money', '$1,234.40']]);
     inv.setMoney(-5);
     expect(inv.money).toBe(0);

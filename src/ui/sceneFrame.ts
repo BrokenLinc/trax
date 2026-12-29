@@ -2,15 +2,31 @@ import { isShop } from '../inventory/trade.ts';
 import type { BuildingDesign } from '../world/buildings.ts';
 import { FRAME, bezel } from './frame.ts';
 import {
-  KEEPER,
+  PAINTED_PX,
   SCENE_PX,
+  lightPainted,
+  loadPainted,
+  neighbourUrl,
   paintBackdrop,
   paintFront,
   paintKeeper,
+  paintNeighbour,
+  paintRail,
   paintedUrl,
+  preloadPainted,
+  standPainted,
+  standUp,
+  type Home,
   type SceneLight,
 } from './sceneArt.ts';
-import { GREETINGS, PUMP_NOTE, SCENE_NAMES, scenesAt, type SceneKind } from './scenes.ts';
+import {
+  BACK_NOTE,
+  GREETINGS,
+  PUMP_NOTE,
+  SCENE_NAMES,
+  scenesAt,
+  type SceneKind,
+} from './scenes.ts';
 
 /** CSS pixels: the border, the space inside it, and between its three parts. */
 const RIM = FRAME * 2;
@@ -19,6 +35,8 @@ const PAD = 8;
 const SIDE = 224;
 /** How tall the counter edge stands in front of the shopkeeper. */
 const FRONT_H = 72;
+/** How far down behind it they go, so breathing never lifts them clear. */
+const LEAN = 8;
 /** Its shape, and how much wider than the bags, where the window has the room. */
 const ASPECT = 2.8;
 const OVER_BAGS = 1.09;
@@ -30,6 +48,8 @@ export interface SceneView {
   name: string;
   scene: SceneKind;
   light: SceneLight;
+  /** A house with somebody living in it. */
+  home?: Home;
 }
 
 /** On a 16 by 16 grid. */
@@ -46,6 +66,9 @@ const ICONS: Readonly<Record<SceneKind, string>> = {
   search: `
     <path fill="#a99a80" d="M5 1h5v1h-5zM3 3h1v5h-1zM11 3h1v5h-1zM5 9h5v1h-5zM4 2h1v1h-1zM10 2h1v1h-1zM4 8h1v1h-1z"/>
     <path fill="#c9a56a" d="M10 9h2v2h2v2h1v2h-2v-1h-2v-2h-1z"/>`,
+  back: `
+    <path fill="#4a3a2a" d="M3 1h10v14h-10z"/><path fill="#2c231b" d="M5 3h6v4h-6z"/>
+    <path fill="#a99a80" d="M6 8h1v-1h2v1h1v2h-1v-2h-2v2h-1z"/><path fill="#d9b26a" d="M5 10h6v4h-6z"/><path fill="#2c231b" d="M7 11h2v2h-2z"/>`,
   porch: `<path fill="#6b3b28" d="M4 1h8v14h-8z"/><path fill="#ffd98a" d="M10 8h1v2h-1z"/>`,
 };
 
@@ -66,21 +89,23 @@ export const SCENE_STYLE = `
   .mode7-parts { position: relative; display: flex; gap: ${PAD}px; box-sizing: border-box; height: 100%; padding: ${PAD}px; }
   .mode7-focal { position: relative; flex: 1 1 0; min-width: ${SIDE}px; }
   .mode7-scene.is-narrow .mode7-focal:first-child { display: none; }
+  .mode7-middle, .mode7-focal:last-child { position: relative; z-index: 1; }
   .mode7-middle { display: flex; flex: none; flex-direction: column; align-items: center; justify-content: center; }
   .mode7-keeper, .mode7-front { position: absolute; image-rendering: pixelated; pointer-events: none; }
   .mode7-keeper {
     left: 50%;
-    bottom: ${FRONT_H - PAD - 16}px;
-    width: ${KEEPER.w * SCENE_PX}px;
-    height: ${KEEPER.h * SCENE_PX}px;
-    margin-left: ${(-KEEPER.w * SCENE_PX) / 2}px;
+    bottom: ${FRONT_H - PAD - LEAN}px;
+    translate: -50%;
     animation: mode7-breathe 3.2s steps(2, jump-none) infinite alternate;
   }
   /* Out to the edges of the frame, past the space round the parts. */
   .mode7-front { left: ${-PAD}px; right: 0; bottom: ${-PAD}px; height: ${FRONT_H}px; overflow: hidden; }
+  .mode7-front.is-long { right: auto; width: var(--scene-w); }
   .mode7-keeper[hidden], .mode7-front[hidden] { display: none; }
-  .mode7-keeper > *, .mode7-front > * { width: 100%; height: 100%; }
+  .mode7-keeper > * { display: block; }
+  .mode7-front > * { width: 100%; height: 100%; }
   .mode7-inventory .mode7-front > canvas { width: auto; }
+  .mode7-front > div { background: 0 0 / auto 100% repeat-x; }
   @keyframes mode7-breathe { to { transform: translateY(${SCENE_PX}px); } }
   .mode7-says {
     position: relative;
@@ -97,13 +122,15 @@ export const SCENE_STYLE = `
   }
   .mode7-says b { display: block; color: #ffd98a; font-size: 14px; }
   .mode7-says:not(.is-spoken) { margin: 0; }
+  /* Down on the counter front, clear of every face. */
+  .mode7-says.is-spoken { position: absolute; left: 50%; bottom: 0; width: max-content; max-width: 100%; translate: -50%; }
   .mode7-says.is-spoken::after {
     content: '';
     position: absolute;
     left: calc(50% - 6px);
-    top: calc(100% + 4px);
+    bottom: calc(100% + 4px);
     border: 6px solid transparent;
-    border-top-color: #8a6a3f;
+    border-bottom-color: #8a6a3f;
   }
   .mode7-inventory .mode7-tab {
     position: absolute;
@@ -134,6 +161,7 @@ export class SceneFrame {
   readonly el = document.createElement('section');
   readonly middle = document.createElement('div');
   readonly right = document.createElement('div');
+  private readonly left = document.createElement('div');
   private readonly backdrop = document.createElement('div');
   private readonly keeper = document.createElement('div');
   private readonly front = document.createElement('div');
@@ -142,6 +170,8 @@ export class SceneFrame {
   private view: SceneView | null = null;
   /** What the backdrop was last painted for. */
   private painted = '';
+  /** Who was last stood behind the counter, and in how much room. */
+  private stood = '';
 
   constructor(private readonly onGo: (scene: SceneKind) => void) {
     this.el.className = 'mode7-scene';
@@ -153,14 +183,14 @@ export class SceneFrame {
     this.says.setAttribute('aria-live', 'polite');
     this.tabs.className = 'mode7-tabs';
     this.tabs.setAttribute('role', 'tablist');
-    const left = document.createElement('div');
-    left.className = this.right.className = 'mode7-focal';
-    left.append(this.keeper, this.front, this.says);
+    this.left.className = this.right.className = 'mode7-focal';
+    this.left.append(this.keeper, this.front, this.says);
     this.middle.className = 'mode7-middle';
     const parts = document.createElement('div');
     parts.className = 'mode7-parts';
-    parts.append(left, this.middle, this.right);
+    parts.append(this.left, this.middle, this.right);
     this.el.append(this.backdrop, parts, this.tabs);
+    preloadPainted();
   }
 
   show(view: SceneView | null): void {
@@ -168,18 +198,23 @@ export class SceneFrame {
     this.view = view;
     this.el.hidden = view === null;
     if (!view) return;
-    const { place, name, scene } = view;
+    const { place, name, scene, home } = view;
     this.el.setAttribute('aria-label', name);
     const shop = scene === 'counter' && isShop(place) ? place : null;
-    this.keeper.hidden = this.front.hidden = shop === null;
-    if (shop) {
-      const [person, edge] = [paintedUrl(`${shop}-keeper`), paintedUrl(`${shop}-front`)];
-      this.keeper.replaceChildren(person ? picture(person) : paintKeeper(shop));
-      this.front.replaceChildren(edge ? picture(edge) : paintFront(shop, 200, FRONT_H / SCENE_PX));
+    const who = home?.who ?? null;
+    this.keeper.hidden = this.front.hidden = !shop && !who;
+    if (who) {
+      this.front.replaceChildren(paintRail(200, FRONT_H / SCENE_PX));
     }
-    this.say(scene === 'pump' ? PUMP_NOTE : GREETINGS[place]);
+    // A counter runs the whole way along, behind the goods. A rail stops at the door.
+    this.front.classList.toggle('is-long', shop !== null);
+    if (shop) {
+      const edge = paintedUrl(`${shop}-front`);
+      this.front.replaceChildren(edge ? strip(edge) : paintFront(shop, 700, FRONT_H / SCENE_PX));
+    }
+    this.say(scene === 'pump' ? PUMP_NOTE : scene === 'back' ? BACK_NOTE : GREETINGS[place]);
     this.showTabs(scenesAt(place), scene);
-    this.painted = '';
+    this.painted = this.stood = '';
     if (!arrived) this.paint();
   }
 
@@ -196,6 +231,11 @@ export class SceneFrame {
   /** Whether whoever is there can be seen and heard. */
   get attended(): boolean {
     return !this.el.hidden && !this.keeper.hidden && !this.el.classList.contains('is-narrow');
+  }
+
+  /** Whether there is room for words over the picture. */
+  get readable(): boolean {
+    return !this.el.hidden && !this.el.classList.contains('is-narrow');
   }
 
   /**
@@ -227,22 +267,71 @@ export class SceneFrame {
     this.el.classList.toggle('is-narrow', narrow);
     this.el.style.width = `${wide}px`;
     this.el.style.height = `${tall}px`;
+    this.el.style.setProperty('--scene-w', `${this.el.clientWidth}px`);
     this.paint();
   }
 
   private paint(): void {
+    this.paintPlace();
+    this.paintPerson();
+  }
+
+  private paintPerson(): void {
+    const { view, keeper } = this;
+    if (!view || keeper.hidden) return;
+    const { place, home } = view;
+    const who = home?.who ?? null;
+    const [w, h] = [this.left.clientWidth, this.el.clientHeight - FRONT_H + LEAN - PAD];
+    if (w <= 0 || h <= 0) return;
+    const url = who ? neighbourUrl(who) : paintedUrl(`${place}-keeper`);
+    const key = `${url}|${JSON.stringify(who)}|${w}|${h}`;
+    if (key === this.stood) return;
+    this.stood = key;
+    const standIn = (): void => {
+      if (who) keeper.replaceChildren(standUp(paintNeighbour(who), w, h));
+      else if (isShop(place)) keeper.replaceChildren(standUp(paintKeeper(place), w, h));
+    };
+    if (!url) {
+      standIn();
+      return;
+    }
+    loadPainted(url)
+      .then((img) => {
+        if (this.stood === key) keeper.replaceChildren(standPainted(img, w, h));
+      })
+      .catch((error: unknown) => {
+        console.warn(`[scene] ${url} would not load, so its stand-in is up`, error);
+        if (this.stood === key) standIn();
+      });
+  }
+
+  private paintPlace(): void {
     const { view } = this;
     if (!view) return;
+    const { place, scene, light, home } = view;
+    const url = paintedUrl(`${place}-${scene}`);
     const [w, h] = [this.backdrop.clientWidth, this.backdrop.clientHeight].map((n) =>
-      Math.ceil(n / SCENE_PX),
+      Math.ceil(n / (url ? PAINTED_PX : SCENE_PX)),
     );
-    const key = `${view.place}|${view.scene}|${w}|${h}`;
+    const key = `${place}|${scene}|${w}|${h}|${home ? Number(home.who !== null) : ''}`;
     if (!w || !h || key === this.painted) return;
     this.painted = key;
-    const url = paintedUrl(`${view.place}-${view.scene}`);
-    this.backdrop.replaceChildren(
-      url ? picture(url) : paintBackdrop(view.place, view.scene, view.light, w, h),
-    );
+    if (!url) {
+      this.backdrop.replaceChildren(paintBackdrop(place, scene, light, w, h, home));
+      return;
+    }
+    const outside = scene === 'counter' ? paintedUrl(`${place}-pump`) : null;
+    Promise.all([loadPainted(url), outside ? loadPainted(outside) : null])
+      .then(([img, yard]) => {
+        // The rider may have moved on while it was on its way.
+        if (this.view !== view || this.painted !== key) return;
+        this.backdrop.replaceChildren(lightPainted(`${place}-${scene}`, img, yard, light, w, h));
+      })
+      .catch((error: unknown) => {
+        console.warn(`[scene] ${url} would not load, so its stand-in is up`, error);
+        if (this.view !== view || this.painted !== key) return;
+        this.backdrop.replaceChildren(paintBackdrop(place, scene, light, w, h, home));
+      });
   }
 
   private showTabs(scenes: readonly SceneKind[], at: SceneKind): void {
@@ -265,10 +354,9 @@ export class SceneFrame {
   }
 }
 
-function picture(url: string): HTMLImageElement {
-  const img = new Image();
-  img.src = url;
-  img.alt = '';
-  img.draggable = false;
-  return img;
+/** A picture repeated along the length of whatever it is put in. */
+function strip(url: string): HTMLDivElement {
+  const div = document.createElement('div');
+  div.style.backgroundImage = `url("${url}")`;
+  return div;
 }

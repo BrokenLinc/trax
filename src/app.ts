@@ -40,7 +40,12 @@ import {
   interestIn,
   type ShopKind,
 } from './inventory/trade.ts';
-import { Inventory, type InventoryItem, type Loot } from './inventory/inventory.ts';
+import {
+  Inventory,
+  type InventoryItem,
+  type Loot,
+  type PricedItem,
+} from './inventory/inventory.ts';
 import { browserOpenMemory } from './inventory/openMemory.ts';
 import { STARTING_ITEMS, type ItemKind } from './inventory/items.ts';
 import { getForestTuning } from './render/forestField.ts';
@@ -50,6 +55,8 @@ import {
   hasPumps,
   isAbandoned,
   isWreck,
+  nextBuilding,
+  type BuildingInstance,
   type BuildingDesign,
 } from './world/buildings.ts';
 import { DEFAULT_HEADLIGHT, applyHeadlight, type HeadlightParams } from './render/headlight.ts';
@@ -80,7 +87,8 @@ import { DEFAULT_FUEL, FuelMeter, type FuelParams } from './player/fuel.ts';
 import { dressPointer, hidePointer } from './ui/cursor.ts';
 import { FuelDial } from './ui/fuelDial.ts';
 import { MoneyGauge } from './ui/moneyGauge.ts';
-import { scenesAt, type SceneKind } from './ui/scenes.ts';
+import { LOCKED, scenesAt, type SceneKind } from './ui/scenes.ts';
+import type { Home } from './ui/sceneArt.ts';
 import { SpeedDial } from './ui/speedDial.ts';
 import { PullInHud } from './ui/pullInHud.ts';
 import { PullInPath } from './render/pullInPath.ts';
@@ -90,6 +98,8 @@ import { PumpSound } from './audio/pumpSound.ts';
 import { GravelSound } from './audio/gravelSound.ts';
 import { DustLayer } from './render/dust.ts';
 import { ShakeMeter } from './inventory/churning.ts';
+import { NOBODY, Neighbour, answerTo } from './inventory/neighbour.ts';
+import { isLivedIn, placeId } from './world/homes.ts';
 import { DEFAULT_DIRT, dirtUnder, type DirtParams } from './world/road.ts';
 import { DEFAULT_FLIGHT, stepFlight, type FlightParams } from './player/flight.ts';
 import type { Rng } from './world/rng.ts';
@@ -168,6 +178,20 @@ interface Search {
   rng: Rng;
 }
 
+/** A house somebody lives in, that the rider has knocked at. */
+interface Doorstep {
+  /** The step, with whatever has been left on it. */
+  step: number;
+  neighbour: Neighbour;
+  /** What on the step they have already had their say about. */
+  seen: Set<string>;
+  /** What they still have to give, for want of room on the step. */
+  owed: Loot[];
+}
+
+/** How far on to look for a derelict house to give somebody the key to, rows. */
+const HOUSE_SEARCH_ROWS = 3000;
+
 /** A shop that has been traded with. */
 interface Shop {
   kind: ShopKind;
@@ -175,6 +199,14 @@ interface Shop {
   counter: number;
   /** Cents left to spend. */
   till: number;
+}
+
+const KEY_WORDS =
+  'Here. My brother’s place, down the road. Back room’s been locked since he left it.';
+
+/** Something on a doorstep as whoever lives there sees it: put more in it and it is another thing. */
+function asSeen({ id, fill, holds }: PricedItem): string {
+  return JSON.stringify([id, fill, holds.length]);
 }
 
 export interface AppOptions {
@@ -249,6 +281,13 @@ export class App {
   private pump: FuelPump | null = null;
   /** By seed and place, so a place already picked over stays that way. */
   private readonly searches = new Map<string, Search>();
+  private readonly doorsteps = new Map<string, Doorstep>();
+  /** Whether somebody has come to the door since the rider pulled in. */
+  private answered = false;
+  /** Where the locks are that keys have been handed out or found for. */
+  private readonly locks = new Map<string, Pick<BuildingInstance, 'row' | 'side'>>();
+  /** The part of the place the rider is in. */
+  private part: SceneKind | null = null;
   private readonly pullInCues: PullInCueParams = { ...DEFAULT_PULL_IN_CUES };
   private readonly pullInHud: PullInHud;
   private readonly pullInPath: PullInPath;
@@ -347,11 +386,13 @@ export class App {
       close: () => this.setInventoryOpen(false),
       moved: () => {
         this.wearInventory();
+        if (this.part === 'porch') this.offer();
         // Batteries may have gone in, or come out.
         const search = this.searchOf(this.visit);
         if (search && this.visit) this.showSearch(search, this.visit.poi.kind);
       },
-      search: () => this.searchHere(),
+      search: () => (this.part === 'porch' ? this.knock() : this.searchHere()),
+      whereIs: (place) => this.whereIs(place),
       deal: () => this.makeDeal(),
       go: (scene) => this.enterScene(scene),
       pumpNoise: (noise) => this.pumpSound?.play(noise, this.fuelParams.pumpVolume),
@@ -988,16 +1029,20 @@ export class App {
   private searchOf(visit: Visit | null): Search | null {
     if (!visit || visit.plan || !isAbandoned(visit.poi.kind)) return null;
     const seed = this.world.getSeed();
-    const key = `${seed}|${visit.poi.id}`;
+    const inBack = this.part === 'back';
+    const key = `${seed}|${visit.poi.id}${inBack ? '|back' : ''}`;
     const known = this.searches.get(key);
     if (known) return known;
     const { loot, dark, rng } = findsAt(
       seed,
-      visit.poi.id,
-      visit.poi.kind,
+      inBack ? `${visit.poi.id}:back` : visit.poi.id,
+      inBack ? 'backRoom' : visit.poi.kind,
       this.inventory.hasHad('backpack'),
     );
     const search = { floor: this.inventory.arrive('floor'), hidden: loot, dark, rng };
+    for (const found of [...loot, ...dark]) {
+      if (found.kind === 'houseKey') Object.assign(found, this.keyFrom(visit.poi.row));
+    }
     this.searches.set(key, search);
     return search;
   }
@@ -1010,14 +1055,159 @@ export class App {
   /** Go to a part of the place the bike is stopped at. */
   private enterScene(scene: SceneKind): void {
     if (!this.visit || this.visit.plan) return;
+    if (scene === 'back' && !this.canUnlock(this.visit.poi.id)) {
+      this.inventoryScreen.deny(LOCKED);
+      return;
+    }
     this.stepOutside();
-    const { kind, name } = this.visit.poi;
+    this.part = scene;
     if (scene === 'pump') this.enterPump();
     else if (scene === 'counter') this.enterShop();
-    else if (scene === 'search') this.enterSearch();
+    else if (scene === 'search' || scene === 'back') this.enterSearch();
+    else this.inventoryScreen.setPorch(false);
+    this.showScene();
+  }
+
+  /** Draw where the rider is, as it stands now. */
+  private showScene(): void {
+    const { visit, part: scene } = this;
+    if (!visit || !scene) return;
+    const { kind, name } = visit.poi;
     const { skyTop, skyLow, lamps } = sampleDayNight(this.day.timeOfDay);
     const light = { skyTop: cssColor(skyTop), skyLow: cssColor(skyLow), lamps };
-    this.inventoryScreen.setScene({ place: kind, name, scene, light });
+    const home = this.homeOf(visit);
+    this.inventoryScreen.setScene({ place: kind, name, scene, light, ...(home && { home }) });
+  }
+
+  /** Who lives here, as far as can be seen from the porch. Null where nobody does. */
+  private homeOf({ poi }: Visit): Home | null {
+    const seed = this.world.getSeed();
+    if (!this.isHome(poi)) return null;
+    const known = this.doorsteps.get(`${seed}|${poi.id}`)?.neighbour;
+    const given = known?.given ?? new Set<ItemKind | 'tea'>();
+    const who = known &&
+      this.answered && {
+        look: known.look,
+        pipe: given.has('cobPipe') || given.has('cob'),
+        blanket: given.has('blanket'),
+      };
+    const lantern = (['jarLantern', 'jackOLantern', 'flashlight', 'candle'] as const).some((k) =>
+      given.has(k),
+    );
+    return { who: who || null, lantern };
+  }
+
+  private isHome({ id, kind }: PointOfInterest): boolean {
+    const here = this.buildings.getInstances().find((b) => placeId(b) === id);
+    return kind === 'shack' && here !== undefined && isLivedIn(this.world.getSeed(), here);
+  }
+
+  private knock(): void {
+    const { visit } = this;
+    if (!visit || this.answered) return;
+    this.cueSound?.knock();
+    if (!this.isHome(visit.poi)) {
+      this.inventoryScreen.tell(NOBODY);
+      return;
+    }
+    const seed = this.world.getSeed();
+    const key = `${seed}|${visit.poi.id}`;
+    let door = this.doorsteps.get(key);
+    if (door) this.inventory.arrive('floor', door.step);
+    else {
+      door = {
+        step: this.inventory.arrive('floor'),
+        neighbour: new Neighbour(seed, visit.poi.id),
+        seen: new Set(),
+        owed: [],
+      };
+      this.doorsteps.set(key, door);
+    }
+    this.answered = true;
+    const greeting = door.neighbour.greet();
+    door.seen = new Set(this.inventory.underfoot().map(asSeen));
+    this.inventoryScreen.setPorch(true);
+    this.showScene();
+    this.inventoryScreen.tell(greeting);
+    this.handOver(door);
+  }
+
+  /** Have them look over whatever is new on the step, and take the first thing that helps. */
+  private offer(): void {
+    const { visit } = this;
+    const door =
+      visit && this.answered && this.doorsteps.get(`${this.world.getSeed()}|${visit.poi.id}`);
+    if (!door) return;
+    const { neighbour, seen } = door;
+    const lying = this.inventory.underfoot();
+    const fresh = lying.filter((item) => !seen.has(asSeen(item)));
+    door.seen = new Set(lying.map(asSeen));
+    const { trouble } = neighbour;
+    for (const item of trouble ? fresh : []) {
+      const answer = trouble && answerTo(trouble, item);
+      if (!answer) continue;
+      if (typeof answer === 'string') {
+        this.inventoryScreen.tell(answer);
+        continue;
+      }
+      const house = this.keyFrom(visit.poi.row);
+      const had = (kind: ItemKind): boolean => this.inventory.hasHad(kind);
+      const gifts = neighbour.accept(item, answer, had, house !== null);
+      this.inventory.giveAway(item.id, answer.keeps === 'inside');
+      door.owed.push(
+        ...gifts.map((kind) => ({ kind, fill: null, ...(kind === 'houseKey' && house) })),
+      );
+      this.showScene();
+      this.inventoryScreen.tell(
+        gifts.includes('houseKey') ? `${answer.thanks} ${KEY_WORDS}` : answer.thanks,
+      );
+      break;
+    }
+    this.handOver(door);
+  }
+
+  /** Set down what they have to give, as far as the step has room. */
+  private handOver(door: Doorstep): void {
+    const given: InventoryItem[] = [];
+    for (let [next] = door.owed; next; [next] = door.owed) {
+      const item = this.inventory.setDown(next);
+      if (!item) break;
+      door.owed.shift();
+      given.push(item);
+    }
+    for (const item of this.inventory.underfoot()) door.seen.add(asSeen(item));
+    this.wearInventory();
+    this.inventoryScreen.showGift(given);
+  }
+
+  /** What a key come by at a row would open: the next derelict house on from there. */
+  private keyFrom(row: number): { fits: string } | null {
+    const seed = this.world.getSeed();
+    const { rowSpacing, roadColSpacing, landscapeColSpacing } = this.terrain.getParams();
+    const height = depthHeight(this.world, roadColSpacing, landscapeColSpacing);
+    const past = Math.ceil(row);
+    const house = nextBuilding('ruin', seed, past, HOUSE_SEARCH_ROWS, height, rowSpacing);
+    if (!house) return null;
+    const fits = `${seed}|${placeId(house)}`;
+    this.locks.set(fits, house);
+    return { fits };
+  }
+
+  /** A lock stays open once it has been turned. */
+  private canUnlock(id: string): boolean {
+    const place = `${this.world.getSeed()}|${id}`;
+    return this.searches.has(`${place}|back`) || this.inventory.hasKeyTo(place);
+  }
+
+  private whereIs(place: string): string {
+    const lock = this.locks.get(place);
+    if (!lock || !place.startsWith(`${this.world.getSeed()}|`)) return 'A house on some other road';
+    if (this.visit && place.endsWith(`|${this.visit.poi.id}`)) return 'The back room here';
+    const metres = (lock.row - this.player.distance) * this.terrain.getParams().rowSpacing;
+    const far = Math.abs(metres);
+    const away = far < 1000 ? `${Math.round(far / 10) * 10} m` : `${(far / 1000).toFixed(1)} km`;
+    const side = lock.side < 0 ? 'left' : 'right';
+    return `A derelict house, ${away} ${metres < 0 ? 'back' : 'ahead'}, on the ${side}`;
   }
 
   /** Put the floor of the place being visited underfoot. */
@@ -1039,6 +1229,8 @@ export class App {
   }
 
   private stepOutside(): void {
+    this.part = null;
+    this.answered = false;
     this.inventoryScreen.setScene(null);
     this.leavePump();
     this.inventory.leave('floor');
@@ -1192,6 +1384,7 @@ export class App {
     this.terrain.update(this.player.distance, this.player.lateralX);
     this.sprites.update(this.player.distance);
     this.buildings.update(this.player.distance);
+    this.buildings.drift(dt);
     this.playerMesh.animate(dt, this.player.speed, tp.rowSpacing);
     this.playerMesh.update(
       this.player.distance,

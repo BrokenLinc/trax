@@ -289,6 +289,51 @@ async function tieLure(): Promise<void> {
     .toFile(sprite('handLure'));
 }
 
+/** Index cards with a drawing in pencil, by what they tell of. */
+const DOODLES: Partial<Record<ItemKind, string>> = {
+  lureRecipe:
+    '<path d="M30 9v5M27 14h6v7h-6zM30 21v3M30 24h3v-3" fill="none" stroke="#3a4a6a" stroke-width="1"/>',
+  lanternRecipe:
+    '<path d="M27 12v-3h7v3M26 12h9v12h-9zM30 17v4M29 18h3" fill="none" stroke="#3a4a6a" stroke-width="1"/>',
+  butterRecipe:
+    '<path d="M25 18l3 -4h10v6l-3 3h-10zM25 18h10v5M35 18l3 -4" fill="none" stroke="#3a4a6a" stroke-width="1"/>',
+};
+
+async function writeCards(): Promise<void> {
+  for (const [kind, doodle] of Object.entries(DOODLES)) {
+    const card = Buffer.from(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="32" shape-rendering="crispEdges"><path d="M4 4h38v1h2v23h-40z" fill="#2c231b"/><path d="M5 5h36v2h2v20h-38z" fill="#e9dcb8"/><path d="M5 26h38v1h-38z" fill="#b8a67c"/><path d="M41 5v2h2z" fill="#b8a67c"/><path d="M7 9h15v1h-15z" fill="#b5452f"/><path d="M7 13h12v1h-12zM7 16h15v1h-15zM7 19h10v1h-10zM7 22h13v1h-13z" fill="#7d7258"/><path d="M12 6h3v3h-3zM33 24h4v2h-4z" fill="#d0bf92"/>${doodle}</svg>`,
+    );
+    await blank(kind as ItemKind)
+      .composite([{ input: card }])
+      .png()
+      .toFile(sprite(kind as ItemKind));
+  }
+}
+
+/** A deputy's badge, cut from tin and worn dull. */
+async function cutStar(): Promise<void> {
+  const points = (r: number): string =>
+    Array.from({ length: 10 }, (_, i) => {
+      const [a, d] = [(i * Math.PI) / 5 - Math.PI / 2, i % 2 ? r * 0.5 : r];
+      return `${(24 + Math.cos(a) * d).toFixed(1)},${(25 + Math.sin(a) * d).toFixed(1)}`;
+    }).join(' ');
+  const balls = (r: number, fill: string): string =>
+    [0, 1, 2, 3, 4]
+      .map((i) => {
+        const a = (i * 2 * Math.PI) / 5 - Math.PI / 2;
+        return `<circle cx="${(24 + Math.cos(a) * 17).toFixed(1)}" cy="${(25 + Math.sin(a) * 17).toFixed(1)}" r="${r}" fill="${fill}"/>`;
+      })
+      .join('');
+  const star = Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="48" shape-rendering="crispEdges"><polygon points="${points(20)}" fill="#2a241d"/>${balls(4.2, '#2a241d')}<polygon points="${points(17.5)}" fill="#a39a86"/>${balls(2.8, '#d8cfb8')}<polygon points="24,8 28,17 24,25 20,17" fill="#d8cfb8"/><polygon points="24,25 34,38 24,34" fill="#6f6656"/><polygon points="24,25 40,20 30,28" fill="#857b69"/><circle cx="24" cy="25" r="6" fill="#6f6656"/><circle cx="24" cy="25" r="5" fill="#bdb39d"/><path d="M21 24h6v1h-6zM22 26h4v1h-4z" fill="#6f6656"/><path d="M14 22h2v1h-2zM31 32h2v2h-2z" fill="#8a4a2c"/></svg>`,
+  );
+  await blank('tinStar')
+    .composite([{ input: star }])
+    .png()
+    .toFile(sprite('tinStar'));
+}
+
 /** The left bag is the right one seen in a mirror. */
 const MIRRORED: Partial<Record<ItemKind, ItemKind>> = { saddlebagRight: 'saddlebagLeft' };
 
@@ -350,6 +395,8 @@ async function main(): Promise<void> {
   await carvePumpkin();
   await wireJar();
   await tieLure();
+  await writeCards();
+  await cutStar();
 }
 
 main().catch((err: unknown) => {

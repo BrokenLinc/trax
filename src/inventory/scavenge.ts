@@ -77,6 +77,24 @@ const BURNT: Finds = [
   ['canteen', 2],
 ];
 
+/** What somebody thought worth locking up. */
+const LOCKED: Finds = [
+  ['toolRoll', 6],
+  ['tinStar', 4],
+  ['harmonica', 5],
+  ['blanket', 5],
+  ['flashlight', 4],
+  ['gasCan', 6],
+  ['canteen', 4],
+  ['lure', 4],
+  ['pocketKnife', 3],
+  ['backpack', 2],
+  ['cheesecloth', 3],
+  ['jarLantern', 3],
+  ['teaTin', 4],
+  ['candle', 5],
+];
+
 /**
  * A boost for new riders, on purpose: with only pockets to put things in, a
  * backpack is what opens the game up. Until they have had one, this share of
@@ -92,7 +110,8 @@ interface Haul {
   dark: readonly [number, number];
 }
 
-const HAULS: Readonly<Partial<Record<BuildingDesign, Haul>>> = {
+const HAULS: Readonly<Partial<Record<BuildingDesign | 'backRoom', Haul>>> = {
+  backRoom: { finds: LOCKED, fewest: 3, most: 5, dark: [1, 2] },
   rustedCar: { finds: CAR, fewest: 2, most: 5, dark: [0, 2] },
   // Nothing left of it to throw a shadow.
   burntCar: { finds: BURNT, fewest: 1, most: 3, dark: [0, 0] },
@@ -106,7 +125,7 @@ const HOUSE_HAUL: Haul = { finds: HOUSE, fewest: 3, most: 6, dark: [1, 3] };
 export function findsAt(
   seed: string,
   place: string,
-  design: BuildingDesign = 'ruin',
+  design: BuildingDesign | 'backRoom' = 'ruin',
   hadBackpack = true,
 ): { loot: Loot[]; dark: Loot[]; rng: Rng } {
   const { finds, fewest, most, dark: unlit } = HAULS[design] ?? HOUSE_HAUL;

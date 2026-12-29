@@ -48,6 +48,8 @@ export interface InventoryItem {
   readonly fill: Fill | null;
   /** Still the shop's, wherever it lies. */
   readonly forSale: boolean;
+  /** The place whose lock a key turns. A key without one is to somewhere far from here. */
+  readonly fits?: string;
 }
 
 /** Why an item can't go somewhere. */
@@ -99,6 +101,8 @@ export type PumpRefusal = 'notContainer' | 'mixed' | 'brimful';
 export interface Loot {
   kind: ItemKind;
   fill: Fill | null;
+  /** See `InventoryItem.fits`. */
+  fits?: string;
 }
 
 /** An item along with what it holds. */
@@ -748,7 +752,7 @@ export class Inventory {
   }
 
   /** Turn something up on the floor underfoot, the right way up. Null when there is no room. */
-  unearth({ kind, fill }: Loot, rng: () => number): InventoryItem | null {
+  unearth({ kind, fill, fits }: Loot, rng: () => number): InventoryItem | null {
     const floor = this.inSlot('floor');
     const [room] = gridsOf('floor');
     if (!floor || !room) return null;
@@ -765,9 +769,46 @@ export class Inventory {
     const where = at ?? this.roomIn(floor.id, kind) ?? this.scrapeAside(floor.id, kind);
     const item = this.add(kind, where);
     if (!item) return null;
-    const found = { ...item, fill };
+    const found = { ...item, fill, ...(fits !== undefined && { fits }) };
     this.items.set(item.id, found);
     return found;
+  }
+
+  /** Set something down neatly on the ground underfoot. Null when there is no room. */
+  setDown({ kind, fill, fits }: Loot): InventoryItem | null {
+    const floor = this.inSlot('floor');
+    if (!floor) return null;
+    const at = this.roomOnShelf(floor.id, kind) ?? this.scrapeAside(floor.id, kind);
+    const item = this.add(kind, at);
+    if (!item) return null;
+    const given = { ...item, fill, ...(fits !== undefined && { fits }) };
+    this.items.set(item.id, given);
+    return given;
+  }
+
+  /** Somebody has it now, along with whatever is in it, or `inside` only that. */
+  giveAway(id: number, inside: boolean): void {
+    const item = this.items.get(id);
+    if (!item) return;
+    this.before = null;
+    if (inside) {
+      this.items.set(id, { ...item, fill: null });
+      return;
+    }
+    for (const { id: held } of this.contents(id)) this.items.delete(held);
+    this.parted.add(item.kind);
+    this.items.delete(id);
+  }
+
+  /** Whether the rider has the key to a place on them. */
+  hasKeyTo(place: string): boolean {
+    return this.list().some((i) => i.fits === place);
+  }
+
+  /** What lies on the ground underfoot, with what it holds. */
+  underfoot(): PricedItem[] {
+    const floor = this.inSlot('floor');
+    return floor ? this.contents(floor.id).map((i) => this.priced(i)) : [];
   }
 
   /** Push what lies on a floor together to make room for something. Null when even that won't do. */

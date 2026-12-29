@@ -393,6 +393,24 @@ export function buildingsInRange(
   return out;
 }
 
+/** The nearest of a kind past a row, or null when there is none within `rows` of it. */
+export function nextBuilding(
+  design: BuildingDesign,
+  seed: string,
+  past: number,
+  rows: number,
+  height: SceneryHeight,
+  rowSpacing: number,
+): BuildingInstance | null {
+  for (let from = past; from < past + rows; from += spawn.lotRows) {
+    const found = buildingsInRange(seed, from, from + spawn.lotRows, height, rowSpacing).find(
+      (b) => b.design === design && b.row > past,
+    );
+    if (found) return found;
+  }
+  return null;
+}
+
 export interface FootprintGround {
   /** Lowest and highest ground under the footprint's corners and centre. */
   min: number;
