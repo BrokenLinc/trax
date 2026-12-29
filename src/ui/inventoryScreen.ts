@@ -763,6 +763,8 @@ export class InventoryScreen {
   private readonly ground = new GroundTargets();
   /** What is drawn as about to change: a name for it, and the way to draw it as it is. */
   private preview: { key: string; clear: () => void } | null = null;
+  /** For the debug panel. Off, so that what comes of a thing is a surprise. */
+  readonly params = { previews: false };
   private readonly slots: readonly SlotView[];
   private readonly floor = document.createElement('div');
   private readonly searchButton = document.createElement('button');
@@ -1590,7 +1592,10 @@ export class InventoryScreen {
     const use = this.ground.under(this.pointer.x, this.pointer.y);
     const spot = use ? null : this.spot();
     const into = spot && !spot.refusal ? spot.into : null;
-    const cut = into !== null && this.inventory.using(held.id, into)?.gone === held.id;
+    const cut =
+      this.params.previews &&
+      into !== null &&
+      this.inventory.using(held.id, into)?.gone === held.id;
     held.el.classList.toggle('is-going', use === 'discard' || cut);
     this.drop.classList.toggle('is-on', !!spot);
     this.showPreview(held, spot, use === 'empty');
@@ -1639,7 +1644,8 @@ export class InventoryScreen {
   /** Draw what letting go would do to each item it changes. */
   private showPreview(held: Held, spot: DropSpot | null, pouringOut: boolean): void {
     const into = spot && !spot.refusal ? spot.into : null;
-    const key = pouringOut ? 'out' : into === null ? '' : String(into);
+    const wanted = pouringOut ? 'out' : into === null ? '' : String(into);
+    const key = this.params.previews ? wanted : '';
     if (key === (this.preview?.key ?? '')) return;
     this.preview?.clear();
     this.preview = null;

@@ -51,6 +51,8 @@ export function buildGui(opts: {
   poi: PoiParams;
   /** Live too: each switch takes effect on the next frame. */
   pullInCues: PullInCueParams;
+  /** Live: whether something held over another shows what will come of it. */
+  inventory: { previews: boolean };
   dirt: DirtParams;
   fuel: FuelParams;
   /** Fill the tank to this share. */
@@ -224,6 +226,9 @@ export function buildGui(opts: {
     .name('time of day')
     .onChange(() => opts.onTimeOfDay());
   day.add(opts.dayClock, 'dayLength', 30, 900, 1).name('day length (s)');
+
+  const bags = gui.addFolder('inventory');
+  bags.add(opts.inventory, 'previews').name('preview results');
 
   const gear = gui.addFolder('rider gear');
   const gearLabels: Record<GearPiece, string> = {

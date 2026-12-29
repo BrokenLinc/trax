@@ -438,6 +438,7 @@ export class App {
           headlight: this.headlightParams,
           poi: this.poiParams,
           pullInCues: this.pullInCues,
+          inventory: this.inventoryScreen.params,
           dirt: this.dirtParams,
           fuel: this.fuelParams,
           onFuel: (share) => this.setFuel(share),
