@@ -105,11 +105,11 @@ const LOCKED: Finds = [
 ];
 
 /**
- * A boost for new riders, on purpose: with only pockets to put things in, a
- * backpack is what opens the game up. Until they have had one, this share of
- * rusted sedans has one to find; after that it is an ordinary, rare find.
+ * With only pockets to put things in there is not much to do, so a rider with
+ * no backpack finds one anywhere they look, even by a car that burnt: somebody
+ * has been through here before, and left it.
  */
-const STARTER_BACKPACK_CHANCE = 0.6;
+const isPack = ({ kind }: Loot): boolean => kind === 'backpack';
 
 interface Haul {
   finds: Finds;
@@ -135,23 +135,12 @@ export function findsAt(
   seed: string,
   place: string,
   design: BuildingDesign | 'backRoom' = 'ruin',
-  hadBackpack = true,
+  hasBackpack = true,
 ): { loot: Loot[]; dark: Loot[]; rng: Rng } {
   const { finds, fewest, most, dark: unlit } = HAULS[design] ?? HOUSE_HAUL;
   const rng = createRng(deriveSeed(seed, `finds:${place}`));
   const left = [...finds];
   const loot: Loot[] = [];
-  if (design === 'rustedCar' && !hadBackpack) {
-    // Rolled apart from the rest, so the boost never changes what else is here.
-    const luck = createRng(deriveSeed(seed, `starter:${place}`));
-    if (luck() < STARTER_BACKPACK_CHANCE) {
-      loot.push({ kind: 'backpack', fill: null });
-      left.splice(
-        left.findIndex(([kind]) => kind === 'backpack'),
-        1,
-      );
-    }
-  }
   // Still on the car, so it is the first thing anybody sees.
   if (design === 'rustedCar') loot.unshift({ kind: 'carWheel', fill: null });
   const count = fewest + (design === 'rustedCar' ? 1 : 0) + Math.floor(rng() * (most - fewest + 1));
@@ -164,7 +153,11 @@ export function findsAt(
   const dark: Loot[] = [];
   const hidden = least + Math.floor(gloom() * (greatest - least + 1));
   while (dark.length < hidden && missed.length > 0) dark.push(...pickOne(missed, gloom));
-  return { loot, dark, rng };
+  if (hasBackpack) return { loot, dark, rng };
+  // On top of the rest, and early: nothing else can be carried far without it.
+  const others = loot.filter((l) => !isPack(l));
+  others.splice(design === 'rustedCar' ? 1 : 0, 0, { kind: 'backpack', fill: null });
+  return { loot: others, dark: dark.filter((l) => !isPack(l)), rng };
 }
 
 /** Take one out of what is left, the heavier the likelier, with some of what it came with. */

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { Inventory } from '../src/inventory/inventory.ts';
+import { Inventory, type Loot } from '../src/inventory/inventory.ts';
 import { ITEMS } from '../src/inventory/items.ts';
 import { findsAt } from '../src/inventory/scavenge.ts';
 import { volume } from '../src/inventory/substances.ts';
@@ -58,38 +58,56 @@ describe('finds in wrecks', () => {
   });
 });
 
-describe('the first backpack', () => {
-  const share = (design: 'rustedCar' | 'burntCar' | 'ruin', had: boolean) =>
-    PLACES.filter((p) => findsAt('mode7', p, design, had).loot.some((l) => l.kind === 'backpack'))
-      .length / PLACES.length;
+describe('a backpack', () => {
+  const packs = (loot: readonly Loot[]) => loot.filter((l) => l.kind === 'backpack').length;
+  const DESIGNS = ['ruin', 'rustedCar', 'burntCar'] as const;
 
-  it('turns up in most sedans until there has been one, then only now and then', () => {
-    expect(share('rustedCar', false)).toBeGreaterThan(0.45);
-    expect(share('rustedCar', true)).toBeLessThan(0.2);
-    expect(share('rustedCar', true)).toBeGreaterThan(0);
-    expect(share('burntCar', false)).toBe(0);
-    expect(share('ruin', false)).toBe(0);
-  });
-
-  it('never comes in pairs, and has room to stand up in', () => {
+  it.each(DESIGNS)('is always there, once, in a %s for a rider without one', (design) => {
     for (const place of PLACES) {
-      const inv = new Inventory();
-      inv.arrive('floor');
-      const { loot, rng } = findsAt('mode7', place, 'rustedCar', false);
-      const packs = loot.filter((l) => l.kind === 'backpack');
-      expect(packs.length).toBeLessThanOrEqual(1);
-      if (!packs[0]) continue;
-      expect(inv.hasHad('backpack')).toBe(false);
-      expect(inv.unearth(packs[0], rng)?.at).toMatchObject({ turn: 0 });
-      expect(inv.hasHad('backpack')).toBe(true);
+      const { loot, dark } = findsAt('mode7', place, design, false);
+      expect(packs(loot)).toBe(1);
+      expect(packs(dark)).toBe(0);
+      // One of the first things to turn up, and in place of nothing.
+      expect(packs(loot.slice(0, 2))).toBe(1);
+      const rest = findsAt('mode7', place, design, true).loot.filter((l) => l.kind !== 'backpack');
+      expect(loot.filter((l) => l.kind !== 'backpack')).toEqual(rest);
     }
   });
 
-  it('counts even once it is thrown away', () => {
+  it('is only a rare find in a sedan for a rider who has one', () => {
+    const share = (design: BuildingDesign) =>
+      PLACES.filter((p) => packs(findsAt('mode7', p, design, true).loot)).length / PLACES.length;
+    expect(share('rustedCar')).toBeLessThan(0.2);
+    expect(share('rustedCar')).toBeGreaterThan(0);
+    expect(share('ruin')).toBe(0);
+  });
+
+  it.each(DESIGNS)(
+    'has room to stand up in a %s, and room for the rest once it is worn',
+    (design) => {
+      for (const place of PLACES) {
+        const inv = new Inventory();
+        inv.arrive('floor');
+        const { loot, rng } = findsAt('mode7', place, design, false);
+        for (const l of loot) {
+          const at = inv.unearth(l, rng)?.at;
+          expect(at, `${place} ${l.kind}`).toBeTruthy();
+          if (l.kind !== 'backpack') continue;
+          expect(at).toMatchObject({ turn: 0 });
+          const pack = inv.list().find((i) => i.kind === 'backpack')?.id ?? -1;
+          expect(inv.move(pack, { slot: 'backpack' })).toBe(true);
+        }
+      }
+    },
+  );
+
+  it('is had only while it is with the rider', () => {
     const inv = new Inventory();
+    expect(inv.has('backpack')).toBe(false);
     const pack = inv.add('backpack');
+    expect(inv.has('backpack')).toBe(true);
     expect(inv.discard(pack?.id ?? -1)).toBe(true);
-    expect(inv.hasHad('backpack')).toBe(true);
+    expect(inv.has('backpack')).toBe(false);
   });
 });
 

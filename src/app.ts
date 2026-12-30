@@ -1116,7 +1116,8 @@ export class App {
       seed,
       inBack ? `${visit.poi.id}:back` : visit.poi.id,
       inBack ? 'backRoom' : kind,
-      this.inventory.hasHad('backpack'),
+      // The front of a place has had one for them already.
+      inBack || this.inventory.has('backpack'),
     );
     const search = { floor: this.inventory.arrive('floor'), hidden: loot, dark, rng };
     for (const found of [...loot, ...dark]) {

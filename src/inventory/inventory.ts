@@ -429,6 +429,11 @@ export class Inventory {
     return [...this.items.values()].some((i) => i.kind === kind && !i.forSale);
   }
 
+  /** Whether the rider has one with them now. */
+  has(kind: ItemKind): boolean {
+    return this.list().some((i) => i.kind === kind && !i.forSale);
+  }
+
   /** Everything within reach. */
   list(): InventoryItem[] {
     return [...this.items.values()].filter(
