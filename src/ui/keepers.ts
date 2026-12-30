@@ -6,7 +6,7 @@ import type { Temper } from './tempers.ts';
 export const CAST = 5;
 
 export interface Keeper {
-  /** How they move while they wait. */
+  /** How they breathe while they wait. */
   temper: Temper;
   /** Said on the way in. Whatever their mood, it tells what the shop pays extra for. */
   greeting: string;
