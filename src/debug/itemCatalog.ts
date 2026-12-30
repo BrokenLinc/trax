@@ -22,7 +22,7 @@ const byName = (a: CatalogEntry, b: CatalogEntry): number => a.name.localeCompar
 
 /** Everything there is, by name, and then a jar of every substance. */
 export const CATALOG: readonly CatalogEntry[] = [
-  ...ITEM_KINDS.filter((kind) => !ITEMS[kind].fixed && !ITEMS[kind].unique)
+  ...ITEM_KINDS.filter((kind) => !ITEMS[kind].fixed && !ITEMS[kind].heavy && !ITEMS[kind].unique)
     .map((kind) => {
       const { name, type, found } = ITEMS[kind];
       const inside = parts(found ?? null).map(([id]) => SUBSTANCES[id].name);

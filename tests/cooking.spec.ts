@@ -32,7 +32,7 @@ import { SCRAPS, fillWorth } from '../src/inventory/trade.ts';
 
 const DISH_IDS = Object.keys(DISHES) as DishId[];
 /** What the recipe for something else tells of. */
-const ON_THE_WAY: DishId[] = ['vinegar', 'driedKernels', 'boiledEggs'];
+const ON_THE_WAY: DishId[] = ['vinegar', 'driedKernels', 'boiledEggs', 'tallow'];
 /** A good batch of a dish, with a pinch of whatever it needs one of. */
 const batch = (id: DishId): Fill => {
   const dish = DISHES[id];
@@ -256,6 +256,8 @@ describe('dead ends', () => {
       // Pinches, what cream goes through, and tea.
       ...(['salt', 'cream', 'whipped', 'water', 'teaLeaves'] as const),
       // Grown or swept up from what is left: these wait on the next things to be built.
+      // Goes on twine, not in a dish.
+      'tallow',
       ...(['spentLeaves', 'spentGrounds', 'char', 'appleSeeds'] as const),
     ]);
     for (const id of Object.keys(SUBSTANCES) as SubstanceId[]) {

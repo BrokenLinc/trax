@@ -28,6 +28,8 @@ hear or handle.
 - `src/world/` — pure procedural sources. No DOM, no Three.js. Deterministic.
 - `src/render/` — Three.js mesh, camera, scene; consumes `world` and
   `bendMath`.
+- `src/world/roadkill.ts`, `src/render/roadkillLayer.ts` — the stops that are not
+  buildings. `App.placesToStop()` is every place there is to pull over.
 - `src/player/` — input → `distance` along the road. `distance` IS `playerRow`.
 - `src/debug/` — HUD, lil-gui knobs, and the `window.__MODE7__` inspector.
 - `src/app.ts` — owns the loop and exposes the inspector surface.

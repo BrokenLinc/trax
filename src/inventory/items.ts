@@ -20,6 +20,8 @@ export const ITEM_TYPES = {
   produce: { name: 'Produce', many: 'produce' },
   tackle: { name: 'Tackle', many: 'tackle' },
   scrap: { name: 'Scrap', many: 'scraps' },
+  roadkill: { name: 'Roadkill', many: 'roadkill' },
+  hide: { name: 'Hides and horn', many: 'hides' },
   recipe: { name: 'Recipe', many: 'recipes' },
   spare: { name: 'Spare part', many: 'spare parts' },
   place: { name: 'Place', many: 'places' },
@@ -32,10 +34,13 @@ export type ItemType = keyof typeof ITEM_TYPES;
 /**
  * `cut` carves what it is dropped on, and dices what goes in a container,
  * `strain` takes what is coarse out of a mixture and keeps it, `open` opens a can,
- * `pry` takes things apart, and
+ * `pry` takes things apart, `turn` undoes what is bolted on, and
  * `scoop` picks up a little of what it is dropped on.
  */
-export type ToolUse = 'cut' | 'strain' | 'open' | 'pry' | 'scoop';
+export type ToolUse = 'cut' | 'strain' | 'open' | 'pry' | 'turn' | 'scoop';
+
+/** What a thing sounds like when it is played, or shaken. */
+export type Tune = 'harmonica' | 'banjo' | 'rattle' | 'chime';
 
 export interface ItemSpec {
   name: string;
@@ -73,6 +78,13 @@ export interface ItemSpec {
   use?: ToolUse;
   /** What it is worth, empty: dollars, with the cents after the point. Nobody trades in things without one. */
   price?: number;
+  /** Can go on one of the bike's hooks. */
+  hangs?: boolean;
+  sounds?: Tune;
+  /** Nobody can be near it for long. */
+  reeks?: boolean;
+  /** Too big to pick up, but it can be worked on where it lies. */
+  heavy?: boolean;
   /** Can take the heat of the engine. */
   metal?: boolean;
   /** There is only ever one, and the rider never parts with it. */
@@ -93,6 +105,12 @@ function places(count: number, across: number, w: number, h: number): GridSpec[]
     h,
   }));
 }
+
+/** A hubcap with a broom handle up from the middle of it. */
+const STICK = [
+  ...Array.from({ length: 7 }, () => '.##.'),
+  ...Array.from({ length: 4 }, () => '####'),
+];
 
 const ITEM_SPECS = {
   wallet: {
@@ -120,7 +138,14 @@ const ITEM_SPECS = {
   },
   bikeKey: { name: 'Motorcycle key', type: 'key', w: 1, h: 2, unique: true },
   houseKey: { name: 'House key', type: 'key', w: 1, h: 2 },
-  harmonica: { name: 'Harmonica', price: 17.95, type: 'instrument', w: 3, h: 1 },
+  harmonica: {
+    name: 'Harmonica',
+    price: 17.95,
+    type: 'instrument',
+    w: 3,
+    h: 1,
+    sounds: 'harmonica',
+  },
   beans: { name: 'Can of beans', price: 1.65, type: 'food', w: 3, h: 4, metal: true },
   openBeans: {
     name: 'Open can',
@@ -166,7 +191,7 @@ const ITEM_SPECS = {
   },
   battery: { name: 'Battery', price: 1.25, type: 'battery', w: 1, h: 2 },
   roadMap: { name: 'Road map', price: 4.95, type: 'paper', w: 4, h: 8 },
-  wrench: { name: 'Wrench', price: 11.5, type: 'tool', w: 2, h: 9 },
+  wrench: { name: 'Wrench', price: 11.5, type: 'tool', w: 2, h: 9, use: 'turn' },
   canteen: {
     name: 'Canteen',
     price: 13.75,
@@ -434,7 +459,7 @@ const ITEM_SPECS = {
     w: 2,
     h: 4,
     accepts: 'recipe',
-    grids: places(24, 6, 3, 2),
+    grids: places(36, 6, 3, 2),
   },
   pickleRecipe: { name: 'Recipe: pickles', type: 'recipe', w: 3, h: 2, price: 1.5 },
   pickledEggRecipe: { name: 'Recipe: pickled eggs', type: 'recipe', w: 3, h: 2, price: 1.5 },
@@ -510,6 +535,85 @@ const ITEM_SPECS = {
     insideTop: 48,
   },
   bedroll: { name: 'Bedroll', price: 35, type: 'bedding', w: 12, h: 5, slot: 'seat' },
+  squirrel: { name: 'Dead squirrel', type: 'roadkill', w: 5, h: 3, price: 0.75 },
+  raccoon: { name: 'Dead raccoon', type: 'roadkill', w: 7, h: 4, price: 3 },
+  skunk: { name: 'Dead skunk', type: 'roadkill', w: 6, h: 3, price: 1, reeks: true },
+  rattlesnake: { name: 'Dead rattlesnake', type: 'roadkill', w: 5, h: 4, price: 4 },
+  porcupine: { name: 'Dead porcupine', type: 'roadkill', w: 6, h: 4, price: 0.6 },
+  antler: { name: 'Shed antler', type: 'hide', w: 5, h: 4, price: 3.8, hangs: true },
+  rawPelt: { name: 'Raw pelt', type: 'hide', w: 4, h: 5, price: 4 },
+  wetPelt: { name: 'Pelt, tanning', type: 'hide', w: 4, h: 5, price: 4 },
+  tannedPelt: { name: 'Tanned pelt', type: 'hide', w: 4, h: 5, price: 14 },
+  squirrelTail: { name: 'Squirrel tail', type: 'hide', w: 2, h: 4, price: 2, hangs: true },
+  raccoonTail: { name: 'Raccoon tail', type: 'hide', w: 2, h: 4, price: 3.5, hangs: true },
+  rattle: { name: 'Rattle', type: 'hide', w: 1, h: 3, price: 4.5, hangs: true, sounds: 'rattle' },
+  snakeskin: { name: 'Snakeskin', type: 'hide', w: 1, h: 4, price: 5 },
+  quills: { name: 'Quills', type: 'hide', w: 2, h: 4, price: 0.7 },
+  smallBones: { name: 'Small bones', type: 'scrap', w: 3, h: 3, price: 0.3 },
+  bigBones: { name: 'Big bones', type: 'scrap', w: 3, h: 3, price: 0.6 },
+  boneHandle: { name: 'Bone handle', type: 'spare', w: 1, h: 3, price: 4 },
+  needle: { name: 'Needle', type: 'tool', w: 1, h: 3, price: 0.8 },
+  threadedNeedle: { name: 'Threaded needle', type: 'tool', w: 1, h: 3, price: 2.4 },
+  twine: { name: 'Ball of twine', type: 'spare', w: 2, h: 2, price: 1.2 },
+  glassEye: { name: 'Glass eye', type: 'spare', w: 1, h: 1, price: 3.25 },
+  boneKnife: { name: 'Bone-handled knife', type: 'tool', w: 1, h: 5, price: 24, use: 'cut' },
+  broomHandle: { name: 'Broom handle', type: 'scrap', w: 1, h: 11, price: 0.9 },
+  rustyHubcap: { name: 'Rusty hubcap', type: 'scrap', w: 4, h: 4, price: 2 },
+  shinyHubcap: { name: 'Shiny hubcap', type: 'handmade', w: 4, h: 4, price: 9.5, hangs: true },
+  hubcapStick: {
+    name: 'Hubcap on a stick',
+    type: 'handmade',
+    w: 4,
+    h: 11,
+    shape: STICK,
+    price: 11,
+  },
+  banjo: {
+    name: 'Hubcap banjo',
+    type: 'instrument',
+    w: 4,
+    h: 11,
+    shape: STICK,
+    price: 38,
+    sounds: 'banjo',
+  },
+  rustCritter: { name: 'Rust critter', type: 'handmade', w: 3, h: 4, price: 14, hangs: true },
+  windChime: {
+    name: 'Bone wind chime',
+    type: 'handmade',
+    w: 3,
+    h: 4,
+    price: 8.5,
+    hangs: true,
+    sounds: 'chime',
+  },
+  coonskinCap: { name: 'Coonskin cap', type: 'clothing', w: 4, h: 4, price: 32 },
+  hatband: { name: 'Snakeskin hatband', type: 'clothing', w: 4, h: 1, price: 16 },
+  // One with a hubcap on, and what is left of it. Nobody is carrying that anywhere.
+  carWheel: { name: 'Flat tire', type: 'scrap', w: 6, h: 6, heavy: true },
+  bareWheel: { name: 'Flat tire, bare', type: 'scrap', w: 6, h: 6, heavy: true },
+  // Off the handlebars, and one behind.
+  hooks: {
+    name: 'Hooks',
+    type: 'bike',
+    w: 5,
+    h: 12,
+    slot: 'hooks',
+    fixed: true,
+    grids: places(3, 1, 5, 4),
+  },
+  tanRecipe: { name: 'Recipe: a tanned pelt', type: 'recipe', w: 3, h: 2, price: 1.5 },
+  capRecipe: { name: 'Recipe: a coonskin cap', type: 'recipe', w: 3, h: 2, price: 1.5 },
+  hatbandRecipe: { name: 'Recipe: a hatband', type: 'recipe', w: 3, h: 2, price: 1.5 },
+  knifeRecipe: { name: 'Recipe: a bone knife', type: 'recipe', w: 3, h: 2, price: 1.5 },
+  shineRecipe: { name: 'Recipe: a shiny hubcap', type: 'recipe', w: 3, h: 2, price: 1.5 },
+  banjoRecipe: { name: 'Recipe: a hubcap banjo', type: 'recipe', w: 3, h: 2, price: 1.5 },
+  critterRecipe: { name: 'Recipe: a rust critter', type: 'recipe', w: 3, h: 2, price: 1.5 },
+  chimeRecipe: { name: 'Recipe: a wind chime', type: 'recipe', w: 3, h: 2, price: 1.5 },
+  candleRecipe: { name: 'Recipe: a candle', type: 'recipe', w: 3, h: 2, price: 1.5 },
+  needleRecipe: { name: 'Recipe: a needle', type: 'recipe', w: 3, h: 2, price: 1.5 },
+  jerkyRecipe: { name: 'Recipe: jerky', type: 'recipe', w: 3, h: 2, price: 1.5 },
+  burgooRecipe: { name: 'Recipe: burgoo', type: 'recipe', w: 3, h: 2, price: 1.5 },
 } as const satisfies Record<string, ItemSpec>;
 
 export type ItemKind = keyof typeof ITEM_SPECS;
@@ -542,14 +646,65 @@ export const MADE: Readonly<Partial<Record<ItemKind, Making>>> = {
   // Whatever was put together comes apart again.
   handLure: { by: 'pry', into: 'boneHook', leaves: ['tin'] },
   jarLantern: { by: 'pry', into: 'glassJar', leaves: ['wire'] },
+  hubcapStick: { by: 'pry', into: 'shinyHubcap', leaves: ['broomHandle'] },
+  banjo: { by: 'pry', into: 'hubcapStick', leaves: ['wire'] },
+  rustCritter: { by: 'pry', into: 'sparkPlug', leaves: ['tin'] },
+  windChime: { by: 'pry', into: 'smallBones', leaves: ['teaspoon'] },
+  // Out in the open the meat is left for the buzzards. See `DICED` for keeping it.
+  squirrel: { by: 'cut', into: 'squirrelTail', leaves: ['smallBones'] },
+  raccoon: { by: 'cut', into: 'rawPelt', leaves: ['raccoonTail', 'bigBones'] },
+  skunk: { by: 'cut', into: 'rawPelt' },
+  rattlesnake: { by: 'cut', into: 'snakeskin', leaves: ['rattle'] },
+  porcupine: { by: 'cut', into: 'quills' },
+  smallBones: { by: 'cut', into: 'needle' },
+  quills: { by: 'cut', into: 'needle' },
+  bigBones: { by: 'cut', into: 'boneHandle' },
+  antler: { by: 'cut', into: 'boneHandle' },
+  carWheel: { by: 'turn', into: 'bareWheel', leaves: ['rustyHubcap'] },
+  rustyHubcap: { by: 'pry', into: 'tin' },
 };
 
+export interface Joining {
+  of: readonly [ItemKind, ItemKind];
+  into: ItemKind;
+  /** What holds them together, which the rider has to have on them. It is used up. */
+  with?: 'threadedNeedle' | 'twine' | 'glue';
+}
+
+/** Glue it takes to hold something together, millilitres. */
+export const DAB_ML = 10;
+
 /** Two things that go together to make a third, whichever is put on the other. */
-export const JOINED: ReadonlyArray<{ of: readonly [ItemKind, ItemKind]; into: ItemKind }> = [
+export const JOINED: readonly Joining[] = [
   { of: ['boneHook', 'tin'], into: 'handLure' },
   { of: ['glassJar', 'wire'], into: 'jarLantern' },
   { of: ['trout', 'foil'], into: 'foilTrout' },
+  { of: ['needle', 'twine'], into: 'threadedNeedle' },
+  { of: ['snakeskin', 'threadedNeedle'], into: 'hatband' },
+  { of: ['tannedPelt', 'raccoonTail'], into: 'coonskinCap', with: 'threadedNeedle' },
+  { of: ['boneHandle', 'pocketKnife'], into: 'boneKnife', with: 'glue' },
+  { of: ['shinyHubcap', 'broomHandle'], into: 'hubcapStick' },
+  { of: ['hubcapStick', 'wire'], into: 'banjo' },
+  { of: ['sparkPlug', 'tin'], into: 'rustCritter', with: 'glue' },
+  { of: ['sparkPlug', 'glassEye'], into: 'rustCritter', with: 'glue' },
+  { of: ['smallBones', 'teaspoon'], into: 'windChime', with: 'twine' },
 ];
+
+/** What becomes of a thing put in enough of something, which it uses up. */
+export interface Dipping {
+  in: SubstanceId;
+  ml: number;
+  into: ItemKind;
+  /** It takes tea this strong. */
+  strength?: number;
+  /** It spoils without a pinch of this. */
+  pinch?: SubstanceId;
+}
+export const DIPPED: Readonly<Partial<Record<ItemKind, Dipping>>> = {
+  rawPelt: { in: 'water', ml: 300, into: 'wetPelt', strength: 1.5, pinch: 'salt' },
+  rustyHubcap: { in: 'sand', ml: 100, into: 'shinyHubcap' },
+  twine: { in: 'tallow', ml: 100, into: 'candle' },
+};
 
 interface Written {
   /** The way whoever wrote it talks. */
@@ -667,19 +822,95 @@ export const WRITTEN: Readonly<Partial<Record<ItemKind, Written>>> = {
     plain: 'Beans, in an open can. On the engine.',
     from: ['canOpener', 'beans', 'engine'],
   },
+  tanRecipe: {
+    note: 'Tea’ll do for bark. Make it black as sin, spoon of salt or it’ll go off, and put your hide in. Tomorrow it’s leather.',
+    plain: 'A raw pelt in 300 ml of strong tea, with a teaspoon of salt. A day.',
+    from: ['rawPelt', 'teaTin', 'saltBox'],
+    into: 'tannedPelt',
+  },
+  capRecipe: {
+    note: 'One good hide, one coon’s tail, one threaded needle. Tail goes at the BACK, Earl.',
+    plain: 'A tanned pelt and a raccoon tail, with a threaded needle on you.',
+    from: ['tannedPelt', 'raccoonTail', 'threadedNeedle'],
+    into: 'coonskinCap',
+  },
+  hatbandRecipe: {
+    note: 'Snake’s done with it. Run a needle and thread down the skin and it’ll go round any hat.',
+    plain: 'A snakeskin and a threaded needle.',
+    from: ['snakeskin', 'threadedNeedle'],
+    into: 'hatband',
+  },
+  knifeRecipe: {
+    note: 'Whittle you a handle off a big bone or a horn. Dab of glue. Then it’s a knife your granddad would’ve stole.',
+    plain: 'A bone handle and a pocket knife, with a little glue on you.',
+    from: ['boneHandle', 'pocketKnife', 'glueBottle'],
+    into: 'boneKnife',
+  },
+  shineRecipe: {
+    note: 'Don’t buy polish. Rub her down with sand till you can see who’s asking.',
+    plain: 'A rusty hubcap, rubbed with 100 ml of sand.',
+    from: ['rustyHubcap', 'sandbag'],
+    into: 'shinyHubcap',
+  },
+  banjoRecipe: {
+    note: 'Shined-up hubcap, a broom that’s lost its broom, copper wire. Tune it till the dog leaves.',
+    plain: 'A shiny hubcap and a broom handle, then copper wire.',
+    from: ['shinyHubcap', 'broomHandle', 'wire'],
+    into: 'banjo',
+  },
+  critterRecipe: {
+    note: 'Dead spark plug. Tin for legs, or a glass eye to look at you with. Glue. Name it.',
+    plain: 'A spark plug with a scrap of tin or a glass eye, and a little glue on you.',
+    from: ['sparkPlug', 'tin', 'glueBottle'],
+    into: 'rustCritter',
+  },
+  chimeRecipe: {
+    note: 'Little bones and a spoon on some twine. Hang it where it’ll get shook. Keeps salesmen off.',
+    plain: 'Small bones and a teaspoon, with a ball of twine on you.',
+    from: ['smallBones', 'teaspoon', 'twine'],
+    into: 'windChime',
+  },
+  candleRecipe: {
+    note: 'Render your fat on the motor till it runs clear. Dip some twine. Let there be light, and a smell.',
+    plain: 'Fat, melted down on the engine. Twine, dipped in 100 ml of it.',
+    from: ['twine', 'engine'],
+    into: 'candle',
+  },
+  needleRecipe: {
+    note: 'A quill’s half a needle already. A small bone’ll do. Knife first, then twine through the eye.',
+    plain: 'Quills or small bones, whittled to a needle, and a ball of twine.',
+    from: ['quills', 'twine'],
+    into: 'threadedNeedle',
+  },
+  jerkyRecipe: {
+    note: 'Five of critter to one of salt, on the motor till it fights back. Don’t say which critter.',
+    plain: 'Five parts meat to one of salt. On the engine.',
+    from: ['squirrel', 'saltBox', 'engine'],
+  },
+  burgooRecipe: {
+    note: 'Critter, maters, corn, branch water. Same of each. If it had a name, don’t tell the company.',
+    plain: 'Meat, diced tomato, corn and water, the same of each. On the engine.',
+    from: ['raccoon', 'tomato', 'corn', 'engine'],
+  },
   tinStar: { note: '“Deputy.” The pin is bent and the name has worn off.', from: [] },
 };
 
 /** What goes into a container in pieces, for a rider with a knife, and what is left over. */
 export const DICED: Readonly<
-  Partial<Record<ItemKind, { fill: Fill; leaves?: ItemKind; whole?: true }>>
+  Partial<Record<ItemKind, { fill: Fill; leaves?: readonly ItemKind[]; whole?: true }>>
 > = {
   tomato: { fill: { tomato: 150 } },
-  apple: { fill: { apple: 160 }, leaves: 'core' },
+  apple: { fill: { apple: 160 }, leaves: ['core'] },
   core: { fill: { appleSeeds: 5 } },
-  trout: { fill: { fish: 400 }, leaves: 'bones' },
-  corn: { fill: { kernels: 120 }, leaves: 'cob' },
+  trout: { fill: { fish: 400 }, leaves: ['bones'] },
+  corn: { fill: { kernels: 120 }, leaves: ['cob'] },
   cucumber: { fill: { cucumberSlices: 150 } },
+  squirrel: { fill: { meat: 120 }, leaves: ['squirrelTail', 'smallBones'] },
+  raccoon: { fill: { meat: 300, fat: 100 }, leaves: ['rawPelt', 'raccoonTail', 'bigBones'] },
+  rattlesnake: { fill: { meat: 150 }, leaves: ['snakeskin', 'rattle'] },
+  porcupine: { fill: { meat: 250 }, leaves: ['quills'] },
+  // Nobody has ever wanted the rest of it.
+  skunk: { fill: { musk: 30 }, leaves: ['rawPelt'] },
   // Goes in as it is.
   egg: { fill: { eggs: 50 }, whole: true },
 };
@@ -706,6 +937,18 @@ export const TEACHES: Readonly<Partial<Record<ItemKind | SubstanceId, ItemKind>>
   saltFish: 'saltFishRecipe',
   foilSupper: 'foilRecipe',
   hotBeans: 'beansRecipe',
+  tannedPelt: 'tanRecipe',
+  coonskinCap: 'capRecipe',
+  hatband: 'hatbandRecipe',
+  boneKnife: 'knifeRecipe',
+  shinyHubcap: 'shineRecipe',
+  banjo: 'banjoRecipe',
+  rustCritter: 'critterRecipe',
+  windChime: 'chimeRecipe',
+  candle: 'candleRecipe',
+  threadedNeedle: 'needleRecipe',
+  jerky: 'jerkyRecipe',
+  burgoo: 'burgooRecipe',
 };
 
 /** From `pnpm item-art`. `bare` is the money clip with nothing in it, or a lantern with no candle. */
@@ -722,6 +965,7 @@ export function itemMargin(kind: ItemKind): number {
 export const STARTING_ITEMS: readonly ItemKind[] = [
   'gasTank',
   'engine',
+  'hooks',
   'wallet',
   'pocketKnife',
   'lighter',
@@ -737,6 +981,11 @@ export const STARTING_ITEMS: readonly ItemKind[] = [
 ];
 
 /** Ground, shelves and counters: they hold things, but nobody carries them. */
+/** Part of the bike that things are put on for a reason: always in reach, and never filled by itself. */
+export function isRack(kind: ItemKind): boolean {
+  return kind === 'engine' || kind === 'hooks';
+}
+
 export function isPlace(kind: ItemKind): boolean {
   return ITEMS[kind].type === 'place';
 }

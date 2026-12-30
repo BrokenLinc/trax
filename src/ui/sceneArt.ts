@@ -1,5 +1,6 @@
 import type { ShopKind } from '../inventory/trade.ts';
-import { isWreck, type BuildingDesign } from '../world/buildings.ts';
+import { isWreck } from '../world/buildings.ts';
+import type { PoiKind } from '../world/pointsOfInterest.ts';
 import type { SceneKind } from './scenes.ts';
 
 /** CSS pixels to one of a stand-in's. */
@@ -25,6 +26,9 @@ const PAINTED: ReadonlySet<string> = new Set([
   'produce-front',
   'junk-counter',
   'junk-front',
+  'taxidermy-counter',
+  'taxidermy-front',
+  'roadkill-search',
   'shack-porch',
   'shack-porch-open',
   'shack-front',
@@ -34,6 +38,7 @@ const PAINTED: ReadonlySet<string> = new Set([
   'bait-keeper',
   'produce-keeper',
   'junk-keeper',
+  'taxidermy-keeper',
   'codger-0',
   'codger-0-blanket',
   'codger-0-pipe',
@@ -166,6 +171,12 @@ const LOOKS: Readonly<Record<ShopKind, Look>> = {
     trim: '#b79a6a',
     counter: '#5a4632',
     goods: ['#7aa0a0', '#c9a24a', '#a8584a', '#8d8a9c'],
+  },
+  taxidermy: {
+    wall: '#3f5a48',
+    trim: '#8a6238',
+    counter: '#5b3d26',
+    goods: ['#8a6a4a', '#d8ccae', '#5f5148'],
   },
 };
 
@@ -429,7 +440,7 @@ function dimMiddle(c: Ctx, w: number, h: number): void {
 
 /** A stand-in for the painted picture of a place, `w` by `h` of its pixels. */
 export function paintBackdrop(
-  place: BuildingDesign,
+  place: PoiKind,
   scene: SceneKind,
   light: SceneLight,
   w: number,
@@ -444,7 +455,7 @@ export function paintBackdrop(
   else if (scene === 'porch') porch(c, w, h, light, home);
   else if (scene === 'back') backRoom(c, w, h, light);
   else if (scene === 'counter') shopInside(c, w, h, LOOKS[place as ShopKind], light);
-  else if (isWreck(place)) wreckField(c, w, h, light, place === 'burntCar');
+  else if (isWreck(place) || place === 'roadkill') wreckField(c, w, h, light, place === 'burntCar');
   else ruinInside(c, w, h, light);
   if (scene === 'pump' || scene === 'porch') return canvas;
   dimMiddle(c, w, h);
@@ -464,6 +475,7 @@ const LAMPS: Readonly<Record<string, readonly Lamp[]>> = {
   'bait-counter': HANGING,
   'produce-counter': HANGING,
   'junk-counter': HANGING,
+  'taxidermy-counter': HANGING,
   // The workshop, and the globe on top of the pump.
   'garage-pump': [
     { x: 0.21, y: 0.52, reach: 0.62 },
@@ -487,11 +499,7 @@ export interface PaintedParts {
   lantern?: string;
 }
 
-export function paintedParts(
-  place: BuildingDesign,
-  scene: SceneKind,
-  home?: Home,
-): PaintedParts | null {
+export function paintedParts(place: PoiKind, scene: SceneKind, home?: Home): PaintedParts | null {
   const name = `${place}-${scene}`;
   const back = (home?.who && paintedUrl(`${name}-open`)) || paintedUrl(name);
   if (!back) return null;
@@ -543,7 +551,7 @@ function lampRoom(c: Ctx, x: number, y: number, size: number): void {
  * clear where the sky is, or the glass of a house.
  */
 export function lightPainted(
-  place: BuildingDesign,
+  place: PoiKind,
   scene: SceneKind,
   { back: img, yard, lantern }: Loaded,
   light: SceneLight,
@@ -717,6 +725,14 @@ const PEOPLE: Readonly<Record<ShopKind, Person>> = {
     head: 'brim',
     beard: true,
     glasses: true,
+  },
+  taxidermy: {
+    skin: '#dcae8a',
+    hair: '#8d8a86',
+    shirt: '#d8ccae',
+    over: '#2f2d2c',
+    hat: '#2f2d2c',
+    head: 'brim',
   },
 };
 

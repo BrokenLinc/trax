@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 
+import { ITEMS, itemUrl, type ItemKind } from '../inventory/items.ts';
 import { PLATE_TEXT, paintPlate } from './licensePlate.ts';
 import { loadColorTexture } from './loadTexture.ts';
 import {
@@ -13,6 +14,18 @@ import {
   type RiderGear,
 } from './riderGear.ts';
 import { RiderMotion, paintHair, paintTread, tyreLight, type Pixels } from './riderMotion.ts';
+
+/** Where things hang on the picture: off each end of the bars, and under the plate. In pixels. */
+const HOOKS = [
+  { x: 8, y: 49 },
+  { x: 33, y: 83 },
+  { x: 58, y: 49 },
+] as const;
+/** Pixels to one of an item's squares. */
+const HUNG_PX = 4;
+/** How far the foot of a hanging thing goes, in pixels: on a rough road, and in a turn. */
+const SWING = { shake: 1.6, lean: 14 } as const;
+const SWING_RATE = 9;
 
 /**
  * The rider and their gear, flattened into one texture, so the layers can't
@@ -32,6 +45,12 @@ export class RiderTexture {
   private frame: ImageData | null = null;
   private light = new Float32Array(0);
   private gear: RiderGear = { ...NO_GEAR };
+
+  /** What is on each hook, drawn small, or null. */
+  private hung: Array<ImageData | null> = [];
+  private hungKey = '';
+  private swing = 0;
+  private swung = 0;
 
   constructor() {
     const ctx = this.canvas.getContext('2d', { willReadFrequently: true });
@@ -63,9 +82,35 @@ export class RiderTexture {
     this.stack();
   }
 
-  /** Move the hair and the wheel on. `speed` in rows/s. */
-  animate(dt: number, speed: number, rowSpacing: number): void {
-    if (this.motion.step(dt, speed, rowSpacing)) this.paint();
+  /** Hang things off the bike: left, behind and right. */
+  setHung(kinds: ReadonlyArray<ItemKind | null>): void {
+    const key = kinds.join();
+    if (key === this.hungKey) return;
+    this.hungKey = key;
+    this.hung = kinds.map(() => null);
+    kinds.forEach((kind, i) => {
+      if (!kind) return;
+      const image = new Image();
+      image.onload = () => {
+        if (this.hungKey !== key) return;
+        this.hung[i] = shrink(image, ITEMS[kind].w * HUNG_PX, ITEMS[kind].h * HUNG_PX);
+        this.paint();
+      };
+      image.onerror = () =>
+        console.warn(`[rider] ${image.src} would not load, so nothing hangs there`);
+      image.src = itemUrl(kind);
+    });
+    this.paint();
+  }
+
+  /** Move the hair, the wheel and whatever is hung on. `speed` in rows/s, `lean` in radians. */
+  animate(dt: number, speed: number, rowSpacing: number, lean = 0): void {
+    this.swing += dt * SWING_RATE * Math.min(1, Math.abs(speed) / 4);
+    const rough = Math.min(1, Math.abs(speed) / 8);
+    const swung = Math.round(Math.sin(this.swing) * SWING.shake * rough - lean * SWING.lean);
+    const moved = swung !== this.swung && this.hung.some((h) => h !== null);
+    this.swung = swung;
+    if (this.motion.step(dt, speed, rowSpacing) || moved) this.paint();
   }
 
   /** Width over height, or null until the rider has loaded. */
@@ -123,7 +168,44 @@ export class RiderTexture {
     if (this.hairPixels) {
       paintHair(frame, this.hairPixels, hair ? motion.hair : null, hairStrength);
     }
+    this.hung.forEach((thing, i) => {
+      const hook = HOOKS[i];
+      if (thing && hook) hang(frame, thing, hook, this.swung);
+    });
     this.ctx.putImageData(frame, 0, 0);
     this.texture.needsUpdate = true;
+  }
+}
+
+/** A picture drawn down to so many pixels, with hard edges. */
+function shrink(image: HTMLImageElement, w: number, h: number): ImageData | null {
+  const canvas = document.createElement('canvas');
+  [canvas.width, canvas.height] = [w, h];
+  const c = canvas.getContext('2d');
+  if (!c) return null;
+  c.imageSmoothingQuality = 'high';
+  c.drawImage(image, 0, 0, w, h);
+  const small = c.getImageData(0, 0, w, h);
+  for (let p = 3; p < small.data.length; p += 4)
+    small.data[p] = (small.data[p] ?? 0) > 100 ? 255 : 0;
+  return small;
+}
+
+/** Lay a thing over the frame from a hook down, its foot `swung` pixels to one side. */
+export function hang(
+  frame: Pixels,
+  thing: Pixels,
+  at: { x: number; y: number },
+  swung: number,
+): void {
+  for (let y = 0; y < thing.height; y++) {
+    const shift = Math.round((swung * y) / thing.height);
+    for (let x = 0; x < thing.width; x++) {
+      const from = (y * thing.width + x) * 4;
+      const [tx, ty] = [at.x - (thing.width >> 1) + x + shift, at.y + y];
+      if (!thing.data[from + 3] || tx < 0 || tx >= frame.width || ty >= frame.height) continue;
+      const to = (ty * frame.width + tx) * 4;
+      for (let i = 0; i < 4; i++) frame.data[to + i] = thing.data[from + i] ?? 0;
+    }
   }
 }

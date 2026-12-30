@@ -1,6 +1,7 @@
 import { createRng, deriveSeed } from './rng.ts';
 import type { SceneryHeight } from './scenery.ts';
 import { MODE7_DEFAULTS } from '../mode7Defaults.ts';
+import type { PoiKind } from './pointsOfInterest.ts';
 
 /**
  * Roadside buildings. Every building is described in road-local terms
@@ -21,6 +22,7 @@ export const BUILDING_DESIGNS = [
   'produce',
   'garage',
   'junk',
+  'taxidermy',
   'ruin',
   'rustedCar',
   'burntCar',
@@ -51,6 +53,7 @@ export const BUILDING_SHAPES: Record<BuildingDesign, BuildingShape> = {
   produce: { lengthM: 7, depthM: 4.5, wallM: 2.7, ridgeM: 1.3, overhangM: 0.4, yardM: 1.4 },
   garage: { lengthM: 9, depthM: 6.5, wallM: 3.5, ridgeM: 1.3, overhangM: 0.3, yardM: 3 },
   junk: { lengthM: 8, depthM: 5.5, wallM: 3, ridgeM: 1.5, overhangM: 0.4, yardM: 1.4 },
+  taxidermy: { lengthM: 7.5, depthM: 5, wallM: 2.9, ridgeM: 1.8, overhangM: 0.4, yardM: 0.9 },
   // Fallen in on itself: low walls and a sagging roof.
   ruin: { lengthM: 6.5, depthM: 5, wallM: 2.6, ridgeM: 1.3, overhangM: 0.4, yardM: 0 },
   // Sedans: the flank stands in for the wall and the cabin for the roof.
@@ -156,6 +159,14 @@ export const FACADES: Record<BuildingDesign, Facade> = {
     lampUpM: 2.35,
     openings: [opening('window', 0.8, 1.1, 1.4, 0.9), opening('bay', 5, 0, 2.4, 2.4)],
   },
+  taxidermy: {
+    doorAlongM: 3.3,
+    doorWidthM: 0.9375,
+    doorHeightM: 2.1,
+    lampAlongM: 4.7,
+    lampUpM: 2.3,
+    openings: [opening('window', 0.8, 1.05, 1.6, 1), opening('window', 5.2, 1.05, 1.6, 1)],
+  },
   ruin: {
     doorAlongM: 2.75,
     doorWidthM: 0.9375,
@@ -170,17 +181,17 @@ export const FACADES: Record<BuildingDesign, Facade> = {
 };
 
 /** Places with a pump out front that works. */
-export function hasPumps(design: BuildingDesign): boolean {
+export function hasPumps(design: PoiKind): boolean {
   return design === 'garage';
 }
 
 /** Places with nobody left in them: no light, no sign, and things to be found. */
-export function isAbandoned(design: BuildingDesign): boolean {
+export function isAbandoned(design: PoiKind): boolean {
   return design === 'ruin' || isWreck(design);
 }
 
 /** Broken down cars, which are not built like the rest. */
-export function isWreck(design: BuildingDesign): design is WreckDesign {
+export function isWreck(design: PoiKind): design is WreckDesign {
   return design === 'rustedCar' || design === 'burntCar';
 }
 

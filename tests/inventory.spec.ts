@@ -259,7 +259,8 @@ describe('items', () => {
         .raw()
         .toBuffer({ resolveWithObject: true });
       expect([info.width, info.height]).toEqual([ITEMS[kind].w * ITEM_PX, ITEMS[kind].h * ITEM_PX]);
-      const margin = itemMargin(kind);
+      // The hooks are drawn to hang from the top edge, with room for what goes on them.
+      const margin = kind === 'hooks' ? 0 : itemMargin(kind);
       let drawn = 0;
       for (let p = 0; p < info.width * info.height; p++) {
         if (!data[p * 4 + 3]) continue;
@@ -273,7 +274,7 @@ describe('items', () => {
         const { shape } = ITEMS[kind];
         if (shape) expect(shape[Math.floor(y / ITEM_PX)]?.[Math.floor(x / ITEM_PX)]).toBe('#');
       }
-      expect(drawn).toBeGreaterThan(info.width * info.height * 0.18);
+      expect(drawn).toBeGreaterThan(info.width * info.height * (kind === 'hooks' ? 0.02 : 0.18));
     },
   );
 
@@ -698,14 +699,15 @@ describe('a knife', () => {
   it('makes things worth more than what they are made of', () => {
     for (const [kind, { by, into }] of Object.entries(MADE) as Array<[ItemKind, Making]>) {
       // Taking things apart is for the parts, not the money.
-      if (by === 'pry') continue;
+      if (by === 'pry' || by === 'turn') continue;
       const made = worth({ kind: into, fill: ITEMS[into].found ?? null });
       expect(made, into).toBeGreaterThan(worth({ kind, fill: null }));
     }
     for (const [kind, { fill, leaves }] of Object.entries(DICED) as Array<
-      [ItemKind, { fill: Fill; leaves?: ItemKind }]
+      [ItemKind, { fill: Fill; leaves?: readonly ItemKind[] }]
     >) {
-      const made = fillWorth(fill) + (leaves ? worth({ kind: leaves, fill: null }) : 0);
+      const made =
+        fillWorth(fill) + (leaves ?? []).reduce((n, kind) => n + worth({ kind, fill: null }), 0);
       expect(made, kind).toBeGreaterThan(worth({ kind, fill: null }));
     }
   });
@@ -1236,8 +1238,10 @@ describe('dragging', () => {
   });
 
   it('fits the row in every common window, and breaks it in two in narrow ones', () => {
-    // The tank is its gauge, and the rest are parts of a scene over the row.
-    const inRow = SLOTS.filter((s) => !['tank', 'floor', 'shelf', 'counter'].includes(s.id));
+    // The tank is its gauge, the engine is under the seat, and the rest are parts of a scene over the row.
+    const inRow = SLOTS.filter(
+      (s) => !['tank', 'engine', 'floor', 'shelf', 'counter'].includes(s.id),
+    );
     const width = inRow.reduce((n, s) => n + s.w, 0);
     for (const [w, h] of [
       [1280, 720],

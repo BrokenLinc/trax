@@ -110,7 +110,7 @@ interface LiveSprite {
   inst: SceneryInstance;
 }
 
-function configureCutout(tex: THREE.Texture): void {
+export function configureCutout(tex: THREE.Texture): void {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.magFilter = THREE.NearestFilter;
   tex.minFilter = THREE.NearestFilter;
@@ -130,7 +130,7 @@ function fallbackWhite(): THREE.Texture {
   return placeholder;
 }
 
-function cutoutMaterial(map: THREE.Texture, tint: number): THREE.MeshLambertMaterial {
+export function cutoutMaterial(map: THREE.Texture, tint: number): THREE.MeshLambertMaterial {
   return new THREE.MeshLambertMaterial({
     map,
     alphaTest: 0.58,

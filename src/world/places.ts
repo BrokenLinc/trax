@@ -240,6 +240,28 @@ const KITS: Record<BuildingDesign, PlaceKit> = {
     gable: ['scrap', 'washer', 'bicycle', 'tires', 'wagonWheel', 'rowboat', 'drums', 'freezer'],
     front: ['washer', 'tires', 'milkCrates', 'wagonWheel', 'drums'],
   },
+  taxidermy: {
+    walls: ['boards', 'shingle', 'clapboard'],
+    palettes: [
+      { wall: GREEN, trim: CREAM, door: BARN },
+      { wall: BROWN, trim: MUSTARD, door: GREEN },
+      { wall: DARK, trim: CREAM, door: RED },
+      { wall: SAGE, trim: DARK, door: BROWN },
+    ],
+    roofs: ['shingle', 'tin'],
+    names: [
+      ["AMOS'", 'STILL', 'LIFELIKE', "VERN'S", 'FOREVER', 'GLASS EYE', 'OLD BUCK'],
+      ['TAXIDERMY', 'MOUNTS', 'STUFFERS', 'TROPHIES'],
+    ],
+    roofSigns: ['MOUNTS', 'STUFFED', 'TROPHIES'],
+    roofSignChance: 0.6,
+    wear: [0.4, 0.8],
+    patches: 2,
+    boardedChance: 0.1,
+    awningChance: 0.2,
+    gable: ['firewood', 'freezer', 'wagonWheel', 'tools', 'doghouse', 'drums'],
+    front: ['bench', 'freezer', 'milkCrates', 'trashCan'],
+  },
   ruin: {
     walls: ['boards', 'boards', 'clapboard'],
     palettes: [

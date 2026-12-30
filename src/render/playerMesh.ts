@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 
+import type { ItemKind } from '../inventory/items.ts';
+
 import type { World } from '../world/world.ts';
 import { PLATE_TEXT, PlateOnGrid } from './licensePlate.ts';
 import { latticeBilinearY, signedColFromWorldX } from './meshLattice.ts';
@@ -161,13 +163,18 @@ export class PlayerMesh {
     this.rider.setGear(gear);
   }
 
+  /** Hang things off the bike: left, behind and right. */
+  setHung(kinds: ReadonlyArray<ItemKind | null>): void {
+    this.rider.setHung(kinds);
+  }
+
   getMotion(): RiderMotionParams {
     return this.rider.motion.params;
   }
 
   /** Hair and rear wheel. `speed` in rows/s; the wheel free-wheels in the air. */
   animate(dt: number, speed: number, rowSpacing: number): void {
-    this.rider.animate(dt, speed, rowSpacing);
+    this.rider.animate(dt, speed, rowSpacing, this.lean);
     this.lean += (this.leanTarget - this.lean) * (1 - Math.exp(-Math.max(0, dt) * LEAN_RATE));
   }
 

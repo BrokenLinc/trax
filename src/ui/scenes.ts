@@ -1,11 +1,13 @@
 import { isShop } from '../inventory/trade.ts';
-import { hasPumps, isAbandoned, type BuildingDesign } from '../world/buildings.ts';
+import { hasPumps, isAbandoned } from '../world/buildings.ts';
+import type { PoiKind } from '../world/pointsOfInterest.ts';
 
 /** A part of a place to stand in. */
 export type SceneKind = 'counter' | 'pump' | 'search' | 'back' | 'porch';
 
 /** Every scene of a place, left to right. The first is where the rider walks in. */
-export function scenesAt(place: BuildingDesign): readonly SceneKind[] {
+export function scenesAt(place: PoiKind): readonly SceneKind[] {
+  if (place === 'roadkill') return ['search'];
   if (place === 'ruin') return ['search', 'back'];
   if (isAbandoned(place)) return ['search'];
   if (!isShop(place)) return ['porch'];
@@ -21,7 +23,7 @@ export const SCENE_NAMES: Readonly<Record<SceneKind, string>> = {
 };
 
 /** What whoever minds the place says, or what there is to see where nobody does. */
-export const GREETINGS: Readonly<Record<BuildingDesign, string>> = {
+export const GREETINGS: Readonly<Record<PoiKind, string>> = {
   shack: 'The door is shut.',
   ruin: 'Boarded up and long empty. Whoever left did not take everything.',
   rustedCar: 'It has not moved in years. The windows are out and a wheel is gone.',
@@ -31,7 +33,13 @@ export const GREETINGS: Readonly<Record<BuildingDesign, string>> = {
   produce: 'Picked this week. I’ll pay extra for anything handmade, or a warm blanket.',
   garage: 'Pump out front still runs. Haven’t eaten all day, so I’ll pay extra for food.',
   junk: 'Everything’s for sale. I’ll pay extra for handmade things.',
+  taxidermy: 'Mind the bobcat. I’ll pay extra for anything the road has finished with.',
+  roadkill: 'Whatever hit it did not stop. Nobody is coming back for it.',
 };
+/** Said by a shopkeeper downwind of a skunk. */
+export const REEKS = 'Lord, what is that SMELL? Prices just went up. Leave it outside.';
+/** And by the one who would like it stuffed. */
+export const SMELLS_GOOD = 'Is that skunk? Fresh, too. Well, don’t be shy, put it on the counter.';
 export const THANKS = 'Pleasure doing business.';
 export const HANDED_BACK = 'Pleasure doing business. Keep the rest, I’ve no use for it.';
 export const LOCKED = 'Locked. Somebody must have the key.';

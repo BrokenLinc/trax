@@ -1,5 +1,5 @@
 import { isShop } from '../inventory/trade.ts';
-import type { BuildingDesign } from '../world/buildings.ts';
+import type { PoiKind } from '../world/pointsOfInterest.ts';
 import { FRAME, bezel } from './frame.ts';
 import {
   PAINTED_PX,
@@ -46,7 +46,7 @@ const OVER_BAGS = 1.09;
 export const SCENE_CHROME = (RIM + PAD) * 2;
 
 export interface SceneView {
-  place: BuildingDesign;
+  place: PoiKind;
   name: string;
   scene: SceneKind;
   light: SceneLight;

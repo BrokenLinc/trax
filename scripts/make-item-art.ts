@@ -84,6 +84,54 @@ const SHEETS: readonly Sheet[] = [
     items: ['foilTrout', 'foilSupper', 'tornCan', 'recipeBook', 'burntLump'],
     tilt: { foilTrout: 25, foilSupper: 23 },
   },
+  {
+    src: 'items-roadkill-raw.png',
+    cols: 3,
+    items: ['squirrel', 'raccoon', 'skunk', 'rattlesnake', 'porcupine', 'antler'],
+  },
+  {
+    src: 'items-hides-raw.png',
+    cols: 4,
+    items: [
+      'rawPelt',
+      'tannedPelt',
+      'squirrelTail',
+      'raccoonTail',
+      'rattle',
+      'snakeskin',
+      'quills',
+      'smallBones',
+    ],
+  },
+  {
+    src: 'items-bonework-raw.png',
+    cols: 4,
+    items: [
+      'bigBones',
+      'boneHandle',
+      'needle',
+      'threadedNeedle',
+      'twine',
+      'glassEye',
+      'boneKnife',
+      'broomHandle',
+    ],
+  },
+  { src: 'items-wheels-raw.png', cols: 2, rows: 1, items: ['carWheel', 'bareWheel'] },
+  {
+    src: 'items-junk-raw.png',
+    cols: 4,
+    items: [
+      'rustyHubcap',
+      'shinyHubcap',
+      'hubcapStick',
+      'banjo',
+      'rustCritter',
+      'windChime',
+      'coonskinCap',
+      'hatband',
+    ],
+  },
   { src: 'items-engine-raw.png', cols: 1, items: ['bedroll', 'engine'] },
   { src: 'items-tank-raw.png', cols: 1, rows: 1, items: ['gasTank'] },
   {
@@ -314,6 +362,30 @@ async function tieLure(): Promise<void> {
     .toFile(sprite('handLure'));
 }
 
+/** Dark and dripping, on its way to being leather. */
+async function soakPelt(): Promise<void> {
+  await sharp(sprite('rawPelt'))
+    .modulate({ brightness: 0.62, saturation: 1.3 })
+    .tint('#a8764a')
+    .toFile(sprite('wetPelt'));
+}
+
+/** Three bent nails, one over each of the squares things hang in. */
+async function bendHooks(): Promise<void> {
+  const { w, h } = ITEMS.hooks;
+  const [wide, tall] = [w * ITEM_PX, h * ITEM_PX];
+  const each = tall / 3;
+  const hook = (color: string, width: number): string =>
+    [0, 1, 2]
+      .map(
+        (i) =>
+          `<path transform="translate(${wide / 2} ${i * each})" d="M0 0V22C0 34 -14 34 -14 24" fill="none" stroke="${color}" stroke-width="${width}"/>`,
+      )
+      .join('');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${wide}" height="${tall}" shape-rendering="crispEdges">${hook('#1d1511', 8)}${hook('#a9a49a', 4)}</svg>`;
+  await sharp(Buffer.from(svg)).png().toFile(sprite('hooks'));
+}
+
 /** Index cards with a drawing in pencil, by what they tell of. */
 const DOODLES: Partial<Record<ItemKind, string>> = {
   lureRecipe:
@@ -418,7 +490,16 @@ async function cutStar(): Promise<void> {
 const MIRRORED: Partial<Record<ItemKind, ItemKind>> = { saddlebagRight: 'saddlebagLeft' };
 
 /** Hooks and wires that would be lost at the usual cut. */
-const WIRY: ReadonlySet<ItemKind> = new Set<ItemKind>(['lure', 'sparkPlug', 'bones', 'boneHook']);
+const WIRY: ReadonlySet<ItemKind> = new Set<ItemKind>([
+  'lure',
+  'sparkPlug',
+  'bones',
+  'boneHook',
+  'needle',
+  'threadedNeedle',
+  'windChime',
+  'quills',
+]);
 
 async function cut(
   { src, cols, rows = 2, tilt }: Sheet,
@@ -482,6 +563,8 @@ async function main(): Promise<void> {
   await carvePumpkin();
   await wireJar();
   await tieLure();
+  await soakPelt();
+  await bendHooks();
   await writeCards();
   await writeScraps();
   await cutStar();

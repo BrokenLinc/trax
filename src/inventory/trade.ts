@@ -1,4 +1,5 @@
 import type { BuildingDesign } from '../world/buildings.ts';
+import type { PoiKind } from '../world/pointsOfInterest.ts';
 import { createRng, deriveSeed } from '../world/rng.ts';
 import type { InventoryItem, Loot } from './inventory.ts';
 import { ITEMS, ITEM_KINDS, type ItemKind, type ItemType } from './items.ts';
@@ -14,7 +15,10 @@ import {
   type SubstanceId,
 } from './substances.ts';
 
-export type ShopKind = Extract<BuildingDesign, 'diner' | 'bait' | 'produce' | 'garage' | 'junk'>;
+export type ShopKind = Extract<
+  BuildingDesign,
+  'diner' | 'bait' | 'produce' | 'garage' | 'junk' | 'taxidermy'
+>;
 
 /** Things a shop has a use for. `food` stands for everything fit to eat or drink. */
 interface Taste {
@@ -39,6 +43,9 @@ export const SCRAPS = ITEM_KINDS.filter((k) => ITEMS[k].type === 'recipe' && ITE
 
 /** A jar with room left in it to slosh. */
 const CREAM: Fill = { cream: 350 };
+
+/** Carries further, and puts off more, than anything in the back. */
+const REEK_MARKUP = 0.25;
 
 const SHOPS: Readonly<Record<ShopKind, ShopSpec>> = {
   diner: {
@@ -84,12 +91,13 @@ const SHOPS: Readonly<Record<ShopKind, ShopSpec>> = {
       ['flashlight', 3, 1],
       ['battery', 5, 3],
       ['lighter', 3, 1],
+      ['twine', 5, 2],
     ],
     buys: { types: ['tackle'], kinds: ['beans', 'waterBottle'] },
     needs: {
       types: ['tool'],
       kinds: ['gasCan', 'handLure'],
-      contents: ['gasoline', 'pickledEggs', 'saltFish', 'coffee'],
+      contents: ['gasoline', 'pickledEggs', 'saltFish', 'coffee', 'jerky', 'musk'],
     },
     till: [25, 80],
   },
@@ -132,6 +140,7 @@ const SHOPS: Readonly<Record<ShopKind, ShopSpec>> = {
       ['flashlight', 3, 1],
       ['glueBottle', 3, 1],
       ['roadMap', 3, 1],
+      ['twine', 4, 2],
     ],
     buys: {
       types: ['spare', 'battery', 'scrap'],
@@ -160,7 +169,9 @@ const SHOPS: Readonly<Record<ShopKind, ShopSpec>> = {
       ['roadMap', 3, 1],
       ['wallet', 2, 1],
       ['gallonJug', 3, 1],
-      ...SCRAPS.map((kind) => [kind, 0.2, 1] as const),
+      ['broomHandle', 4, 1],
+      ['rustyHubcap', 3, 2],
+      ...SCRAPS.map((kind) => [kind, 0.12, 1] as const),
     ],
     // Anything with a price that won't go off.
     buys: {
@@ -178,8 +189,28 @@ const SHOPS: Readonly<Record<ShopKind, ShopSpec>> = {
       ],
       contents: ['gasoline', 'glue', 'sand'],
     },
-    needs: { types: ['handmade'] },
+    needs: { types: ['handmade', 'instrument'], kinds: ['hatband', 'coonskinCap'] },
     till: [40, 130],
+  },
+  taxidermy: {
+    sells: [
+      ['glassEye', 9, 6],
+      ['needle', 6, 2],
+      ['twine', 6, 2],
+      ['saltBox', 5, 1],
+      ['antler', 4, 1],
+      ['boneHandle', 3, 1],
+      ['glueBottle', 4, 1],
+      ['teaTin', 4, 1],
+      ['squirrelTail', 3, 2],
+    ],
+    buys: {
+      types: ['hide'],
+      kinds: ['trout', 'bones', 'smallBones', 'bigBones', 'sandbag'],
+      contents: ['salt', 'glue', 'sand', 'fat', 'tallow'],
+    },
+    needs: { types: ['roadkill'], kinds: ['tannedPelt', 'hatband', 'coonskinCap'] },
+    till: [40, 120],
   },
 };
 
@@ -195,11 +226,12 @@ export const STARTING_MONEY = cents(40);
 const MARKUP = 0.15;
 
 /** The one place to bend the markup, for the shop, the day or the rider. */
-export function markupAt(_shop: ShopKind): number {
-  return MARKUP;
+export function markupAt(shop: ShopKind, reeks = false): number {
+  // The one keeper who has smelt worse, and today.
+  return MARKUP + (reeks && shop !== 'taxidermy' ? REEK_MARKUP : 0);
 }
 
-export function isShop(kind: BuildingDesign): kind is ShopKind {
+export function isShop(kind: PoiKind): kind is ShopKind {
   return kind in SHOPS;
 }
 

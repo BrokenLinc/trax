@@ -26,6 +26,7 @@ import {
   DEFAULT_POI,
   poiDistanceM,
   poiStage,
+  type PoiKind,
   type PoiParams,
   type PoiStop,
   type PointOfInterest,
@@ -49,7 +50,7 @@ import {
 import { browserOpenMemory } from './inventory/openMemory.ts';
 import { ITEMS, STARTING_ITEMS, type ItemKind } from './inventory/items.ts';
 import type { Fill } from './inventory/substances.ts';
-import { createRng } from './world/rng.ts';
+import { createRng, deriveSeed } from './world/rng.ts';
 import { ItemCatalog } from './debug/itemCatalog.ts';
 import { forgetGame, setAsideBrokenGame, storeGame, type SavedGame } from './savedGame.ts';
 import { getForestTuning } from './render/forestField.ts';
@@ -61,7 +62,6 @@ import {
   isWreck,
   nextBuilding,
   type BuildingInstance,
-  type BuildingDesign,
 } from './world/buildings.ts';
 import { DEFAULT_HEADLIGHT, applyHeadlight, type HeadlightParams } from './render/headlight.ts';
 import { WaterPlane } from './render/waterPlane.ts';
@@ -91,13 +91,14 @@ import { DEFAULT_FUEL, FuelMeter, type FuelParams } from './player/fuel.ts';
 import { dressPointer, hidePointer } from './ui/cursor.ts';
 import { FuelDial } from './ui/fuelDial.ts';
 import { MoneyGauge } from './ui/moneyGauge.ts';
-import { LOCKED, scenesAt, type SceneKind } from './ui/scenes.ts';
+import { LOCKED, REEKS, SMELLS_GOOD, scenesAt, type SceneKind } from './ui/scenes.ts';
 import type { Home } from './ui/sceneArt.ts';
 import { SpeedDial } from './ui/speedDial.ts';
 import { PullInHud } from './ui/pullInHud.ts';
 import { PullInPath } from './render/pullInPath.ts';
 import { latticeHeight } from './render/pullOffDecal.ts';
 import { CueSound } from './audio/cueSound.ts';
+import { RoadkillLayer } from './render/roadkillLayer.ts';
 import { PumpSound } from './audio/pumpSound.ts';
 import { GravelSound } from './audio/gravelSound.ts';
 import { DustLayer, SMOKE_COLOR, SmokeField } from './render/dust.ts';
@@ -172,6 +173,10 @@ interface RidingKeys {
 }
 
 /** A place that has been looked around in. */
+/** How loud a thing is on its hook, next to in the hand, and the rows between one sounding and the next. */
+const HUNG_LOUD = 0.35;
+const JINGLE_ROWS = 3;
+
 interface Search {
   /** Its floor, with whatever is lying on it. */
   floor: number;
@@ -252,6 +257,7 @@ export class App {
   private readonly terrain: TerrainMesh;
   private readonly playerMesh: PlayerMesh;
   private readonly sprites: SpriteLayer;
+  private readonly roadkill: RoadkillLayer;
   private readonly buildings: BuildingLayer;
   private readonly sky: SkyRig;
   private readonly water: WaterPlane;
@@ -288,6 +294,8 @@ export class App {
   private readonly fuelParams: FuelParams = { ...DEFAULT_FUEL };
   private readonly fuelMeter = new FuelMeter();
   private readonly shaking = new ShakeMeter();
+  /** The row where what hangs on the bike last sounded. */
+  private lastJingle = -Infinity;
   private readonly speedDial: SpeedDial;
   private readonly fuelDial: FuelDial;
   private readonly moneyGauge: MoneyGauge;
@@ -375,6 +383,9 @@ export class App {
     this.scene.add(this.terrain.mesh);
 
     this.sprites = new SpriteLayer(this.terrain.mesh, this.world, this.terrain);
+    this.roadkill = new RoadkillLayer(this.terrain.mesh, this.world, this.terrain, (id) =>
+      this.lyingAt(id),
+    );
     this.buildings = new BuildingLayer(this.terrain.mesh, this.world, this.terrain);
     this.sky = new SkyRig();
     this.scene.add(this.sky.group);
@@ -416,6 +427,9 @@ export class App {
       moved: () => {
         this.wearInventory();
         if (this.part === 'porch') this.offer();
+        // The smell goes when the skunk does.
+        const shop = this.part === 'counter' ? this.shopOf(this.visit) : null;
+        if (shop) this.showShop(shop);
         // Batteries may have gone in, or come out.
         const search = this.searchOf(this.visit);
         if (search && this.visit) this.showSearch(search, this.visit.poi.kind);
@@ -423,6 +437,7 @@ export class App {
       search: () => (this.part === 'porch' ? this.knock() : this.searchHere()),
       whereIs: (place) => this.whereIs(place),
       deal: () => this.makeDeal(),
+      play: (tune) => this.cueSound?.tune(tune),
       go: (scene) => this.enterScene(scene),
       pumpNoise: (noise) => this.pumpSound?.play(noise, this.fuelParams.pumpVolume),
       pouring: (capacityMl, share) =>
@@ -580,6 +595,7 @@ export class App {
     this.topdown.destroy();
     this.playerMesh.dispose();
     this.sprites.dispose();
+    this.roadkill.dispose();
     this.buildings.dispose();
     this.sky.dispose();
     this.water.dispose();
@@ -981,16 +997,26 @@ export class App {
   }
 
   private stops(): PoiStop[] {
-    return this.buildings.getPointsOfInterest().flatMap(({ stop }) => (stop ? [stop] : []));
+    return this.placesToStop().flatMap(({ stop }) => (stop ? [stop] : []));
   }
 
   /** The nearest place in action range that the bike could stop at from here. */
+  private placesToStop(): PointOfInterest[] {
+    return [...this.buildings.getPointsOfInterest(), ...this.roadkill.getPointsOfInterest()];
+  }
+
+  /** What is left on the ground at a place that has been stopped at. */
+  private lyingAt(id: string): ItemKind[] | null {
+    const search = this.searches.get(`${this.world.getSeed()}|${id}`);
+    return search ? this.inventory.contents(search.floor).map(({ kind }) => kind) : null;
+  }
+
   private stopOnOffer(): { poi: PointOfInterest; plan: PullIn } | null {
     const { distance, lateralX } = this.player;
     const { rowSpacing } = this.terrain.getParams();
     let best: { poi: PointOfInterest; plan: PullIn } | null = null;
     let bestM = Infinity;
-    for (const poi of this.buildings.getPointsOfInterest()) {
+    for (const poi of this.placesToStop()) {
       const metres = poiDistanceM(poi, distance, lateralX, rowSpacing);
       if (!poi.stop || metres >= bestM) continue;
       if (poiStage(metres, this.poiParams, true) !== 'action') continue;
@@ -1076,7 +1102,10 @@ export class App {
 
   /** The search of the place the bike is stopped at, or null where there is nothing to look for. */
   private searchOf(visit: Visit | null): Search | null {
-    if (!visit || visit.plan || !isAbandoned(visit.poi.kind)) return null;
+    if (!visit || visit.plan) return null;
+    const { id, kind } = visit.poi;
+    if (kind === 'roadkill') return this.carcassAt(id);
+    if (!isAbandoned(kind)) return null;
     const seed = this.world.getSeed();
     const inBack = this.part === 'back';
     const key = `${seed}|${visit.poi.id}${inBack ? '|back' : ''}`;
@@ -1085,13 +1114,27 @@ export class App {
     const { loot, dark, rng } = findsAt(
       seed,
       inBack ? `${visit.poi.id}:back` : visit.poi.id,
-      inBack ? 'backRoom' : visit.poi.kind,
+      inBack ? 'backRoom' : kind,
       this.inventory.hasHad('backpack'),
     );
     const search = { floor: this.inventory.arrive('floor'), hidden: loot, dark, rng };
     for (const found of [...loot, ...dark]) {
       if (found.kind === 'houseKey') Object.assign(found, this.keyFrom(visit.poi.row));
     }
+    this.searches.set(key, search);
+    return search;
+  }
+
+  /** The bit of ground with whatever was hit on it, which needs no looking for. */
+  private carcassAt(id: string): Search | null {
+    const key = `${this.world.getSeed()}|${id}`;
+    const known = this.searches.get(key);
+    if (known) return known;
+    const what = this.roadkill.find(id);
+    if (!what) return null;
+    const rng = createRng(deriveSeed(this.world.getSeed(), `lying:${id}`));
+    const search = { floor: this.inventory.arrive('floor'), hidden: [], dark: [], rng };
+    this.inventory.unearth({ kind: what.kind, fill: null }, rng);
     this.searches.set(key, search);
     return search;
   }
@@ -1115,6 +1158,9 @@ export class App {
     else if (scene === 'search' || scene === 'back') this.enterSearch();
     else this.inventoryScreen.setPorch(false);
     this.showScene();
+    if (scene === 'counter' && this.inventory.reeks()) {
+      this.inventoryScreen.tell(this.visit.poi.kind === 'taxidermy' ? SMELLS_GOOD : REEKS);
+    }
   }
 
   /** Draw where the rider is, as it stands now. */
@@ -1268,12 +1314,13 @@ export class App {
   }
 
   /** What there is left to find changes with whether the rider has a light. */
-  private showSearch({ hidden, dark }: Search, place: BuildingDesign): void {
+  private showSearch({ hidden, dark }: Search, place: PoiKind): void {
     const lit = this.inventory.hasLight();
     this.inventoryScreen.setPlace({
       more: hidden.length > 0 || (lit && dark.length > 0),
       dark: !lit && dark.length > 0,
-      outdoors: isWreck(place),
+      outdoors: isWreck(place) || place === 'roadkill',
+      bare: place === 'roadkill',
     });
   }
 
@@ -1321,7 +1368,7 @@ export class App {
   }
 
   private showShop({ kind, till }: Shop): void {
-    this.inventoryScreen.setShop({ kind, till, markup: markupAt(kind) });
+    this.inventoryScreen.setShop({ kind, till, markup: markupAt(kind, this.inventory.reeks()) });
   }
 
   private makeDeal(): void {
@@ -1434,6 +1481,7 @@ export class App {
     this.sprites.update(this.player.distance);
     this.buildings.update(this.player.distance);
     this.buildings.drift(dt);
+    this.roadkill.update(this.player.distance, sampleDayNight(this.day.timeOfDay).lamps, dt);
     this.playerMesh.animate(dt, this.player.speed, tp.rowSpacing);
     this.playerMesh.update(
       this.player.distance,
@@ -1531,6 +1579,16 @@ export class App {
     if (dt > 0) this.gravelSound?.update(speed, dirt, sound ? volume : 0);
     const jolts = this.shaking.ride(speed * dt * rowSpacing, dirt, airborne);
     if (jolts > 0 && this.inventory.jostle(jolts)) this.inventoryScreen.refresh();
+    if (jolts > 0) this.shakeHung();
+  }
+
+  /** Whatever makes a noise on the bike's hooks, when the road shakes it. */
+  private shakeHung(): void {
+    // Measured either way, since a new road starts back at nothing.
+    if (Math.abs(this.player.distance - this.lastJingle) < JINGLE_ROWS) return;
+    const loud = this.inventory.hung().flatMap((kind) => (kind && ITEMS[kind].sounds) || []);
+    for (const tune of loud) this.cueSound?.tune(tune, HUNG_LOUD);
+    this.lastJingle = this.player.distance;
   }
 
   /** HUD and keycaps. Runs while paused so a held key still reads as pressed. */
@@ -1598,7 +1656,7 @@ export class App {
       cancel: this.actionInput.getCancelPrompt(this.pullInCues.cancelWithAction),
     });
     this.pois.update({
-      points: this.buildings.getPointsOfInterest(),
+      points: this.placesToStop(),
       playerRow: this.player.distance,
       playerX: this.player.lateralX,
       anchor: this.terrain,
@@ -1836,6 +1894,7 @@ export class App {
   /** Show the rider with what is in the slots. */
   private wearInventory(): void {
     this.playerMesh.setGear(this.inventory.gear());
+    this.playerMesh.setHung(this.inventory.hung());
     this.inventoryScreen.refresh();
     this.render();
   }
@@ -1938,6 +1997,7 @@ export class App {
     this.smoke.clear();
     this.sprites.setWorld(this.world);
     this.buildings.setWorld(this.world);
+    this.roadkill.setWorld(this.world);
   }
 
   private reseed(): void {

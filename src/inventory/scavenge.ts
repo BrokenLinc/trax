@@ -41,7 +41,9 @@ const HOUSE: Finds = [
   ['coffeeCan', 4],
   ['foil', 4],
   ['jellyJar', 4],
-  ...SCRAPS.map((kind) => [kind, 0.35] as const),
+  ['twine', 4],
+  ['broomHandle', 4],
+  ...SCRAPS.map((kind) => [kind, 0.22] as const),
 ];
 
 /** What people keep in a glovebox, a door pocket and a trunk. */
@@ -99,6 +101,7 @@ const LOCKED: Finds = [
   ['teaTin', 4],
   ['candle', 5],
   ['gallonJug', 4],
+  ['antler', 3],
 ];
 
 /**
@@ -149,7 +152,9 @@ export function findsAt(
       );
     }
   }
-  const count = fewest + Math.floor(rng() * (most - fewest + 1));
+  // Still on the car, so it is the first thing anybody sees.
+  if (design === 'rustedCar') loot.unshift({ kind: 'carWheel', fill: null });
+  const count = fewest + (design === 'rustedCar' ? 1 : 0) + Math.floor(rng() * (most - fewest + 1));
   while (loot.length < count && left.length > 0) loot.push(...pickOne(left, rng));
 
   // Others have been through here, and missed what they couldn't see: the rarer, the likelier.

@@ -68,6 +68,14 @@ export const DISHES = {
     takes: 20,
     dry: true,
   },
+  burgoo: {
+    way: 'heat',
+    from: { meat: 1, tomato: 1, kernels: 1, water: 1 },
+    makes: { burgoo: 4 },
+    takes: 45,
+  },
+  jerky: { way: 'heat', from: { meat: 5, salt: 1 }, makes: { jerky: 4 }, takes: 35, dry: true },
+  tallow: { way: 'heat', from: { fat: 1 }, makes: { tallow: 1 }, takes: 30 },
   biscuits: {
     way: 'heat',
     from: { flour: 3, buttermilk: 2, butter: 1 },
@@ -127,12 +135,13 @@ export type DishId = keyof typeof DISHES;
 
 const ALL = Object.entries(DISHES) as Array<[DishId, Dish]>;
 
-/** What heat does to a thing with nothing to pour in or out of it. */
-const WHOLE: Readonly<Partial<Record<ItemKind, { into: ItemKind; takes: number }>>> = {
+/** What heat, or time, does to a thing with nothing to pour in or out of it. */
+const WHOLE: Readonly<Partial<Record<ItemKind, { way: Way; into: ItemKind; takes: number }>>> = {
   // Nowhere for the steam to go.
-  beans: { into: 'tornCan', takes: 25 },
-  foilTrout: { into: 'foilSupper', takes: 35 },
-  foilSupper: { into: 'burntLump', takes: 75 },
+  beans: { way: 'heat', into: 'tornCan', takes: 25 },
+  foilTrout: { way: 'heat', into: 'foilSupper', takes: 35 },
+  foilSupper: { way: 'heat', into: 'burntLump', takes: 75 },
+  wetPelt: { way: 'keep', into: 'tannedPelt', takes: 1 },
 };
 
 /** Seconds past done, or with nothing to become, before food is charcoal. */
@@ -210,8 +219,8 @@ export function nextFor(
   fill: Fill | null,
   way: Way,
 ): { what: Progress['what']; takes: number } | null {
-  const whole = way === 'heat' ? WHOLE[kind] : undefined;
-  if (whole) return { what: whole.into, takes: whole.takes };
+  const whole = WHOLE[kind];
+  if (whole?.way === way) return { what: whole.into, takes: whole.takes };
   const dish = dishIn(fill, way);
   if (dish) return { what: dish, takes: DISHES[dish].takes };
   return way === 'heat' && fill && scorches(fill) ? { what: 'char', takes: BURN } : null;
@@ -256,7 +265,7 @@ const SMOKE = 0.45;
 
 const COOKED: ReadonlySet<string> = new Set([
   ...ALL.flatMap(([, { way, makes }]) => (way === 'heat' ? Object.keys(makes) : [])),
-  ...Object.values(WHOLE).map(({ into }) => into),
+  ...Object.values(WHOLE).flatMap(({ way, into }) => (way === 'heat' ? [into] : [])),
 ]);
 
 /** Null when heat does nothing to it. */

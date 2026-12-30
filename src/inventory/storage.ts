@@ -17,6 +17,7 @@ export type SlotId =
   | 'saddlebagRight'
   | 'seat'
   | 'engine'
+  | 'hooks'
   | 'tank'
   | 'floor'
   | 'shelf'
@@ -42,6 +43,7 @@ export const SLOTS: readonly SlotSpec[] = [
   { id: 'saddlebagRight', label: 'Right saddlebag', w: 20, h: 12 },
   { id: 'seat', label: 'Seat', w: 12, h: 5 },
   { id: 'engine', label: 'Engine', w: 12, h: 5 },
+  { id: 'hooks', label: 'Hooks', w: 5, h: 12 },
   { id: 'tank', label: 'Gas tank', w: 10, h: 5 },
   { id: 'floor', label: 'Floor', w: 32, h: 12 },
   { id: 'shelf', label: 'Shelf', w: 32, h: 10 },

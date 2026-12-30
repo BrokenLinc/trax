@@ -5,7 +5,7 @@ import { SUBSTANCES, parts, strength, type SubstanceId } from './substances.ts';
 import type { Priced } from './trade.ts';
 
 /** Something that ails somebody living out here. */
-export type Trouble = 'cold' | 'pipe' | 'dark' | 'hungry' | 'tired' | 'sweet' | 'sour';
+export type Trouble = 'cold' | 'pipe' | 'dark' | 'hungry' | 'tired' | 'sweet' | 'sour' | 'quiet';
 /** How many of those anybody has. */
 export const TROUBLES_EACH = 3;
 
@@ -29,6 +29,7 @@ export const GRUMBLES: Readonly<Record<Trouble, string>> = {
   tired: 'Hm? I’m up. I’m up. Fell asleep in the wash bucket. Need something with a kick to it.',
   sweet: 'Doc took my sugar away. Doc’s dead now. Got anything sweet?',
   sour: 'Everything tastes like porridge since the jars ran out. I want something that bites back.',
+  quiet: 'Shh. Hear that? Nothing. It’s been nothing for years. Used to be music on this porch.',
 };
 export const CONTENT = 'Oh, it’s you. Set a while. I’ve nothing left to grumble about.';
 export const NOBODY = 'Nobody answers.';
@@ -44,6 +45,8 @@ const PLAIN: Readonly<Record<Trouble, Plain>> = {
     blanket: ['much', 'Wool. Real wool! You’ll not get this back.'],
     lighter: ['much', 'Well, that’ll wake the stove up.'],
     candle: ['some', 'It’s a small sort of fire. It’ll do for my hands.'],
+    tannedPelt: ['much', 'Soft as a lie. That’s going right down the front of my shirt.'],
+    coonskinCap: ['much', 'It’s looking the other way. Ha! I’ll be buried in this.'],
   },
   pipe: {
     cobPipe: ['much', 'Ha! Draws better than the old one. You carve this?'],
@@ -59,6 +62,7 @@ const PLAIN: Readonly<Record<Trouble, Plain>> = {
     ],
     foilTrout: ['some', 'It’s raw. I’ve had worse. I’ve had worse today.'],
     corn: ['some', 'I’ve got the one tooth for it.'],
+    squirrel: ['some', 'Tree chicken! Flat one. Saves me the hammer.'],
     burntLump: ['some', 'Mm. Crunchy.'],
   },
   tired: {},
@@ -66,6 +70,12 @@ const PLAIN: Readonly<Record<Trouble, Plain>> = {
     apple: ['some', 'That’ll do. It’s no pie.'],
   },
   sour: {},
+  quiet: {
+    banjo: ['much', 'Is that a Buick? Give it here. One, two, a-one two three—'],
+    harmonica: ['much', 'I know one on that. I know THE one on that. Sit down.'],
+    windChime: ['some', 'Bones and a spoon. That’s most of a band.'],
+    rattle: ['some', 'Ha! Took ten years off me. I’ll keep time with it.'],
+  },
 };
 
 type Served = Readonly<Partial<Record<SubstanceId, readonly [Help, string]>>>;
@@ -82,11 +92,14 @@ const SERVED: Readonly<Partial<Record<Trouble, Served>>> = {
     biscuits: ['much', 'Big as a cat’s head. That’s how you tell.'],
     shortcake: ['much', 'For me? All of it? You must want something.'],
     saltFish: ['much', 'Ha! That’ll see me to spring, if I don’t get to it by supper.'],
+    burgoo: ['much', 'Don’t tell me what’s in it. I mean it. Is there more?'],
+    jerky: ['much', 'It’s fighting back. I like that in a supper.'],
     flatbread: ['some', 'Hoecakes. Ma made those. Hers were flatter.'],
     boiledEggs: ['some', 'Whose hen? Never mind. Best I don’t know.'],
     popcorn: ['some', 'It’s mostly air. So am I.'],
     roastedSeeds: ['some', 'Keeps the jaw busy.'],
     beans: ['some', 'Cold. Well. They were hot once, somewhere.'],
+    meat: ['some', 'What was it? No. Don’t. I’ll find the pan.'],
     fish: ['some', 'Needs a pan. I’ll find the pan.'],
   },
   tired: {

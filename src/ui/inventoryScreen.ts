@@ -23,14 +23,17 @@ import {
 } from '../inventory/inventory.ts';
 import {
   DICED,
+  DIPPED,
   JOINED,
   ITEMS,
   ITEM_KINDS,
   ITEM_PX,
   ITEM_TYPES,
   isPlace,
+  isRack,
   itemUrl,
   type ItemKind,
+  type Tune,
   WRITTEN,
 } from '../inventory/items.ts';
 import { dollars, priceTag } from '../inventory/money.ts';
@@ -260,7 +263,14 @@ const slotNamed = (id: SlotId): SlotSpec => {
 type Column = readonly SlotSpec[];
 /** The bags as they sit on the bike, with the rider's own in the middle. */
 const ROW: readonly Column[] = (
-  [['jacket'], ['saddlebagLeft'], ['backpack'], ['saddlebagRight'], ['seat', 'engine']] as const
+  [
+    ['jacket'],
+    ['saddlebagLeft'],
+    ['backpack'],
+    ['saddlebagRight'],
+    ['seat', 'engine'],
+    ['hooks'],
+  ] as const
 ).map((ids) => ids.map(slotNamed));
 /** The first line, and the second, when one row is too long for the window. */
 const UPPER = ROW.slice(0, 3);
@@ -332,6 +342,14 @@ const REFUSALS: Readonly<Record<NonNullable<DropSpot['refusal']>, string>> = {
   noRoom: 'No room there.',
   closed: 'Open that bag first.',
   wrongType: "That doesn't go in there.",
+  noLoop: 'There is no way to hang that.',
+  heavy: 'Too heavy to go anywhere. Something might come off it.',
+  noThread: 'It would need sewing. You have no threaded needle.',
+  noTwine: 'You have no twine to tie that with.',
+  noGlue: 'You have no glue to hold that.',
+  tooLittle: 'There is not enough in there for that.',
+  tooWeak: 'It wants strong tea. That would only get it wet.',
+  wouldRot: 'It would go off like that. It needs salt in with it.',
   tooHot: 'Too hot for that. Only metal goes on the engine.',
   full: 'It is full.',
   nothingToPour: 'It is empty. There is nothing to pour.',
@@ -839,6 +857,7 @@ export class InventoryScreen {
       moved: () => void;
       search: () => void;
       deal: () => void;
+      play: (tune: Tune) => void;
       /** Another part of the place was picked. */
       go: (scene: SceneKind) => void;
       pumpNoise: (noise: PumpNoise) => void;
@@ -994,11 +1013,14 @@ export class InventoryScreen {
   }
 
   /** Show the floor underfoot and whether there is more to find on it. Null for no floor. */
-  setPlace(place: { more: boolean; dark: boolean; outdoors: boolean } | null): void {
+  setPlace(
+    place: { more: boolean; dark: boolean; outdoors: boolean; bare?: boolean } | null,
+  ): void {
     this.floor.hidden = place === null;
     if (!place) return;
     this.floor.classList.remove('is-shut');
-    this.searchButton.hidden = false;
+    // Where all there is to see is in plain sight, there is nothing to press.
+    this.searchButton.hidden = place.bare === true;
     this.floor.classList.toggle('is-outdoors', place.outdoors);
     this.searchButton.disabled = !place.more;
     this.floor.classList.toggle('is-dark', place.dark);
@@ -1217,7 +1239,7 @@ export class InventoryScreen {
     const grids = item ? gridsOf(item.kind) : [];
     const open = grids.length > 0 && item?.open === true;
     const isRoom = !!item && isPlace(item.kind);
-    const shuts = !isRoom && item?.kind !== 'engine';
+    const shuts = !isRoom && !(item && isRack(item.kind));
     title.textContent = isRoom ? this.placeName : item ? ITEMS[item.kind].name : spec.label;
     toggle.hidden = grids.length === 0 || !shuts;
     toggle.textContent = open ? 'X' : 'Open';
@@ -1283,6 +1305,8 @@ export class InventoryScreen {
       held &&
       (ITEMS[held.kind].use ||
         DICED[held.kind] ||
+        DIPPED[held.kind] ||
+        DIPPED[item.kind] ||
         // A jar is for pouring too, and only what it can be made into is worth pointing out.
         JOINED.some(({ of }) => of.includes(held.kind) && of.includes(item.kind)));
     const tool = works ? held.id : null;
@@ -1415,7 +1439,7 @@ export class InventoryScreen {
   }
 
   /**
-   * What this press double-clicks open or shut: a holder, or the bag or
+   * What this press double-clicks to play, or open or shut: a holder, or the bag or
    * holder whose picture, name or bare squares are under it. The first press
    * may have picked it up.
    */
@@ -1430,7 +1454,7 @@ export class InventoryScreen {
       this.inventory.get(id('holder')) ??
       (SLOTS.some((s) => s.id === slot) ? this.inventory.inSlot(slot as SlotId) : undefined);
     const bag = pressed ?? around;
-    if (!bag || !(isBag(bag.kind) || isHolder(bag.kind))) return null;
+    if (!bag || !(isBag(bag.kind) || isHolder(bag.kind) || ITEMS[bag.kind].sounds)) return null;
     // A bag packed inside another stays folded.
     if (isBag(bag.kind) && bag.id !== around?.id) return null;
     if (this.held && this.held.id !== bag.id) return null;
@@ -1454,7 +1478,9 @@ export class InventoryScreen {
       e.preventDefault();
       const near = e.target.closest('[data-item]')?.getBoundingClientRect();
       this.cancelHeld();
-      this.toggle(opens, near);
+      const { sounds } = ITEMS[opens.kind];
+      if (sounds) this.on.play(sounds);
+      else this.toggle(opens, near);
       return;
     }
     if (this.held || this.fuelStop.inHand) return;
@@ -1666,7 +1692,7 @@ export class InventoryScreen {
     const cut =
       this.params.previews &&
       into !== null &&
-      this.inventory.using(held.id, into)?.gone === held.id;
+      this.inventory.using(held.id, into)?.gone?.includes(held.id) === true;
     held.el.classList.toggle('is-going', use === 'discard' || cut);
     this.drop.classList.toggle('is-on', !!spot);
     this.showPreview(held, spot, use === 'empty');

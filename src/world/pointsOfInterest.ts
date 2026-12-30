@@ -2,7 +2,7 @@ import { MODE7_DEFAULTS } from '../mode7Defaults.ts';
 import type { BuildingDesign } from './buildings.ts';
 
 /** Decides what happens on arrival, not how the place is marked. */
-export type PoiKind = BuildingDesign;
+export type PoiKind = BuildingDesign | 'roadkill';
 
 /** Where the bike pulls in, in road-local terms. */
 export interface PoiStop {

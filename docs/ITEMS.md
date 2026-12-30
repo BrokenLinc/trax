@@ -1,13 +1,13 @@
 # Items, and what they are for
 
-A plan, not yet built. The tables further down were worked out by a script that
+A plan, built as far as the order below says. The tables further down were worked out by a script that
 checks that everything can be had, and that everything has a use.
 
 ## The rules
 
 - **Selling is not a use.** Everything becomes something, works on something,
   goes on the bike, matters to somebody, or is fun to fiddle with.
-- **Leftovers lead somewhere.** Spent tea tans a pelt. Coffee grounds raise worms.
+- **Leftovers lead somewhere.** Fish bones make a hook. Coffee grounds raise worms.
 - **Size changes what a thing is for,** not only how much there is of it. A
   minnow is bait. A catfish has bones worth a knife handle, if it fits in a bag.
 - **Few actions, many things.** Beyond what the tools do now there are three:
@@ -39,6 +39,19 @@ What is left in a jar changes as the days go by, riding, stopped or asleep. Salt
 and vinegar pickle, water and apple turn to cider, cider turns to vinegar. Fresh
 fish and meat go off unless they are salted, pickled or cooked.
 
+## Roadkill and junk
+
+- A knife on a carcass gives its parts, and leaves the meat for the buzzards.
+  Dropping the carcass in something with room keeps the meat as well.
+- Leather, a shiny hubcap and a candle all come of putting a thing in enough of
+  the right stuff: strong tea and salt, sand, tallow. That much of it is used up.
+- What holds two things together has to be on the rider: a threaded needle, twine
+  or a dab of glue. Only the thing itself says so, when it is missing.
+- There are three hooks on the bike, one thing to each. What hangs there can be
+  seen swinging, and a rattle or a chime sounds when the road shakes it.
+- Double-clicking anything that makes a noise plays it.
+- A skunk puts prices up while it is carried, except where they want it.
+
 ## Eating
 
 Not the rider, for now: what food does for them waits until there has been more
@@ -56,11 +69,11 @@ in the rider's own hand.
 
 ## New places
 
-- **Roadkill** on the shoulder. Circling buzzards show it from far off. Small,
-  common and quick to stop at.
+- **Roadkill** on the shoulder. Built. Circling buzzards show it from far off by
+  day, and go up when somebody comes. Small, common and quick to stop at.
 - **A fishing hole** where the road runs by the water. What you put on the line
   decides what bites.
-- **A taxidermist.** Buys pelts, bones and skins, sells glass eyes. Everyone on
+- **A taxidermist.** Built. Buys pelts, bones and skins, sells glass eyes. Everyone on
   the wall is looking at you.
 
 ## Day and night
@@ -76,8 +89,8 @@ something should wait on an hour, since a bedroll takes a while to come by.
 1. **The engine and the pantry.** Built. Engine, keeping, hungry codgers, the notebook, and
    everything edible that needs nothing new to live in. It rescues most of what
    has no use today.
-2. **Roadkill and junk.** Roadkill, the taxidermist, pelts, bones, hubcaps, and
-   things hung on the bike.
+2. **Roadkill and junk.** Built. Roadkill, the taxidermist, pelts, bones, hubcaps, and
+   things hung on the bike. The catfish rig waits for the fishing hole.
 3. **The fishing hole.** Pole, bait and four sizes of fish.
 4. **Porches and haints.** Music, quilts, bottle trees and dowsing rods. Not in
    the tables yet. Some of the lore, bottle trees among it, comes from Black
@@ -89,8 +102,7 @@ something should wait on an hour, since a bedroll takes a while to come by.
 | ------------------ | ----------------------------------------------- | ------------------ |
 | Bone-handled knife | bone handle, pocket knife, glue                 | Put together       |
 | Threaded needle    | needle, ball of twine                           | Put together       |
-| Tanned pelt        | raw pelt, spent tea leaves, water, salt         | Leave to keep      |
-| Tanned pelt        | raw pelt, tea leaves, water, salt               | Leave to keep      |
+| Tanned pelt        | raw pelt, strong tea, salt                      | Leave to keep      |
 | Coonskin cap       | tanned pelt, raccoon tail, threaded needle      | Put together       |
 | Snakeskin hatband  | snakeskin, threaded needle                      | Put together       |
 | Shiny hubcap       | rusty hubcap, sand                              | Put together       |
@@ -135,57 +147,57 @@ something should wait on an hour, since a bedroll takes a while to come by.
 
 ### New items
 
-|                    | Where from                           | What for                                                                             |
-| ------------------ | ------------------------------------ | ------------------------------------------------------------------------------------ |
-| Pocket notebook    | Start                                | Holds recipe scraps, and writes down what you work out yourself                      |
-| Recipe scrap       | Houses, junk shop, codgers           | Read it; goes in the notebook                                                        |
-| Ball of twine      | Bait shop, garage, houses            | Makes threaded needle, bone wind chime, catfish rig, candle                          |
-| Roll of foil       | Diner, houses                        | Makes trout in foil                                                                  |
-| Cane pole          | Bait shop                            | Fish with it at a fishing hole                                                       |
-| Minnow             | Fishing hole, bait shop              | Live bait for catfish                                                                |
-| Panfish            | Fishing hole                         | Makes fish fillets, small bones                                                      |
-| Old catfish        | Fishing hole                         | Show it off: codgers have opinions. Makes fish fillets, big bones                    |
-| Cucumber           | Produce stand                        | Makes sliced cucumber                                                                |
-| Egg                | Produce stand, codgers               | Makes boiled eggs                                                                    |
-| Jelly jar          | Produce stand, houses                | Holds a little: 250 ml                                                               |
-| Gallon jug         | Junk shop, back rooms                | Holds a lot: 3.8 litres                                                              |
-| Coffee can         | Diner, houses                        | Metal, so it can go on the engine; the biggest pot there is                          |
-| Vinegar bottle     | Diner                                | Holds vinegar                                                                        |
-| Sugar bag          | Diner, produce stand                 | Holds sugar                                                                          |
-| Dead squirrel      | Roadkill                             | Makes squirrel tail, mystery meat, small bones                                       |
-| Dead raccoon       | Roadkill                             | Makes raw pelt, mystery meat, fat, raccoon tail, big bones                           |
-| Dead skunk         | Roadkill                             | Clears a room, and lowers your prices while you carry it. Makes skunk musk, raw pelt |
-| Dead rattlesnake   | Roadkill                             | Makes rattle, snakeskin, mystery meat                                                |
-| Dead porcupine     | Roadkill                             | Makes quills, mystery meat                                                           |
-| Shed antler        | Roadkill, back rooms                 | Hang it on the bike. Makes bone handle                                               |
-| Raw pelt           | From dead raccoon; from dead skunk   | The taxidermist buys it. It smells, and gets worse. Makes tanned pelt                |
-| Tanned pelt        | Made                                 | Warms a cold codger. Makes coonskin cap                                              |
-| Squirrel tail      | From dead squirrel                   | Hang it on the bike                                                                  |
-| Raccoon tail       | From dead raccoon                    | Hang it on the bike. Makes coonskin cap                                              |
-| Rattle             | From dead rattlesnake                | Shake it; hang it on the bike                                                        |
-| Snakeskin          | From dead rattlesnake                | Makes snakeskin hatband                                                              |
-| Quills             | From dead porcupine                  | Makes needle                                                                         |
-| Small bones        | From dead squirrel; from panfish     | Makes needle, bone wind chime                                                        |
-| Needle             | From small bones; from quills        | Makes threaded needle                                                                |
-| Threaded needle    | Made                                 | Makes coonskin cap, snakeskin hatband                                                |
-| Big bones          | From dead raccoon; from old catfish  | Makes bone handle                                                                    |
-| Coonskin cap       | Made                                 | Wear it; a gift codgers love                                                         |
-| Snakeskin hatband  | Made                                 | The taxidermist and junk shop want it; a gift                                        |
-| Bone handle        | From big bones; from shed antler     | Makes bone-handled knife                                                             |
-| Bone-handled knife | Made                                 | Cuts like the pocket knife, and is worth more                                        |
-| Rusty hubcap       | Wrecks, with a wrench                | Makes shiny hubcap, scrap of tin                                                     |
-| Shiny hubcap       | Made                                 | Hang it on the bike, where it catches the light. Makes hubcap on a stick             |
-| Broom handle       | Houses, junk shop                    | Makes hubcap on a stick                                                              |
-| Hubcap on a stick  | Made                                 | Makes hubcap banjo                                                                   |
-| Hubcap banjo       | Made                                 | Play it; codgers play along                                                          |
-| Rust critter       | Made                                 | Hang it on the bike; the junk shop wants them                                        |
-| Bone wind chime    | Made                                 | Hang it on the bike or a porch, where it sounds as you move                          |
-| Catfish rig        | Made                                 | Fish deep with it: only way to an old catfish                                        |
-| Trout in foil      | Made                                 | Makes foil supper                                                                    |
-| Foil supper        | From trout in foil                   | For a cold or hungry codger                                                          |
-| Burnt lump         | Anything left on the engine too long | Draws on things: a codger's moustache, a pumpkin                                     |
-| Burst can          | From can of beans                    | Makes scrap of tin                                                                   |
-| Glass eye          | Taxidermist                          | Makes rust critter                                                                   |
+|                    | Where from                           | What for                                                                         |
+| ------------------ | ------------------------------------ | -------------------------------------------------------------------------------- |
+| Pocket notebook    | Start                                | Holds recipe scraps, and writes down what you work out yourself                  |
+| Recipe scrap       | Houses, junk shop, codgers           | Read it; goes in the notebook                                                    |
+| Ball of twine      | Bait shop, garage, houses            | Makes threaded needle, bone wind chime, catfish rig, candle                      |
+| Roll of foil       | Diner, houses                        | Makes trout in foil                                                              |
+| Cane pole          | Bait shop                            | Fish with it at a fishing hole                                                   |
+| Minnow             | Fishing hole, bait shop              | Live bait for catfish                                                            |
+| Panfish            | Fishing hole                         | Makes fish fillets, small bones                                                  |
+| Old catfish        | Fishing hole                         | Show it off: codgers have opinions. Makes fish fillets, big bones                |
+| Cucumber           | Produce stand                        | Makes sliced cucumber                                                            |
+| Egg                | Produce stand, codgers               | Makes boiled eggs                                                                |
+| Jelly jar          | Produce stand, houses                | Holds a little: 250 ml                                                           |
+| Gallon jug         | Junk shop, back rooms                | Holds a lot: 3.8 litres                                                          |
+| Coffee can         | Diner, houses                        | Metal, so it can go on the engine; the biggest pot there is                      |
+| Vinegar bottle     | Diner                                | Holds vinegar                                                                    |
+| Sugar bag          | Diner, produce stand                 | Holds sugar                                                                      |
+| Dead squirrel      | Roadkill                             | Makes squirrel tail, mystery meat, small bones                                   |
+| Dead raccoon       | Roadkill                             | Makes raw pelt, mystery meat, fat, raccoon tail, big bones                       |
+| Dead skunk         | Roadkill                             | Clears a room, and puts prices up while you carry it. Makes skunk musk, raw pelt |
+| Dead rattlesnake   | Roadkill                             | Makes rattle, snakeskin, mystery meat                                            |
+| Dead porcupine     | Roadkill                             | Makes quills, mystery meat                                                       |
+| Shed antler        | Roadkill, back rooms                 | Hang it on the bike. Makes bone handle                                           |
+| Raw pelt           | From dead raccoon; from dead skunk   | The taxidermist buys it. It smells, and gets worse. Makes tanned pelt            |
+| Tanned pelt        | Made                                 | Warms a cold codger. Makes coonskin cap                                          |
+| Squirrel tail      | From dead squirrel                   | Hang it on the bike                                                              |
+| Raccoon tail       | From dead raccoon                    | Hang it on the bike. Makes coonskin cap                                          |
+| Rattle             | From dead rattlesnake                | Shake it; hang it on the bike                                                    |
+| Snakeskin          | From dead rattlesnake                | Makes snakeskin hatband                                                          |
+| Quills             | From dead porcupine                  | Makes needle                                                                     |
+| Small bones        | From dead squirrel; from panfish     | Makes needle, bone wind chime                                                    |
+| Needle             | From small bones; from quills        | Makes threaded needle                                                            |
+| Threaded needle    | Made                                 | Makes coonskin cap, snakeskin hatband                                            |
+| Big bones          | From dead raccoon; from old catfish  | Makes bone handle                                                                |
+| Coonskin cap       | Made                                 | Wear it; a gift codgers love                                                     |
+| Snakeskin hatband  | Made                                 | The taxidermist and junk shop want it; a gift                                    |
+| Bone handle        | From big bones; from shed antler     | Makes bone-handled knife                                                         |
+| Bone-handled knife | Made                                 | Cuts like the pocket knife, and is worth more                                    |
+| Rusty hubcap       | Wrecks, with a wrench                | Makes shiny hubcap, scrap of tin                                                 |
+| Shiny hubcap       | Made                                 | Hang it on the bike, where it catches the light. Makes hubcap on a stick         |
+| Broom handle       | Houses, junk shop                    | Makes hubcap on a stick                                                          |
+| Hubcap on a stick  | Made                                 | Makes hubcap banjo                                                               |
+| Hubcap banjo       | Made                                 | Play it; codgers play along                                                      |
+| Rust critter       | Made                                 | Hang it on the bike; the junk shop wants them                                    |
+| Bone wind chime    | Made                                 | Hang it on the bike or a porch, where it sounds as you move                      |
+| Catfish rig        | Made                                 | Fish deep with it: only way to an old catfish                                    |
+| Trout in foil      | Made                                 | Makes foil supper                                                                |
+| Foil supper        | From trout in foil                   | For a cold or hungry codger                                                      |
+| Burnt lump         | Anything left on the engine too long | Draws on things: a codger's moustache, a pumpkin                                 |
+| Burst can          | From can of beans                    | Makes scrap of tin                                                               |
+| Glass eye          | Taxidermist                          | Makes rust critter                                                               |
 
 ### New substances
 

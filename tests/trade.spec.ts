@@ -16,7 +16,15 @@ import {
 } from '../src/inventory/trade.ts';
 import { itemDetails } from '../src/ui/itemDetails.ts';
 
-const SHOPS: readonly ShopKind[] = ['diner', 'bait', 'produce', 'garage', 'junk'];
+const SHOPS: readonly ShopKind[] = [
+  'diner',
+  'bait',
+  'produce',
+  'garage',
+  'junk',
+  'taxidermy',
+  'taxidermy',
+];
 const FILL = { fill: null };
 
 describe('what shops deal in', () => {
