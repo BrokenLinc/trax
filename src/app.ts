@@ -91,6 +91,7 @@ import { DEFAULT_FUEL, FuelMeter, type FuelParams } from './player/fuel.ts';
 import { dressPointer, hidePointer } from './ui/cursor.ts';
 import { FuelDial } from './ui/fuelDial.ts';
 import { MoneyGauge } from './ui/moneyGauge.ts';
+import { HELLOS, keeperAt } from './ui/keepers.ts';
 import { LOCKED, REEKS, SMELLS_GOOD, scenesAt, type SceneKind } from './ui/scenes.ts';
 import type { Home } from './ui/sceneArt.ts';
 import { SpeedDial } from './ui/speedDial.ts';
@@ -1171,7 +1172,15 @@ export class App {
     const { skyTop, skyLow, lamps } = sampleDayNight(this.day.timeOfDay);
     const light = { skyTop: cssColor(skyTop), skyLow: cssColor(skyLow), lamps };
     const home = this.homeOf(visit);
-    this.inventoryScreen.setScene({ place: kind, name, scene, light, ...(home && { home }) });
+    const keeper = keeperAt(this.world.getSeed(), visit.poi.id);
+    this.inventoryScreen.setScene({
+      place: kind,
+      name,
+      scene,
+      light,
+      keeper,
+      ...(home && { home }),
+    });
   }
 
   /** Who lives here, as far as can be seen from the porch. Null where nobody does. */
@@ -1219,7 +1228,7 @@ export class App {
       this.doorsteps.set(key, door);
     }
     this.answered = true;
-    const greeting = door.neighbour.greet();
+    const greeting = `${HELLOS[door.neighbour.look] ?? ''} ${door.neighbour.greet()}`;
     door.seen = new Set(this.inventory.underfoot().map(asSeen));
     this.inventoryScreen.setPorch(true);
     this.showScene();

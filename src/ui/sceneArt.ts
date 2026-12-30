@@ -1,6 +1,7 @@
 import type { ShopKind } from '../inventory/trade.ts';
 import { isWreck } from '../world/buildings.ts';
 import type { PoiKind } from '../world/pointsOfInterest.ts';
+import { CAST, KEEPERS } from './keepers.ts';
 import type { SceneKind } from './scenes.ts';
 
 /** CSS pixels to one of a stand-in's. */
@@ -8,11 +9,14 @@ export const SCENE_PX = 3;
 /** A shopkeeper's size, in those. */
 export const KEEPER = { w: 60, h: 74 };
 
+const SHOPS = Object.keys(KEEPERS) as ShopKind[];
+const CASTED = Array.from({ length: CAST }, (_, n) => n);
+
 /**
  * Painted pictures to use in place of the stand-ins drawn below, by name in
  * `public/sprites/scenes/`. A backdrop is `garage-counter`, its counter edge
- * `garage-front` and whoever stands behind that `garage-keeper`. Add a name
- * here once its picture is there.
+ * `garage-front` and whoever may stand behind that `garage-keeper-0` and up. Add
+ * a name here once its picture is there.
  */
 const PAINTED: ReadonlySet<string> = new Set([
   'garage-counter',
@@ -33,24 +37,10 @@ const PAINTED: ReadonlySet<string> = new Set([
   'shack-porch-open',
   'shack-front',
   'shack-lantern',
-  'garage-keeper',
-  'diner-keeper',
-  'bait-keeper',
-  'produce-keeper',
-  'junk-keeper',
-  'taxidermy-keeper',
-  'codger-0',
-  'codger-0-blanket',
-  'codger-0-pipe',
-  'codger-0-blanket-pipe',
-  'codger-1',
-  'codger-1-blanket',
-  'codger-1-pipe',
-  'codger-1-blanket-pipe',
-  'codger-2',
-  'codger-2-blanket',
-  'codger-2-pipe',
-  'codger-2-blanket-pipe',
+  ...SHOPS.flatMap((shop) => CASTED.map((n) => `${shop}-keeper-${n}`)),
+  ...CASTED.flatMap((n) =>
+    ['', '-blanket', '-pipe', '-blanket-pipe'].map((w) => `codger-${n}${w}`),
+  ),
 ]);
 /** CSS pixels to one of a painted backdrop's, finer than a stand-in's. */
 export const PAINTED_PX = 2;

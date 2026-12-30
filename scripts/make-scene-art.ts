@@ -54,33 +54,38 @@ const CUTS: Record<string, Cut> = {
   'shack-lantern': { w: 72, figure: true },
 };
 /** People, all painted the same way: big enough for the largest window. */
-for (const name of [
-  'garage-keeper',
-  'diner-keeper',
-  'bait-keeper',
-  'produce-keeper',
-  'junk-keeper',
-  'taxidermy-keeper',
-  'codger-0',
-  'codger-0-blanket',
-  'codger-0-pipe',
-  'codger-0-blanket-pipe',
-  'codger-1',
-  'codger-1-blanket',
-  'codger-1-pipe',
-  'codger-1-blanket-pipe',
-  'codger-2',
-  'codger-2-blanket',
-  'codger-2-pipe',
-  'codger-2-blanket-pipe',
-]) {
-  CUTS[name] = { w: 224, figure: true };
-}
-// He came with a line of counter under his elbows.
-CUTS['bait-keeper'] = { w: 224, figure: true, keep: { bottom: 0.945 } };
+const PEOPLE = [0, 1, 2, 3, 4].flatMap((n) => [
+  ...['garage', 'diner', 'bait', 'produce', 'junk', 'taxidermy'].map((s) => `${s}-keeper-${n}`),
+  ...['', '-blanket', '-pipe', '-blanket-pipe'].map((has) => `codger-${n}${has}`),
+]);
+for (const name of PEOPLE) CUTS[name] = { w: 224, figure: true };
+// She came with a slab of counter under her elbows.
+CUTS['junk-keeper-3'] = { w: 224, figure: true, keep: { bottom: 0.885 } };
 
 /** Pixels in from a clear edge that the magenta can have tinted. */
 const FRINGE = 5;
+
+/** Clear whatever touches nobody: stray feathers would hang in the air beside a moving picture. */
+function dropSpecks(rgba: Buffer, w: number, h: number): void {
+  const seen = new Uint8Array(w * h);
+  const bodies: number[][] = [];
+  for (let start = 0; start < w * h; start++) {
+    if (seen[start] || !rgba[start * 4 + 3]) continue;
+    const body = [start];
+    seen[start] = 1;
+    for (const at of body) {
+      const x = at % w;
+      for (const next of [x > 0 ? at - 1 : -1, x < w - 1 ? at + 1 : -1, at - w, at + w]) {
+        if (next < 0 || next >= w * h || seen[next] || !rgba[next * 4 + 3]) continue;
+        seen[next] = 1;
+        body.push(next);
+      }
+    }
+    bodies.push(body);
+  }
+  bodies.sort((a, b) => b.length - a.length);
+  for (const at of bodies.slice(1).flat()) rgba.fill(0, at * 4, at * 4 + 4);
+}
 
 await mkdir(OUT, { recursive: true });
 
@@ -134,6 +139,7 @@ for (const [name, { w, keep, figure, quieter, behind }] of Object.entries(CUTS))
     .toBuffer();
   // A figure is cut hard. The game softens a backdrop's edges as it draws it down.
   for (let p = 3; figure && p < small.length; p += 4) small[p] = (small[p] ?? 0) > 127 ? 255 : 0;
+  if (PEOPLE.includes(name)) dropSpecks(small, w, h);
   const { size } = await sharp(small, { raw: { width: w, height: h, channels: 4 } })
     .png({ palette: true, colours: 200, dither: 0 })
     .toFile(resolve(OUT, `${name}.png`));

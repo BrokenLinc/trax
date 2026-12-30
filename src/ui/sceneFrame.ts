@@ -2,6 +2,7 @@ import { isShop } from '../inventory/trade.ts';
 import type { PoiKind } from '../world/pointsOfInterest.ts';
 import { Breathing, ROOM } from './breathing.ts';
 import { FRAME, bezel } from './frame.ts';
+import { KEEPERS, type Keeper } from './keepers.ts';
 import {
   PAINTED_PX,
   SCENE_PX,
@@ -25,6 +26,7 @@ import {
 import {
   BACK_NOTE,
   GREETINGS,
+  HANDED_BACK,
   PUMP_NOTE,
   SCENE_NAMES,
   scenesAt,
@@ -51,6 +53,8 @@ export interface SceneView {
   name: string;
   scene: SceneKind;
   light: SceneLight;
+  /** Which of a shop's people is minding it. */
+  keeper?: number;
   /** A house with somebody living in it. */
   home?: Home;
 }
@@ -214,10 +218,22 @@ export class SceneFrame {
         edge ? strip(edge) : shop ? paintFront(shop, 700, h) : paintRail(700, h),
       );
     }
-    this.say(scene === 'pump' ? PUMP_NOTE : scene === 'back' ? BACK_NOTE : GREETINGS[place]);
+    if (scene === 'pump') this.say(PUMP_NOTE);
+    else if (scene === 'back') this.say(BACK_NOTE);
+    else this.say(isShop(place) ? (this.minder?.greeting ?? '') : GREETINGS[place]);
     this.showTabs(scenesAt(place), scene);
     this.painted = this.stood = '';
     if (!arrived) this.paint();
+  }
+
+  private get minder(): Keeper | null {
+    const { place, keeper = 0 } = this.view ?? {};
+    return place && isShop(place) ? (KEEPERS[place][keeper] ?? null) : null;
+  }
+
+  /** Have a deal acknowledged. `kept` is whether some of it was handed back. */
+  thank(kept: boolean): void {
+    this.say([this.minder?.thanks ?? '', ...(kept ? [HANDED_BACK] : [])].join(' '));
   }
 
   /** Put words in the shopkeeper's mouth, or on the wall where there is none. */
@@ -287,7 +303,7 @@ export class SceneFrame {
     // Short enough that a full breath still fits.
     const [w, h] = [this.left.clientWidth, Math.floor(tall / (1 + ROOM))];
     if (w <= 0 || h <= 0) return;
-    const url = who ? neighbourUrl(who) : paintedUrl(`${place}-keeper`);
+    const url = who ? neighbourUrl(who) : paintedUrl(`${place}-keeper-${view.keeper ?? 0}`);
     const key = `${url}|${JSON.stringify(who)}|${w}|${h}`;
     if (key === this.stood) {
       this.breathing.wake();

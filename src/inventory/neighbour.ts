@@ -16,6 +16,8 @@ export type Trouble =
   | 'shabby';
 /** How many of those anybody has. */
 export const TROUBLES_EACH = 3;
+/** How many faces there are to answer a door. */
+export const LOOKS = 5;
 
 /** How well something helps: it will do, or it is just the thing. */
 export type Help = 'some' | 'much';
@@ -330,7 +332,7 @@ export class Neighbour {
     this.given = new Set(given);
     this.eased = eased;
     const rng = createRng(deriveSeed(seed, `neighbour:${place}`));
-    this.look = Math.floor(rng() * 3);
+    this.look = Math.floor(rng() * LOOKS);
     for (let i = this.troubles.length - 1; i > 0; i--) {
       const j = Math.floor(rng() * (i + 1));
       [this.troubles[i], this.troubles[j]] = [

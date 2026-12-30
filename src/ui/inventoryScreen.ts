@@ -53,7 +53,7 @@ import { HOLDER_STYLE, HolderWindows, type HolderBox } from './holderWindows.ts'
 import { itemDetails, type Dealings } from './itemDetails.ts';
 import { paintChain, paintLeather } from './sceneArt.ts';
 import { SCENE_CHROME, SCENE_STYLE, SceneFrame, type SceneView } from './sceneFrame.ts';
-import { HANDED_BACK, THANKS, type SceneKind } from './scenes.ts';
+import type { SceneKind } from './scenes.ts';
 import { NECK, TANK_GLASS_STYLE, TankGlass } from './tankGlass.ts';
 
 /** Squares are this many CSS pixels at most and least. */
@@ -1158,7 +1158,7 @@ export class InventoryScreen {
   showDeal(done: boolean): void {
     if (done && this.scene.attended) {
       const kept = this.inventory.handedBack().length > 0;
-      this.scene.say(kept ? HANDED_BACK : THANKS);
+      this.scene.thank(kept);
     } else this.warn(done ? 'Deal.' : 'No room in your bags for all of that.');
   }
 
