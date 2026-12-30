@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 
 import { gravelLoop, gravelVoice } from '../src/audio/gravelSound.ts';
 import { MODE7_DEFAULTS } from '../src/mode7Defaults.ts';
-import { DustField, dustDissolve, paintDustAtlas, type DustSource } from '../src/render/dust.ts';
+import {
+  DustField,
+  SmokeField,
+  dustDissolve,
+  paintDustAtlas,
+  type DustSource,
+} from '../src/render/dust.ts';
 import { DEFAULT_DIRT, ROAD_HALF_M, dirtUnder } from '../src/world/road.ts';
 
 const ride = (over: Partial<DustSource> = {}, seconds = 1, amount = 1): DustField => {
@@ -122,5 +128,26 @@ describe('gravel sound', () => {
     expect(Math.max(...levels)).toBeLessThan(mean * 1.9);
     expect(Math.min(...levels)).toBeGreaterThan(mean * 0.4);
     expect(Math.max(...loop.map(Math.abs))).toBeLessThan(mean * 6);
+  });
+});
+
+describe('smoke', () => {
+  const at = { row: 10, localX: 0, groundY: 0, dirt: 0, rowSpacing: 4 };
+  it('rises off the engine, stopped or not, and clears once nothing burns', () => {
+    for (const speed of [0, 6]) {
+      const field = new SmokeField();
+      let row = 10;
+      const go = (seconds: number, amount: number): void => {
+        for (let i = 0; i < seconds * 60; i++) {
+          row += speed / 60;
+          field.step(1 / 60, { ...at, row, speed }, amount);
+        }
+      };
+      go(1, 1);
+      expect(field.cards.length).toBeGreaterThan(8);
+      expect(Math.max(...field.cards.map((c) => c.y))).toBeGreaterThan(1.2);
+      go(3, 0);
+      expect(field.cards).toHaveLength(0);
+    }
   });
 });

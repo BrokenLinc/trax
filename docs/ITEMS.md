@@ -18,16 +18,20 @@ checks that everything can be had, and that everything has a use.
 
 ## The engine
 
-The seat panel is 16 by 10 squares and only ever holds a bedroll. It becomes two,
-stacked: the seat, 12 by 5, with a longer, thinner bedroll, and under it the
-engine, 12 by 5, open to anything.
+Built. The seat is 12 by 5 squares, with a long thin bedroll on it, and under it
+is the engine, 12 by 5, open to anything metal.
 
 - Cooking goes by the clock, not by miles, so it can be done while stopped
   somewhere. Most things take under a minute.
 - It is hottest in the middle, between the cylinders. The ends only keep warm.
 - The picture shows how done a thing is, and long past done it is burnt.
-- Metal and foil can go on it. Glass cracks. A shut can bursts.
-- It smells of what is on it, and smoke means look now.
+- Metal and foil can go on it, and nothing else. A shut can bursts.
+- Steam means it is cooking, a gleam that it is ready, and smoke to look now.
+- A bar on it fills while it cooks. Once done it is green, and red eats into that
+  until it is burnt. Smoke off the bike says so with the bags shut.
+- It goes on cooking with the bags open, even when the road waits. Jars do not:
+  they go by the day.
+- Too much water or vinegar never stops a recipe: what is over is left over.
 
 ## Keeping
 
@@ -69,7 +73,7 @@ something should wait on an hour, since a bedroll takes a while to come by.
 
 ## In what order
 
-1. **The engine and the pantry.** Engine, keeping, hungry codgers, the notebook, and
+1. **The engine and the pantry.** Built. Engine, keeping, hungry codgers, the notebook, and
    everything edible that needs nothing new to live in. It rescues most of what
    has no use today.
 2. **Roadkill and junk.** Roadkill, the taxidermist, pelts, bones, hubcaps, and
@@ -245,7 +249,7 @@ something should wait on an hour, since a bedroll takes a while to come by.
 | Wrench            | Houses, wrecks, garage                                                    | Gets hubcaps off wrecks                                                 |
 | Canteen           | Wrecks, back rooms, bait shop, junk shop                                  | Holds water; metal, so it can go on the engine                          |
 | Water bottle      | Start, houses, wrecks, diner                                              | Holds water; fills at a fishing hole                                    |
-| Glass jar         | Houses, diner, produce stand, junk shop                                   | Keeps things; cracks on a hot engine. Makes jar lantern                 |
+| Glass jar         | Houses, diner, produce stand, junk shop                                   | Keeps things; too fragile for a hot engine. Makes jar lantern           |
 | Tin mug           | Houses, wrecks, diner, junk shop                                          | Metal, so it can go on the engine                                       |
 | Gas can           | Houses, wrecks, back rooms, garage                                        | Spare gas                                                               |
 | Tea tin           | Houses, back rooms, diner                                                 | Holds a little; metal                                                   |

@@ -209,14 +209,13 @@ describe('bags inside bags', () => {
     expect(inv.canPlace('saddlebagLeft', at(left, 0, 0, 0), left)).toBe(false);
   });
 
-  it('leave the bedroll the seat, or most of a saddlebag', () => {
+  it('leave the bedroll the seat, or a good part of a bag', () => {
     const inv = fullyPacked();
     const roll = inv.add('bedroll');
     expect(roll?.at).toEqual({ slot: 'seat' });
     expect(gridsOf('bedroll')).toEqual([]);
-    expect(inv.move(roll?.id ?? -1, at(worn(inv, 'backpack'), 0, 0, 0, true))).toBe(false);
     expect(inv.move(roll?.id ?? -1, at(worn(inv, 'saddlebagLeft'), 0, 0, 0))).toBe(true);
-    expect(inv.squares().used).toBe(160);
+    expect(inv.squares().used).toBe(60);
   });
 });
 

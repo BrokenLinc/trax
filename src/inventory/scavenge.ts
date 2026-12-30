@@ -3,6 +3,7 @@ import { createRng, deriveSeed, type Rng } from '../world/rng.ts';
 import type { Loot } from './inventory.ts';
 import { ITEMS, type ItemKind } from './items.ts';
 import { split, volume } from './substances.ts';
+import { SCRAPS } from './trade.ts';
 
 type Finds = ReadonlyArray<readonly [kind: ItemKind, weight: number]>;
 
@@ -37,6 +38,10 @@ const HOUSE: Finds = [
   ['candle', 5],
   ['pliers', 4],
   ['wire', 4],
+  ['coffeeCan', 4],
+  ['foil', 4],
+  ['jellyJar', 4],
+  ...SCRAPS.map((kind) => [kind, 0.35] as const),
 ];
 
 /** What people keep in a glovebox, a door pocket and a trunk. */
@@ -93,6 +98,7 @@ const LOCKED: Finds = [
   ['jarLantern', 3],
   ['teaTin', 4],
   ['candle', 5],
+  ['gallonJug', 4],
 ];
 
 /**

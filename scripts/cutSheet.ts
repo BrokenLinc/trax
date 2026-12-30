@@ -54,14 +54,15 @@ export interface CutPicture {
 
 /**
  * Cut one picture off a raw sheet's flat magenta backdrop and shrink it to
- * fit a box. `cell` is its part of the sheet as fractions, 0 to 1.
+ * fit a box. `cell` is its part of the sheet as fractions, 0 to 1, and `tilt`
+ * the degrees clockwise that would set it straight.
  */
 export async function cutPicture(
   src: string,
   cell: { x0: number; y0: number; x1: number; y1: number },
   roomW: number,
   roomH: number,
-  thin = false,
+  { thin = false, tilt = 0 }: { thin?: boolean; tilt?: number } = {},
 ): Promise<CutPicture> {
   const { shave, cover } = thin ? THIN : SOLID;
   const meta = await sharp(artSource(src)).metadata();
@@ -76,11 +77,16 @@ export async function cutPicture(
     .raw()
     .toBuffer({ resolveWithObject: true });
   clearBackdrop(data, w, h, shave);
-  const box = bounds(data, w, h);
+  const straight = await sharp(data, { raw: { width: w, height: h, channels: 4 } })
+    .rotate(tilt, { background: { r: 0, g: 0, b: 0, alpha: 0 } })
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const [across, down] = [straight.info.width, straight.info.height];
+  const box = bounds(straight.data, across, down);
   const scale = Math.min(roomW / box.width, roomH / box.height);
   const width = Math.round(Math.min(roomW, box.width * scale * MAX_STRETCH));
   const height = Math.round(Math.min(roomH, box.height * scale * MAX_STRETCH));
-  const small = await sharp(data, { raw: { width: w, height: h, channels: 4 } })
+  const small = await sharp(straight.data, { raw: { width: across, height: down, channels: 4 } })
     .extract(box)
     .resize(width, height, { fit: 'fill', kernel: 'lanczos3' })
     .raw()

@@ -1,13 +1,14 @@
 import { describe, expect, it } from 'vitest';
 
 import { Inventory, gridsOf } from '../src/inventory/inventory.ts';
-import { ITEM_KINDS, WRITTEN, type ItemKind } from '../src/inventory/items.ts';
+import { ITEMS, ITEM_KINDS, WRITTEN, type ItemKind } from '../src/inventory/items.ts';
 import {
   CONTENT,
   GRUMBLES,
   NO_USE,
   Neighbour,
   RECIPES,
+  TROUBLES_EACH,
   answerTo,
   type Trouble,
 } from '../src/inventory/neighbour.ts';
@@ -18,7 +19,7 @@ import { nextBuilding, type BuildingDesign } from '../src/world/buildings.ts';
 import { isLivedIn } from '../src/world/homes.ts';
 
 const FLAT = { at: () => 0 };
-const TROUBLES: Trouble[] = ['cold', 'pipe', 'dark'];
+const TROUBLES = Object.keys(GRUMBLES) as Trouble[];
 const thing = (kind: ItemKind, fill: Fill | null = null, holds: ItemKind[] = []) => ({
   kind,
   fill,
@@ -73,6 +74,16 @@ describe('what helps', () => {
     expect(helpOf('dark', thing('jarLantern', null, ['candle']))).toBe('much thing');
   });
 
+  it('is food for the hungry, and something strong for the sleepy', () => {
+    expect(helpOf('hungry', thing('foilSupper'))).toBe('much thing');
+    expect(helpOf('hungry', thing('openBeans', { hotBeans: 400 }))).toBe('much inside');
+    expect(helpOf('hungry', thing('openBeans', { hotBeans: 400, gasoline: 5 }))).toBe('none');
+    expect(helpOf('tired', thing('mug', { coffee: 300, spentGrounds: 15 }))).toBe('much inside');
+    expect(helpOf('sweet', thing('jellyJar', { appleButter: 200 }))).toBe('much inside');
+    expect(helpOf('sour', thing('glassJar', { pickles: 200, vinegar: 60 }))).toBe('much inside');
+    expect(helpOf('sour', thing('glassJar', { water: 500, vinegar: 60 }))).toBe('none');
+  });
+
   it('never takes the last thing a rider could want back', () => {
     for (const trouble of TROUBLES) {
       for (const kind of ['cash', 'wallet', 'bikeKey', 'keyring', 'letter', 'tinStar'] as const) {
@@ -87,22 +98,25 @@ describe('a neighbour', () => {
   const fair = { ...good, help: 'some' } as const;
   const never = (): boolean => false;
 
-  it('has every trouble once, in an order of their own, one to a visit', () => {
+  it('has a few troubles, in an order of their own, one to a visit', () => {
     const orders = new Set<string>();
+    const all = new Set<Trouble | null>();
     for (let i = 0; i < 40; i++) {
       const who = new Neighbour('mode7', `shack:${i}:1`);
       const order: Array<Trouble | null> = [];
-      for (let visit = 0; visit < 3; visit++) {
+      for (let visit = 0; visit < TROUBLES_EACH; visit++) {
         expect(who.greet()).toBe(GRUMBLES[who.trouble ?? 'cold']);
         order.push(who.trouble);
         who.accept(thing('candle'), fair, never, true);
         expect(who.trouble).toBeNull();
       }
-      expect(new Set(order)).toEqual(new Set(TROUBLES));
+      expect(new Set(order).size).toBe(TROUBLES_EACH);
+      order.forEach((t) => all.add(t));
       expect(who.greet()).toBe(CONTENT);
       orders.add(order.join());
     }
-    expect(orders.size).toBe(6);
+    expect(all).toEqual(new Set(TROUBLES));
+    expect(orders.size).toBeGreaterThan(20);
   });
 
   it('gives a key, a recipe and a keepsake, and more for just the thing', () => {
@@ -125,10 +139,10 @@ describe('a neighbour', () => {
 });
 
 describe('gifts', () => {
-  it('are not for sale, and say what they are', () => {
+  it('say what they are, and the best are not for sale', () => {
     for (const kind of [...RECIPES, 'tinStar'] as const) {
       expect(WRITTEN[kind]?.note).toBeTruthy();
-      expect(interestIn('junk', thing(kind))).toBeNull();
+      if (!ITEMS[kind].price) expect(interestIn('junk', thing(kind))).toBeNull();
     }
   });
 

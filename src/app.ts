@@ -96,7 +96,7 @@ import { latticeHeight } from './render/pullOffDecal.ts';
 import { CueSound } from './audio/cueSound.ts';
 import { PumpSound } from './audio/pumpSound.ts';
 import { GravelSound } from './audio/gravelSound.ts';
-import { DustLayer } from './render/dust.ts';
+import { DustLayer, SMOKE_COLOR, SmokeField } from './render/dust.ts';
 import { ShakeMeter } from './inventory/churning.ts';
 import { NOBODY, Neighbour, answerTo } from './inventory/neighbour.ts';
 import { isLivedIn, placeId } from './world/homes.ts';
@@ -191,6 +191,8 @@ interface Doorstep {
 
 /** How far on to look for a derelict house to give somebody the key to, rows. */
 const HOUSE_SEARCH_ROWS = 3000;
+/** Cooking is slow enough to look in on now and then, not every frame. */
+const SIMMER_SEC = 0.25;
 
 /** A shop that has been traded with. */
 interface Shop {
@@ -284,6 +286,12 @@ export class App {
   private readonly doorsteps = new Map<string, Doorstep>();
   /** Whether somebody has come to the door since the rider pulled in. */
   private answered = false;
+  /** Seconds since the engine and the jars were last seen to. */
+  private simmered = 0;
+  /** Days of keeping the jars have yet to be given. */
+  private keptFor = 0;
+  /** Something on the engine is burning. */
+  private smoking = false;
   /** Where the locks are that keys have been handed out or found for. */
   private readonly locks = new Map<string, Pick<BuildingInstance, 'row' | 'side'>>();
   /** The part of the place the rider is in. */
@@ -294,6 +302,7 @@ export class App {
   private readonly cueSound: CueSound | null;
   private readonly dirtParams: DirtParams = { ...DEFAULT_DIRT };
   private readonly dust: DustLayer;
+  private readonly smoke: DustLayer;
   private readonly gravelSound: GravelSound | null;
   private readonly pumpSound: PumpSound | null;
   private visit: Visit | null = null;
@@ -378,6 +387,7 @@ export class App {
     this.pullInPath = new PullInPath(this.terrain.mesh, this.terrain);
     this.cueSound = opts.headless ? null : new CueSound();
     this.dust = new DustLayer(this.terrain.mesh, this.terrain);
+    this.smoke = new DustLayer(this.terrain.mesh, this.terrain, new SmokeField(), SMOKE_COLOR);
     this.gravelSound = opts.headless ? null : new GravelSound();
     this.pumpSound = opts.headless ? null : new PumpSound();
     for (const kind of STARTING_ITEMS) this.inventory.add(kind);
@@ -492,7 +502,11 @@ export class App {
       this.pollGamepads();
       // At a stop the world goes on around the parked bike, however long it takes.
       if (!this.paused && (this.isParked() || !this.inventoryScreen.isOpen())) this.simulate(dt);
-      else this.refreshOverlays();
+      else {
+        // The road waits while the rider is in the bags. What is on the engine does not.
+        if (!this.paused) this.simmer(dt);
+        this.refreshOverlays();
+      }
       this.render();
       this.updateFps(dt);
       this.rafHandle = requestAnimationFrame(frame);
@@ -524,6 +538,7 @@ export class App {
     this.gravelSound?.dispose();
     this.pumpSound?.dispose();
     this.dust.dispose();
+    this.smoke.dispose();
     this.inventoryScreen.destroy();
     this.speedDial.destroy();
     this.fuelDial.destroy();
@@ -562,6 +577,7 @@ export class App {
     this.world.reseed(seed);
     this.terrain.setWorld(this.world);
     this.dust.clear();
+    this.smoke.clear();
     this.simulate(0);
     this.render();
   }
@@ -580,6 +596,7 @@ export class App {
     this.turn.amount = 0;
     this.letterbox = 0;
     this.dust.clear();
+    this.smoke.clear();
     this.player.distance = distance;
     this.player.prevGroundY = null;
     this.simulate(0);
@@ -1418,6 +1435,8 @@ export class App {
     this.debugDraw.setAimVisible(this.camera.getMode() === 'aim');
     if (dt > 0) {
       this.day.timeOfDay = wrapDayTime(this.day.timeOfDay + dt / Math.max(1, this.day.dayLength));
+      this.keptFor += dt / Math.max(1, this.day.dayLength);
+      this.simmer(dt);
     }
     if (dt > 0) {
       stepEngine(
@@ -1441,6 +1460,23 @@ export class App {
     this.refreshOverlays();
   }
 
+  /** Cook what is on the engine, and let what is in jars get on with it. */
+  private simmer(dt: number): void {
+    this.simmered += dt;
+    if (this.simmered < SIMMER_SEC) return;
+    const seconds = this.simmered;
+    this.simmered = 0;
+    const { changed, came } = this.inventory.cook(seconds);
+    came.push(...this.inventory.age(this.keptFor));
+    this.keptFor = 0;
+    this.smoking = this.inventory.isBurning();
+    this.inventoryScreen.showCooking();
+    if (came.some(({ what }) => what === 'tornCan')) this.cueSound?.burst();
+    if (!changed && came.length === 0) return;
+    this.inventoryScreen.refresh();
+    this.inventoryScreen.showMade(came.map(({ id }) => id));
+  }
+
   /** Dust, gravel noise and a shaking from the shoulder and the pull-offs. */
   private rideOnDirt(dt: number, groundY: number): void {
     const { distance, lateralX, speed, airborne } = this.player;
@@ -1452,6 +1488,15 @@ export class App {
       { row: distance, localX: lateralX, groundY, speed, dirt, rowSpacing },
       dust ? dustAmount : 0,
     );
+    const engine = {
+      row: distance,
+      localX: lateralX,
+      groundY: this.player.y,
+      speed,
+      dirt,
+      rowSpacing,
+    };
+    this.smoke.update(dt, engine, this.smoking ? 1 : 0);
     if (dt > 0) this.gravelSound?.update(speed, dirt, sound ? volume : 0);
     const jolts = this.shaking.ride(speed * dt * rowSpacing, dirt, airborne);
     if (jolts > 0 && this.inventory.jostle(jolts)) this.inventoryScreen.refresh();
@@ -1795,6 +1840,7 @@ export class App {
   private rebakeScenery(): void {
     this.terrain.setWorld(this.world);
     this.dust.clear();
+    this.smoke.clear();
     this.sprites.setWorld(this.world);
     this.buildings.setWorld(this.world);
   }
@@ -1804,6 +1850,7 @@ export class App {
     this.world.reseed(`${this.world.getSeed()}+${Math.floor(Math.random() * 1e6)}`);
     this.terrain.setWorld(this.world);
     this.dust.clear();
+    this.smoke.clear();
   }
 
   /** Raw HUD and the lil-gui panel. The key strip stays up. */

@@ -17,6 +17,10 @@ export interface Substance {
   strains?: boolean;
   /** Pixels across one piece of it, when it comes in lumps. */
   lump?: number;
+  /** Turns to charcoal if it is left on the heat. */
+  burns?: boolean;
+  /** Not food, but no more than a nuisance in it. */
+  grit?: boolean;
   /** Shines in all colours where it meets the air. */
   sheen?: boolean;
 }
@@ -31,6 +35,7 @@ const SUBSTANCE_SPECS = {
     food: true,
     loose: true,
     strains: true,
+    burns: true,
   },
   spentLeaves: {
     name: 'spent tea leaves',
@@ -38,6 +43,7 @@ const SUBSTANCE_SPECS = {
     food: true,
     loose: true,
     strains: true,
+    burns: true,
   },
   salt: {
     name: 'salt',
@@ -55,8 +61,16 @@ const SUBSTANCE_SPECS = {
     loose: true,
     thickens: true,
     tint: 4,
+    burns: true,
   },
-  sand: { name: 'sand', pricePerL: 1, color: [200, 158, 98], loose: true, strains: true },
+  sand: {
+    name: 'sand',
+    pricePerL: 1,
+    color: [200, 158, 98],
+    loose: true,
+    strains: true,
+    grit: true,
+  },
   glue: { name: 'glue', pricePerL: 30, color: [240, 238, 222] },
   beans: {
     name: 'beans',
@@ -66,8 +80,15 @@ const SUBSTANCE_SPECS = {
     loose: true,
     strains: true,
     lump: 5,
+    burns: true,
   },
-  pumpkinGoo: { name: 'pumpkin goo', pricePerL: 0.6, color: [214, 116, 34], food: true },
+  pumpkinGoo: {
+    name: 'pumpkin goo',
+    pricePerL: 0.6,
+    color: [214, 116, 34],
+    food: true,
+    burns: true,
+  },
   pumpkinSeeds: {
     name: 'pumpkin seeds',
     pricePerL: 5,
@@ -75,6 +96,7 @@ const SUBSTANCE_SPECS = {
     food: true,
     loose: true,
     strains: true,
+    burns: true,
   },
   tomato: {
     name: 'diced tomato',
@@ -84,6 +106,7 @@ const SUBSTANCE_SPECS = {
     loose: true,
     strains: true,
     lump: 6,
+    burns: true,
   },
   kernels: {
     name: 'corn kernels',
@@ -93,6 +116,7 @@ const SUBSTANCE_SPECS = {
     loose: true,
     strains: true,
     lump: 4,
+    burns: true,
   },
   apple: {
     name: 'diced apple',
@@ -102,6 +126,7 @@ const SUBSTANCE_SPECS = {
     loose: true,
     strains: true,
     lump: 6,
+    burns: true,
   },
   // Not for eating: they are for whoever has ground to put them in.
   appleSeeds: {
@@ -120,10 +145,25 @@ const SUBSTANCE_SPECS = {
     loose: true,
     strains: true,
     lump: 8,
+    burns: true,
   },
-  cream: { name: 'cream', pricePerL: 7, color: [244, 234, 206], food: true, tint: 3 },
-  whipped: { name: 'whipped cream', pricePerL: 9, color: [252, 247, 234], food: true, tint: 3 },
-  buttermilk: { name: 'buttermilk', pricePerL: 3, color: [226, 226, 204], food: true, tint: 2 },
+  cream: { name: 'cream', pricePerL: 7, color: [244, 234, 206], food: true, tint: 3, burns: true },
+  whipped: {
+    name: 'whipped cream',
+    pricePerL: 9,
+    color: [252, 247, 234],
+    food: true,
+    tint: 3,
+    burns: true,
+  },
+  buttermilk: {
+    name: 'buttermilk',
+    pricePerL: 3,
+    color: [226, 226, 204],
+    food: true,
+    tint: 2,
+    burns: true,
+  },
   butter: {
     name: 'butter',
     pricePerL: 22,
@@ -132,7 +172,209 @@ const SUBSTANCE_SPECS = {
     loose: true,
     strains: true,
     lump: 6,
+    burns: true,
   },
+  vinegar: { name: 'vinegar', pricePerL: 3, color: [226, 206, 150], food: true },
+  sugar: {
+    name: 'sugar',
+    pricePerL: 2.5,
+    color: [246, 240, 228],
+    food: true,
+    loose: true,
+    dissolves: 0.8,
+    burns: true,
+  },
+  coffeeGrounds: {
+    name: 'coffee grounds',
+    pricePerL: 12,
+    color: [66, 40, 24],
+    food: true,
+    loose: true,
+    strains: true,
+  },
+  spentGrounds: {
+    name: 'spent grounds',
+    color: [48, 32, 24],
+    food: true,
+    loose: true,
+    strains: true,
+  },
+  coffee: { name: 'coffee', pricePerL: 5, color: [74, 42, 22], food: true, tint: 5 },
+  cucumberSlices: {
+    name: 'sliced cucumber',
+    pricePerL: 3.2,
+    color: [150, 188, 92],
+    food: true,
+    loose: true,
+    strains: true,
+    lump: 6,
+    burns: true,
+  },
+  eggs: {
+    name: 'eggs',
+    pricePerL: 5.5,
+    color: [196, 150, 108],
+    food: true,
+    loose: true,
+    strains: true,
+    lump: 10,
+  },
+  boiledEggs: {
+    name: 'boiled eggs',
+    pricePerL: 8,
+    color: [238, 226, 204],
+    food: true,
+    loose: true,
+    strains: true,
+    lump: 10,
+  },
+  hotBeans: {
+    name: 'hot beans',
+    pricePerL: 6,
+    color: [186, 78, 30],
+    food: true,
+    loose: true,
+    strains: true,
+    lump: 5,
+    burns: true,
+  },
+  pickles: {
+    name: 'pickles',
+    pricePerL: 9,
+    color: [122, 142, 52],
+    food: true,
+    loose: true,
+    strains: true,
+    lump: 6,
+    burns: true,
+  },
+  pickledEggs: {
+    name: 'pickled eggs',
+    pricePerL: 14,
+    color: [222, 178, 158],
+    food: true,
+    loose: true,
+    strains: true,
+    lump: 10,
+    burns: true,
+  },
+  chowChow: {
+    name: 'chow-chow',
+    pricePerL: 9,
+    color: [214, 134, 48],
+    food: true,
+    loose: true,
+    strains: true,
+    lump: 5,
+    burns: true,
+  },
+  roastedSeeds: {
+    name: 'roasted seeds',
+    pricePerL: 14,
+    color: [204, 158, 92],
+    food: true,
+    loose: true,
+    strains: true,
+    lump: 4,
+    burns: true,
+  },
+  driedKernels: {
+    name: 'dried corn',
+    pricePerL: 5,
+    color: [214, 150, 40],
+    food: true,
+    loose: true,
+    strains: true,
+    lump: 3,
+    burns: true,
+  },
+  popcorn: {
+    name: 'popcorn',
+    pricePerL: 3,
+    color: [250, 240, 208],
+    food: true,
+    loose: true,
+    strains: true,
+    lump: 8,
+    burns: true,
+  },
+  flatbread: {
+    name: 'hoecakes',
+    pricePerL: 5,
+    color: [222, 184, 116],
+    food: true,
+    loose: true,
+    strains: true,
+    lump: 10,
+    burns: true,
+  },
+  bread: {
+    name: 'bread',
+    pricePerL: 9,
+    color: [198, 140, 72],
+    food: true,
+    loose: true,
+    strains: true,
+    lump: 12,
+    burns: true,
+  },
+  biscuits: {
+    name: 'biscuits',
+    pricePerL: 12,
+    color: [232, 194, 122],
+    food: true,
+    loose: true,
+    strains: true,
+    lump: 10,
+    burns: true,
+  },
+  shortcake: {
+    name: 'shortcake',
+    pricePerL: 18,
+    color: [246, 220, 178],
+    food: true,
+    loose: true,
+    strains: true,
+    lump: 9,
+    burns: true,
+  },
+  saltFish: {
+    name: 'salt fish',
+    pricePerL: 32,
+    color: [226, 206, 178],
+    food: true,
+    loose: true,
+    strains: true,
+    lump: 8,
+    burns: true,
+  },
+  appleButter: {
+    name: 'apple butter',
+    pricePerL: 14,
+    color: [142, 74, 34],
+    food: true,
+    tint: 3,
+    burns: true,
+  },
+  pumpkinButter: {
+    name: 'pumpkin butter',
+    pricePerL: 11,
+    color: [184, 94, 28],
+    food: true,
+    tint: 3,
+    burns: true,
+  },
+  starter: {
+    name: 'sourdough starter',
+    pricePerL: 3,
+    color: [232, 220, 192],
+    food: true,
+    tint: 3,
+    burns: true,
+  },
+  cider: { name: 'cider', pricePerL: 6, color: [206, 142, 50], food: true, tint: 2 },
+  // An old cure for a bad stomach.
+  char: { name: 'charcoal', color: [34, 30, 28], food: true, loose: true, strains: true, lump: 5 },
 } as const satisfies Record<string, Substance>;
 
 export type SubstanceId = keyof typeof SUBSTANCE_SPECS;
@@ -224,7 +466,22 @@ export function steep(
 export function mix(a: Fill | null, b: Fill | null): Fill | null {
   const both = gather([...parts(a), ...parts(b)], (a?.brew ?? 0) + (b?.brew ?? 0));
   const { leaves, used } = steep(both, both);
-  return gather(parts(leaves), (both?.brew ?? 0) + used * BREW_PER_ML);
+  const all = gather(parts(leaves), (both?.brew ?? 0) + used * BREW_PER_ML);
+  return all && layered(all);
+}
+
+/** Biscuits, cream and fruit are shortcake as soon as they meet. */
+function layered(fill: Fill): Fill {
+  const { biscuits = 0, whipped = 0, apple = 0 } = fill;
+  // Three parts of biscuit to one of each of the others.
+  const each = Math.min(Math.floor(biscuits / 3), whipped, apple);
+  if (each === 0) return fill;
+  const rest = without(
+    without(without(fill, 'biscuits', biscuits - each * 3), 'whipped', whipped - each),
+    'apple',
+    apple - each,
+  );
+  return { ...rest, shortcake: (fill.shortcake ?? 0) + each * 5 };
 }
 
 /** Split off some of a mixture, with every substance in proportion and none lost to rounding. */

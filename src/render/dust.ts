@@ -66,24 +66,21 @@ export interface DustCard {
 }
 
 /**
- * The dust itself, with no rendering: cards live in road space, so they stay
- * where the tyre lifted them while the road carries them back past the camera.
+ * Cards in the air, with no rendering. They live in road space, so they stay
+ * where they were let go while the road carries them back past the camera.
  */
-export class DustField {
+export abstract class CardField {
   readonly cards: DustCard[] = [];
-  private readonly rng: Rng = createRng('dust');
-  private puffDebt = 0;
-  private chipDebt = 0;
 
   clear(): void {
     this.cards.length = 0;
-    this.puffDebt = 0;
-    this.chipDebt = 0;
   }
 
-  /** `amount` scales how much is lifted; 0 lets what is in the air settle. */
-  step(dt: number, src: DustSource, amount: number): void {
-    if (dt <= 0) return;
+  /** `amount` scales how much is let go; 0 lets what is in the air settle. */
+  abstract step(dt: number, src: DustSource, amount: number): void;
+
+  /** Carry along what is in the air, and drop what is done. */
+  protected drift(dt: number, src: DustSource): void {
     const drag = Math.exp(-DRAG_PER_SEC * dt);
     let kept = 0;
     for (const c of this.cards) {
@@ -108,7 +105,28 @@ export class DustField {
       this.cards[kept++] = c;
     }
     this.cards.length = kept;
+  }
 
+  protected add(card: DustCard): void {
+    if (this.cards.length < MAX_CARDS) this.cards.push(card);
+  }
+}
+
+/** What the tyres lift. */
+export class DustField extends CardField {
+  private readonly rng: Rng = createRng('dust');
+  private puffDebt = 0;
+  private chipDebt = 0;
+
+  override clear(): void {
+    super.clear();
+    this.puffDebt = 0;
+    this.chipDebt = 0;
+  }
+
+  step(dt: number, src: DustSource, amount: number): void {
+    if (dt <= 0) return;
+    this.drift(dt, src);
     const speed = Math.abs(src.speed);
     if (src.dirt <= 0 || amount <= 0 || speed < MIN_SPEED) {
       this.puffDebt = 0;
@@ -125,12 +143,11 @@ export class DustField {
   }
 
   private emit(src: DustSource, dt: number, fast: number, chip: boolean): void {
-    if (this.cards.length >= MAX_CARDS) return;
     const r = this.rng;
     // Thrown to either side, rarely straight back, so it comes out past the bike.
     const across = (r() < 0.5 ? -1 : 1) * (0.25 + 0.75 * r());
     const tyreM = r() < FRONT_SHARE ? TYRES_M.front : TYRES_M.rear;
-    this.cards.push({
+    this.add({
       // Spread over the step's travel, or at speed the dust comes out in clumps.
       row: src.row + tyreM / src.rowSpacing - src.speed * dt * r(),
       localX: src.localX + across * 0.4,
@@ -150,6 +167,42 @@ export class DustField {
       shape: Math.floor(r() * SHAPES),
       shade: 0.88 + r() * 0.24,
     });
+  }
+}
+
+/** Metres: the engine, from the rider card and off the road, and how far apart its sides are. */
+const ENGINE_M = { ahead: 0.35, up: 0.55, side: 0.42 };
+const SMOKE_PER_SEC = 30;
+
+/** Smoke off something burning on the engine: up past the rider when stopped, trailing when not. */
+export class SmokeField extends CardField {
+  private readonly rng: Rng = createRng('smoke');
+  private debt = 0;
+
+  step(dt: number, src: DustSource, amount: number): void {
+    if (dt <= 0) return;
+    this.drift(dt, src);
+    this.debt = amount > 0 ? this.debt + SMOKE_PER_SEC * amount * dt : 0;
+    const r = this.rng;
+    for (; this.debt >= 1; this.debt--) {
+      const side = r() < 0.5 ? -1 : 1;
+      this.add({
+        row: src.row + ENGINE_M.ahead / src.rowSpacing - src.speed * dt * r(),
+        localX: src.localX + side * ENGINE_M.side * (0.7 + 0.6 * r()),
+        y: src.groundY + ENGINE_M.up,
+        vRow: src.speed * (0.93 + r() * 0.06),
+        vx: side * r() * 0.35,
+        vy: 1.3 + r() * 1.1,
+        groundY: src.groundY,
+        age: 0,
+        life: 1.1 + r() * 1.1,
+        size: 0.22 + r() * 0.16,
+        grow: 0.45 + r() * 0.35,
+        chip: false,
+        shape: Math.floor(r() * SHAPES),
+        shade: 0.6 + r() * 0.5,
+      });
+    }
   }
 }
 
@@ -226,9 +279,11 @@ function lightLikeGround(shader: { vertexShader: string }): void {
     .replace(viewPosition, 'vViewPosition = - (modelViewMatrix * lightAt).xyz;');
 }
 
-/** Draws the dust kicked up by the tyres, in one call. */
+const DUST_COLOR = 0xd3bb8e;
+export const SMOKE_COLOR = 0x35302d;
+
+/** Draws dust or smoke, in one call. */
 export class DustLayer {
-  readonly field = new DustField();
   private readonly mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshLambertMaterial>;
   private readonly position: THREE.BufferAttribute;
   private readonly uv: THREE.BufferAttribute;
@@ -238,6 +293,8 @@ export class DustLayer {
   constructor(
     parent: THREE.Object3D,
     private readonly anchor: SpriteAnchor,
+    readonly field: CardField = new DustField(),
+    color = DUST_COLOR,
   ) {
     const { data, width, height } = paintDustAtlas();
     const map = new THREE.DataTexture(data, width, height);
@@ -266,7 +323,7 @@ export class DustLayer {
     geometry.setIndex(index);
     const material = new THREE.MeshLambertMaterial({
       map,
-      color: 0xd3bb8e,
+      color,
       vertexColors: true,
       alphaTest: 0.5,
       toneMapped: false,

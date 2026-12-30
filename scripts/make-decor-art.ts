@@ -51,7 +51,7 @@ async function main(): Promise<void> {
           y0: ROW_CUTS[row] ?? 0,
           y1: ROW_CUTS[row + 1] ?? 1,
         };
-        const pic = await cutPicture(src, cell, rect.w, rect.h, THIN.has(kind));
+        const pic = await cutPicture(src, cell, rect.w, rect.h, { thin: THIN.has(kind) });
         return {
           input: pic.data,
           raw: { width: pic.width, height: pic.height, channels: 4 as const },

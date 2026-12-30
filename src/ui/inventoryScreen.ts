@@ -256,16 +256,27 @@ const slotNamed = (id: SlotId): SlotSpec => {
   if (!spec) throw new Error(`no slot ${id}`);
   return spec;
 };
+/** One slot, or several over one another. */
+type Column = readonly SlotSpec[];
 /** The bags as they sit on the bike, with the rider's own in the middle. */
-const ROW: readonly SlotSpec[] = (
-  ['jacket', 'saddlebagLeft', 'backpack', 'saddlebagRight', 'seat'] as const
-).map(slotNamed);
+const ROW: readonly Column[] = (
+  [['jacket'], ['saddlebagLeft'], ['backpack'], ['saddlebagRight'], ['seat', 'engine']] as const
+).map((ids) => ids.map(slotNamed));
 /** The first line, and the second, when one row is too long for the window. */
 const UPPER = ROW.slice(0, 3);
 const LOWER = ROW.slice(3);
 
-const sum = (slots: readonly SlotSpec[]): number => slots.reduce((n, s) => n + s.w, 0);
-const tallest = (slots: readonly SlotSpec[]): number => Math.max(...slots.map((s) => s.h));
+const columnW = (column: Column): number => Math.max(...column.map((s) => s.w));
+const sum = (columns: readonly Column[]): number => columns.reduce((n, c) => n + columnW(c), 0);
+/** CSS pixels of the tallest column: its squares, and what goes round every slot in it. */
+const tallest = (columns: readonly Column[], cell: number): number =>
+  Math.max(
+    ...columns.map(
+      (c) =>
+        sumH(c) * cell +
+        c.reduce((n, s) => n + (s.id === 'engine' ? 0 : SLOT_HEAD) + FRAME * 2 + GAP, -GAP),
+    ),
+  );
 
 /** The shelf over the counter, which nothing in the middle of a scene is taller than. */
 const MIDDLE = [slotNamed('shelf'), slotNamed('counter')] as const;
@@ -286,14 +297,18 @@ export function rowLayout(
   height: number,
   pixelRatio = 1,
 ): { cell: number; split: boolean } {
-  const most = (rows: ReadonlyArray<readonly SlotSpec[]>): number => {
+  const most = (rows: ReadonlyArray<readonly Column[]>): number => {
     const roomW = rows.map(
       (r) => (width - (MARGIN + RIM) * 2 - GAP * (r.length - 1) - FRAME * 2 * r.length) / sum(r),
     );
-    const bags = CHAIN + RIM + DIAL_STRIP + rows.length * (SLOT_HEAD + FRAME * 2 + GAP);
-    const scene = SCENE_CHROME + middleH(0) + MARGIN;
-    const squaresH = rows.reduce((n, r) => n + tallest(r), 0) + sumH(MIDDLE);
-    return Math.min(...roomW, (height - bags - scene) / squaresH, CELL.max);
+    const scene = SCENE_CHROME + MARGIN;
+    const spare = (cell: number): number =>
+      height -
+      (CHAIN + RIM + DIAL_STRIP + scene + middleH(cell)) -
+      rows.reduce((n, r) => n + tallest(r, cell) + GAP, 0);
+    let cell: number = CELL.max;
+    while (cell > 0 && spare(cell) < 0) cell -= 0.25;
+    return Math.min(...roomW, cell);
   };
   const snug = (size: number): number => {
     const step = ITEM_PX / pixelRatio;
@@ -317,6 +332,7 @@ const REFUSALS: Readonly<Record<NonNullable<DropSpot['refusal']>, string>> = {
   noRoom: 'No room there.',
   closed: 'Open that bag first.',
   wrongType: "That doesn't go in there.",
+  tooHot: 'Too hot for that. Only metal goes on the engine.',
   full: 'It is full.',
   nothingToPour: 'It is empty. There is nothing to pour.',
   notFuel: 'Only gasoline goes in the tank.',
@@ -409,6 +425,7 @@ function ensureStyle(): void {
       flex-wrap: wrap;
       width: calc(var(--cell) * ${sum(UPPER)} + ${GAP * (UPPER.length - 1) + FRAME * 2 * UPPER.length}px);
     }
+    .mode7-stack { display: flex; flex: none; flex-direction: column; justify-content: space-between; gap: ${GAP}px; }
     .mode7-slot { display: flex; flex: none; flex-direction: column; background: #1f1812; ${bezel()} }
     .mode7-slot header {
       display: flex;
@@ -521,6 +538,25 @@ function ensureStyle(): void {
     .mode7-item > .mode7-wanted { position: absolute; right: 0; bottom: 0; pointer-events: none; }
     .mode7-slot header.is-wanted span::after { content: attr(data-mark); margin-left: 6px; }
     .mode7-watermark { position: absolute; opacity: 0.3; pointer-events: none; }
+    /* Glowing over the cylinders, where the heat is. It needs no name: anybody can see what it is. */
+    .mode7-inventory [data-slot='engine'] header { display: none; }
+    [data-slot='engine'] .mode7-room { background: radial-gradient(ellipse 46% 80% at 50% 55%, #a8431a 0, #5c2712 45%, #1d1511 100%); }
+    [data-slot='engine'] .mode7-watermark { opacity: 0.72; }
+    [data-slot='engine'] .mode7-grid { opacity: 0.6; }
+    /* Off whatever is on the heat: steam while it cooks, a gleam once it is ready, then smoke. */
+    .mode7-puff { position: absolute; top: 0; width: 4px; height: 4px; opacity: 0; pointer-events: none; background: #f4ecdc; box-shadow: 4px 0 #f4ecdc, 0 -4px #f4ecdccc, 4px -4px #f4ecdc88; animation: mode7-puff 1.8s steps(9) infinite; }
+    .mode7-item.is-burning .mode7-puff { background: #8a8078; box-shadow: 4px 0 #5d554f, -4px 0 #5d554f, 0 -4px #a39a92, 4px -4px #746b64, 0 4px #746b64; animation-duration: 1.1s; }
+    .mode7-item.is-burning > :first-child, .mode7-item.is-burning > canvas { filter: brightness(0.62); }
+    .mode7-item.is-done > :first-child { filter: drop-shadow(0 0 4px #ffd98a) brightness(1.12); }
+    @keyframes mode7-puff { 0% { transform: translateY(6px); opacity: 0; } 25% { opacity: 0.9; } 100% { transform: translate(5px, -22px); opacity: 0; } }
+    /* Fills up while it cooks. Once done it is all green, and red eats into that until it is burnt. */
+    .mode7-cooking { position: absolute; left: 10%; right: 10%; bottom: 3px; height: 5px; border: 1px solid #120d09; background: #2b2118; pointer-events: none; }
+    .mode7-cooking i { display: block; width: calc(var(--share) * 100%); height: 100%; background: #f0b440; }
+    .mode7-item.is-done .mode7-cooking, .mode7-item.is-burning .mode7-cooking { background: #7fae5a; }
+    .mode7-item.is-done .mode7-cooking i, .mode7-item.is-browning .mode7-cooking i, .mode7-item.is-burning .mode7-cooking i { background: #d8432c; }
+    .mode7-item.is-made { animation: mode7-made 0.5s steps(6); }
+    @keyframes mode7-made { 0% { filter: brightness(2.6); transform: translateY(0); } 40% { transform: translateY(-7px); } 100% { transform: translateY(0); } }
+    @media (prefers-reduced-motion: reduce) { .mode7-item.is-made { animation: none; } .mode7-puff { animation: none; opacity: 0.8; } }
     .mode7-watermark img { display: block; image-rendering: pixelated; }
     .mode7-grid {
       position: absolute;
@@ -819,7 +855,7 @@ export class InventoryScreen {
     this.floor.className = 'mode7-floor';
     this.floor.hidden = true;
     this.slots = [
-      ...ROW.map((spec) => this.buildSlot(spec, this.row)),
+      ...ROW.flatMap((column) => this.buildColumn(column)),
       this.buildSlot(slotNamed('floor'), this.floor),
       ...MIDDLE.map((spec) => this.buildSlot(spec, this.trade)),
     ];
@@ -886,6 +922,13 @@ export class InventoryScreen {
     window.addEventListener('resize', this.fit);
     this.setScene(null);
     this.refresh();
+  }
+
+  private buildColumn(column: Column): SlotView[] {
+    const stack = document.createElement('div');
+    stack.className = 'mode7-stack';
+    this.row.append(stack);
+    return column.map((spec) => this.buildSlot(spec, stack));
   }
 
   private buildSlot(spec: SlotSpec, parent: HTMLElement): SlotView {
@@ -990,6 +1033,20 @@ export class InventoryScreen {
   /** Show off what somebody has just set down. */
   showGift(items: readonly InventoryItem[]): void {
     for (const { id } of items) this.itemEl(id)?.classList.add('is-found');
+  }
+
+  /** Move the bars along on whatever is cooking. */
+  showCooking(): void {
+    if (!this.open_) return;
+    for (const bar of this.row.querySelectorAll<HTMLElement>('.mode7-cooking')) {
+      const id = Number(bar.closest<HTMLElement>('[data-item]')?.dataset['item'] ?? -1);
+      bar.style.setProperty('--share', String(this.inventory.cookingOf(id)?.share ?? 0));
+    }
+  }
+
+  /** Point out what heat or time has just made. */
+  showMade(ids: readonly number[]): void {
+    for (const id of ids) this.itemEl(id)?.classList.add('is-made');
   }
 
   /** Show a shop's shelf and counter, or put them away. */
@@ -1112,6 +1169,8 @@ export class InventoryScreen {
 
   /** Put what is in hand back, or close the window in front. False when there is neither. */
   putBack(): boolean {
+    // What it was telling of may be about to go.
+    this.tip.classList.remove('is-on');
     if (!this.held) return this.fuelStop.putBack() || this.holders.closeTop();
     this.cancelHeld();
     return true;
@@ -1158,8 +1217,9 @@ export class InventoryScreen {
     const grids = item ? gridsOf(item.kind) : [];
     const open = grids.length > 0 && item?.open === true;
     const isRoom = !!item && isPlace(item.kind);
+    const shuts = !isRoom && item?.kind !== 'engine';
     title.textContent = isRoom ? this.placeName : item ? ITEMS[item.kind].name : spec.label;
-    toggle.hidden = grids.length === 0 || isRoom;
+    toggle.hidden = grids.length === 0 || !shuts;
     toggle.textContent = open ? 'X' : 'Open';
     toggle.setAttribute('aria-expanded', String(open));
     toggle.setAttribute('aria-label', `${open ? 'Close' : 'Open'} ${title.textContent}`);
@@ -1244,6 +1304,17 @@ export class InventoryScreen {
     el.classList.toggle('is-lifted', this.held?.id === item.id);
     el.classList.toggle('is-shining', this.inventory.shines(item));
     el.classList.toggle('is-usable', this.canUseOn(item));
+    const cooking = this.inventory.cookingOf(item.id);
+    if (cooking) {
+      const { look, share } = cooking;
+      el.classList.add(`is-${look}`);
+      if (look === 'cooking' || look === 'burning') el.append(...puffs(w));
+      const bar = document.createElement('div');
+      bar.className = 'mode7-cooking';
+      bar.append(document.createElement('i'));
+      bar.style.setProperty('--share', String(share));
+      el.append(bar);
+    }
     return el;
   }
 
@@ -1331,7 +1402,7 @@ export class InventoryScreen {
       dd.textContent = value;
       about.append(dt, dd);
     }
-    this.tip.replaceChildren(name, about, ...writing(item.kind));
+    this.tip.replaceChildren(name, about, ...writing(item));
     this.putBeside(this.tip, { x: e.clientX, y: e.clientY });
   }
 
@@ -1679,6 +1750,18 @@ function place(el: HTMLElement, x: number, y: number, w: number, h: number): voi
   el.style.height = squares(h);
 }
 
+/** Steam or smoke rising off something so many squares wide, one puff after another. */
+function puffs(w: number): HTMLElement[] {
+  const many = Math.max(2, Math.round(w / 2));
+  return Array.from({ length: many }, (_, i) => {
+    const puff = document.createElement('i');
+    puff.className = 'mode7-puff';
+    puff.style.left = `${((i + 0.5) / many) * 100}%`;
+    puff.style.animationDelay = `-${((i * 0.7) % 1.8).toFixed(1)}s`;
+    return puff;
+  });
+}
+
 /** How an item lies where it is. Upright in a slot. */
 function poseOf({ at }: InventoryItem): Pose {
   // Only these two: a place has more to it, which must not follow the item to the next.
@@ -1686,12 +1769,12 @@ function poseOf({ at }: InventoryItem): Pose {
 }
 
 /** What is written on something, over pictures of what it tells of. */
-function writing(kind: ItemKind): HTMLElement[] {
+function writing({ kind, own }: InventoryItem): HTMLElement[] {
   const written = WRITTEN[kind];
   if (!written) return [];
-  const { note, from, into } = written;
+  const { note, plain, from, into } = written;
   const words = document.createElement('p');
-  words.textContent = note;
+  words.textContent = own ? (plain ?? note) : note;
   if (from.length === 0) return [words];
   const picture = (of: ItemKind): HTMLImageElement => {
     const img = new Image();

@@ -34,6 +34,9 @@ interface ShopSpec {
   till: readonly [number, number];
 }
 
+/** Recipes people have copied out and lost, sold or left in a drawer. */
+export const SCRAPS = ITEM_KINDS.filter((k) => ITEMS[k].type === 'recipe' && ITEMS[k].price);
+
 /** A jar with room left in it to slosh. */
 const CREAM: Fill = { cream: 350 };
 
@@ -42,6 +45,10 @@ const SHOPS: Readonly<Record<ShopKind, ShopSpec>> = {
     sells: [
       ['beans', 9, 4],
       ['glassJar', 7, 2, CREAM],
+      ['vinegarBottle', 6, 1],
+      ['sugarBag', 5, 1],
+      ['coffeeCan', 7, 2],
+      ['foil', 6, 3],
       ['saltBox', 4, 2],
       ['teaTin', 4, 2],
       ['mug', 4, 2],
@@ -53,7 +60,18 @@ const SHOPS: Readonly<Record<ShopKind, ShopSpec>> = {
     buys: { types: ['food'], kinds: ['flourSack', 'openBeans'], contents: ['food'] },
     needs: {
       types: ['produce', 'candle'],
-      contents: ['tomato', 'kernels', 'apple', 'fish', 'butter'],
+      contents: [
+        'tomato',
+        'kernels',
+        'apple',
+        'fish',
+        'butter',
+        'pickles',
+        'chowChow',
+        'bread',
+        'biscuits',
+        'shortcake',
+      ],
     },
     till: [30, 90],
   },
@@ -68,7 +86,11 @@ const SHOPS: Readonly<Record<ShopKind, ShopSpec>> = {
       ['lighter', 3, 1],
     ],
     buys: { types: ['tackle'], kinds: ['beans', 'waterBottle'] },
-    needs: { types: ['tool'], kinds: ['gasCan', 'handLure'], contents: ['gasoline'] },
+    needs: {
+      types: ['tool'],
+      kinds: ['gasCan', 'handLure'],
+      contents: ['gasoline', 'pickledEggs', 'saltFish', 'coffee'],
+    },
     till: [25, 80],
   },
   produce: {
@@ -77,6 +99,10 @@ const SHOPS: Readonly<Record<ShopKind, ShopSpec>> = {
       ['corn', 8, 4],
       ['tomato', 7, 4],
       ['pumpkin', 4, 1],
+      ['cucumber', 7, 4],
+      ['egg', 7, 6],
+      ['jellyJar', 5, 2],
+      ['sugarBag', 3, 1],
       ['glassJar', 4, 2],
       ['glassJar', 5, 1, CREAM],
       ['flourSack', 3, 1],
@@ -85,9 +111,12 @@ const SHOPS: Readonly<Record<ShopKind, ShopSpec>> = {
     buys: {
       types: ['produce'],
       kinds: ['waterBottle', 'canteen', 'saltBox', 'openPumpkin'],
-      contents: ['salt', 'pumpkinSeeds', 'butter', 'buttermilk'],
+      contents: ['salt', 'pumpkinSeeds', 'butter', 'buttermilk', 'cider', 'vinegar'],
     },
-    needs: { types: ['handmade', 'bedding'], contents: ['appleSeeds'] },
+    needs: {
+      types: ['handmade', 'bedding'],
+      contents: ['appleSeeds', 'appleButter', 'pumpkinButter'],
+    },
     till: [20, 70],
   },
   garage: {
@@ -130,6 +159,8 @@ const SHOPS: Readonly<Record<ShopKind, ShopSpec>> = {
       ['canteen', 3, 1],
       ['roadMap', 3, 1],
       ['wallet', 2, 1],
+      ['gallonJug', 3, 1],
+      ...SCRAPS.map((kind) => [kind, 0.2, 1] as const),
     ],
     // Anything with a price that won't go off.
     buys: {
@@ -153,7 +184,7 @@ const SHOPS: Readonly<Record<ShopKind, ShopSpec>> = {
 };
 
 /** Squares of shelf to fill at the most, so a few big things don't crowd out the rest. */
-const SHELF_ROOM = 240;
+const SHELF_ROOM = 256;
 const FEWEST = 5;
 const MOST = 9;
 

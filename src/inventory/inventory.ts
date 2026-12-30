@@ -1,5 +1,14 @@
 import { GEAR_PIECES, NO_GEAR, type GearPiece, type RiderGear } from '../render/riderGear.ts';
-import { DICED, ITEMS, JOINED, MADE, isPlace, type ItemKind } from './items.ts';
+import {
+  cookingOf,
+  finished,
+  nextFor,
+  overHeat,
+  type Cooking,
+  type Progress,
+  type Way,
+} from './cooking.ts';
+import { DICED, ITEMS, JOINED, MADE, TEACHES, isPlace, type ItemKind } from './items.ts';
 import { GEAR_ITEMS, SLOTS, type GridSpec, type PlaceSlot, type SlotId } from './storage.ts';
 import type { Interest, Priced } from './trade.ts';
 import {
@@ -50,6 +59,17 @@ export interface InventoryItem {
   readonly forSale: boolean;
   /** The place whose lock a key turns. A key without one is to somewhere far from here. */
   readonly fits?: string;
+  /** How far heat, and time, have got with it. */
+  readonly heat?: Progress;
+  readonly keep?: Progress;
+  /** A recipe the rider worked out. */
+  readonly own?: true;
+}
+
+/** Something that heat or time has just made. */
+export interface Outcome {
+  id: number;
+  what: Progress['what'];
 }
 
 /** Why an item can't go somewhere. */
@@ -61,6 +81,8 @@ export type Refusal =
   | 'noRoom'
   | 'wrongType'
   | 'full'
+  /** Would burn, melt or crack on the engine. */
+  | 'tooHot'
   /** The shop's, and not paid for. */
   | 'notYours'
   /** The rider's, held over the shop's shelf. */
@@ -346,7 +368,7 @@ export class Inventory {
 
   setOpen(id: number, open: boolean): void {
     const item = this.items.get(id);
-    if (!item || !isBag(item.kind) || isPlace(item.kind)) return;
+    if (!item || !isBag(item.kind) || isPlace(item.kind) || item.kind === 'engine') return;
     this.before = null;
     this.items.set(id, { ...item, open });
     this.memory.set(item.kind, open);
@@ -385,6 +407,7 @@ export class Inventory {
     const bag = this.usable(to.bag);
     const accepts = bag && ITEMS[bag.kind].accepts;
     if (accepts && ITEMS[kind].type !== accepts) return 'wrongType';
+    if (bag?.kind === 'engine' && !ITEMS[kind].metal) return 'tooHot';
     const spec = bag && gridsOf(bag.kind)[to.grid];
     if (!bag || !spec || bag.id === id) return 'noRoom';
     if (!Number.isInteger(to.x) || !Number.isInteger(to.y)) return 'noRoom';
@@ -533,8 +556,10 @@ export class Inventory {
       const root = this.root(i.at);
       return ITEMS[i.kind].accepts === type && !(root && isPlace(root.kind));
     });
-    // Never in a place: that is for putting things down on purpose.
-    const bags = SLOTS.flatMap(({ id }) => this.inSlot(id) ?? []).filter((b) => !isPlace(b.kind));
+    // Never in a place, or on the engine: those are for putting things on purpose.
+    const bags = SLOTS.flatMap(({ id }) => this.inSlot(id) ?? []).filter(
+      (b) => !isPlace(b.kind) && b.kind !== 'engine',
+    );
     for (const { id } of [...holders, ...bags]) {
       const at = this.roomIn(id, kind);
       if (at) return at;
@@ -617,7 +642,7 @@ export class Inventory {
     const { capacityMl = 0, only } = ITEMS[vessel.kind];
     if (!cut || only) return no('notFuel');
     const armed = this.list().some((i) => ITEMS[i.kind].use === 'cut' && !i.forSale);
-    if (!armed) return no('noKnife');
+    if (!armed && !cut.whole) return no('noKnife');
     if (volume(vessel.fill) + volume(cut.fill) > capacityMl) return no('wontFit');
     const filled = { ...vessel, fill: mix(vessel.fill, cut.fill) };
     if (!cut.leaves) return { refusal: null, after: [filled], gone: food.id };
@@ -632,11 +657,13 @@ export class Inventory {
     const { refusal, after, gone } = this.using(held, on) ?? { refusal: null, after: [] };
     if (refusal || after.length === 0) return false;
     this.remember();
+    const were = [held, on].flatMap((id) => this.items.get(id) ?? []);
     if (gone !== undefined) this.items.delete(gone);
     for (const item of after) {
       this.items.set(item.id, item);
       this.nextId = Math.max(this.nextId, item.id + 1);
     }
+    this.learn(were, after);
     return true;
   }
 
@@ -724,11 +751,98 @@ export class Inventory {
       if (!item.fill || item.forSale || volume(item.fill) > capacityMl * SLOSH) continue;
       const fill = churn(item.fill, jolts);
       if (fill === item.fill) continue;
-      this.items.set(item.id, { ...item, fill });
+      const shaken = { ...item, fill };
+      this.items.set(item.id, shaken);
+      this.learn([item], [shaken]);
       changed = true;
     }
     if (changed) this.before = null;
     return changed;
+  }
+
+  /** What is on the engine, and how much of it is over the heat, 0 to 1. */
+  private onEngine(): Array<{ item: InventoryItem; hot: number }> {
+    const engine = this.inSlot('engine');
+    if (!engine) return [];
+    return this.contents(engine.id).map((item) => ({
+      item,
+      hot: overHeat(item.at.x, footprint(item.kind, item.at).w),
+    }));
+  }
+
+  /** How something is getting on over the heat. Null anywhere else, or when heat does nothing to it. */
+  cookingOf(id: number): Cooking | null {
+    const on = this.onEngine().find(({ item }) => item.id === id);
+    if (!on || on.hot === 0) return null;
+    return cookingOf(on.item.kind, on.item.fill, on.item.heat);
+  }
+
+  /** Whether something on the engine is about to be past saving. */
+  isBurning(): boolean {
+    return this.onEngine().some(({ item }) => this.cookingOf(item.id)?.look === 'burning');
+  }
+
+  /** Give everything on the engine some seconds of heat. `changed` when any of it looks different. */
+  cook(seconds: number): { changed: boolean; came: Outcome[] } {
+    const came: Outcome[] = [];
+    let changed = false;
+    for (const { item, hot } of this.onEngine()) {
+      if (hot === 0) continue;
+      const looked = this.cookingOf(item.id)?.look;
+      const what = this.further(item, 'heat', seconds * hot);
+      if (what) came.push({ id: item.id, what });
+      if (what || looked !== this.cookingOf(item.id)?.look) changed = true;
+    }
+    return { changed, came };
+  }
+
+  /** Let time go by for everything the rider has in jars. */
+  age(days: number): Outcome[] {
+    return this.list().flatMap((item) => {
+      if (!item.fill || item.forSale || ITEMS[item.kind].fixed) return [];
+      const what = this.further(item, 'keep', days);
+      return what ? [{ id: item.id, what }] : [];
+    });
+  }
+
+  /** Move something along. Returns what it has turned into, once it has. */
+  private further(item: InventoryItem, way: Way, by: number): Progress['what'] | null {
+    const next = nextFor(item.kind, item.fill, way);
+    if (!next) return null;
+    const was = item[way]?.what === next.what ? (item[way]?.for ?? 0) : 0;
+    if (was + by < next.takes) {
+      this.items.set(item.id, { ...item, [way]: { what: next.what, for: was + by } });
+      return null;
+    }
+    const { heat: _, keep: __, ...plain } = item;
+    const done = finished(plain, next.what);
+    this.items.set(item.id, done);
+    // It may not fit where it was, now that it has burst.
+    const { at } = done;
+    if (at && !isSlot(at) && this.refusal(done.kind, at, done.id)) {
+      const to = this.roomIn(at.bag, done.kind, done.id) ?? this.findRoom(done.kind);
+      this.items.set(item.id, { ...done, at: to ?? at });
+    }
+    this.before = null;
+    this.learn([item], [done]);
+    return next.what;
+  }
+
+  /** Have the rider write down how to make whatever is new in `after`, if it is news to them. */
+  private learn(before: readonly InventoryItem[], after: readonly InventoryItem[]): void {
+    const book = this.list().find((i) => i.kind === 'recipeBook');
+    if (!book) return;
+    const things = (of: readonly InventoryItem[]) =>
+      new Set(of.flatMap((i) => [i.kind, ...parts(i.fill).map(([id]) => id)]));
+    const old = things(before);
+    for (const thing of things(after)) {
+      const kind = old.has(thing) ? undefined : TEACHES[thing];
+      const at = kind && !this.hasHad(kind) ? this.roomIn(book.id, kind) : null;
+      if (!kind || !at) continue;
+      // Not `add`: this must not get in the way of taking back what taught it.
+      const id = this.nextId++;
+      this.items.set(id, { id, kind, at, open: false, fill: null, forSale: false, own: true });
+    }
   }
 
   /** Use up some of what is in the tank. */
@@ -977,7 +1091,7 @@ export class Inventory {
     if (!at || !this.canPlace(kind, at)) return null;
     if (ITEMS[kind].unique && [...this.items.values()].some((i) => i.kind === kind)) return null;
     this.before = null;
-    const open = isBag(kind) && this.memory.get(kind);
+    const open = isBag(kind) && (kind === 'engine' || this.memory.get(kind));
     const fill = ITEMS[kind].found ?? null;
     const item: InventoryItem = {
       id: this.nextId++,

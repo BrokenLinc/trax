@@ -1,11 +1,13 @@
 import { createRng, deriveSeed } from '../world/rng.ts';
 import { gridsOf } from './inventory.ts';
 import type { ItemKind } from './items.ts';
-import { parts, strength, type SubstanceId } from './substances.ts';
+import { SUBSTANCES, parts, strength, type SubstanceId } from './substances.ts';
 import type { Priced } from './trade.ts';
 
 /** Something that ails somebody living out here. */
-export type Trouble = 'cold' | 'pipe' | 'dark';
+export type Trouble = 'cold' | 'pipe' | 'dark' | 'hungry' | 'tired' | 'sweet' | 'sour';
+/** How many of those anybody has. */
+export const TROUBLES_EACH = 3;
 
 /** How well something helps: it will do, or it is just the thing. */
 export type Help = 'some' | 'much';
@@ -22,6 +24,11 @@ export const GRUMBLES: Readonly<Record<Trouble, string>> = {
   cold: 'What? Shut that wind out. Stove’s dead, and I can’t get warm for love nor money.',
   pipe: 'Forty years I had that pipe. Then I sat on it. Now what am I meant to chew on?',
   dark: 'That you, Walt? Can’t see a thing past sundown. Walked into the goat again.',
+  hungry:
+    'You smell that? No? That’s ’cause there’s nothing cooking. My belly thinks my throat’s been cut.',
+  tired: 'Hm? I’m up. I’m up. Fell asleep in the wash bucket. Need something with a kick to it.',
+  sweet: 'Doc took my sugar away. Doc’s dead now. Got anything sweet?',
+  sour: 'Everything tastes like porridge since the jars ran out. I want something that bites back.',
 };
 export const CONTENT = 'Oh, it’s you. Set a while. I’ve nothing left to grumble about.';
 export const NOBODY = 'Nobody answers.';
@@ -45,7 +52,64 @@ const PLAIN: Readonly<Record<Trouble, Plain>> = {
   dark: {
     candle: ['some', 'One candle. I’ll see the goat coming, at least.'],
   },
+  hungry: {
+    foilSupper: [
+      'much',
+      'You cooked that on a motorcycle? Get in here. No. Leave it, then get out.',
+    ],
+    foilTrout: ['some', 'It’s raw. I’ve had worse. I’ve had worse today.'],
+    corn: ['some', 'I’ve got the one tooth for it.'],
+    burntLump: ['some', 'Mm. Crunchy.'],
+  },
+  tired: {},
+  sweet: {
+    apple: ['some', 'That’ll do. It’s no pie.'],
+  },
+  sour: {},
 };
+
+type Served = Readonly<Partial<Record<SubstanceId, readonly [Help, string]>>>;
+
+/** What they make of food and drink, when that is most of what is in something. */
+const SERVED: Readonly<Partial<Record<Trouble, Served>>> = {
+  cold: {
+    hotBeans: ['much', 'Oh, that’s hot. That’s HOT. Don’t you take it away.'],
+    coffee: ['much', 'I’ll just hold it a while. Then I’ll drink it.'],
+  },
+  hungry: {
+    hotBeans: ['much', 'Beans! Hot ones! You’d best ride on before they get to work.'],
+    bread: ['much', 'That’s bread. That’s real bread. I’m not crying. It’s the crust.'],
+    biscuits: ['much', 'Big as a cat’s head. That’s how you tell.'],
+    shortcake: ['much', 'For me? All of it? You must want something.'],
+    saltFish: ['much', 'Ha! That’ll see me to spring, if I don’t get to it by supper.'],
+    flatbread: ['some', 'Hoecakes. Ma made those. Hers were flatter.'],
+    boiledEggs: ['some', 'Whose hen? Never mind. Best I don’t know.'],
+    popcorn: ['some', 'It’s mostly air. So am I.'],
+    roastedSeeds: ['some', 'Keeps the jaw busy.'],
+    beans: ['some', 'Cold. Well. They were hot once, somewhere.'],
+    fish: ['some', 'Needs a pan. I’ll find the pan.'],
+  },
+  tired: {
+    coffee: ['much', 'Hoo! I can hear my own hair! What day is it? I’m going to paint the goat!'],
+    coffeeGrounds: ['some', 'I’ll chew it. Saves washing up.'],
+  },
+  sweet: {
+    shortcake: ['much', 'Well, now. If I go tonight, I go happy.'],
+    appleButter: ['much', 'No bread. Just the jar. And a spoon. And you, gone.'],
+    pumpkinButter: ['much', 'Tastes like somebody’s birthday.'],
+    whipped: ['some', 'Like eating a cloud that owes you money.'],
+    sugar: ['some', 'Straight out of the bag. Don’t look at me.'],
+  },
+  sour: {
+    pickles: ['much', 'Woo! That’s got teeth! More than I’ve got!'],
+    pickledEggs: ['much', 'Oh, those are awful. Those are perfect.'],
+    chowChow: ['much', 'Chow-chow! My mouth’s awake and it’s mad at me!'],
+    vinegar: ['some', 'Neat, then. Down the hatch. Hoooo.'],
+    buttermilk: ['some', 'Thick as a lie, and just as sour.'],
+  },
+};
+/** The share of a thing that has to be what they are after. A pickle comes with a lot of brine. */
+const PLENTY = 0.2;
 const LIT = 'Would you look at that. I can see the whole yard.';
 const TEA = 'Oh, that’s tea. That goes all the way down. Here, take your cup.';
 const LEAVES = 'Tea! I’ll boil it up myself, once I find the kettle.';
@@ -60,10 +124,23 @@ export function answerTo(trouble: Trouble, item: Priced): Answer | string {
   const plain = PLAIN[trouble][item.kind];
   if (plain) return { help: plain[0], keeps: 'thing', thanks: plain[1] };
   if (item.kind === 'cash') return NO_CHARITY;
-  if (trouble === 'cold') {
+  const all = parts(item.fill);
+  const whole = all.reduce((n, [, ml]) => n + ml, 0);
+  if (all.every(([id]) => SUBSTANCES[id].food)) {
+    const likes = all.flatMap(([id, ml]) => {
+      const like = ml >= whole * PLENTY ? SERVED[trouble]?.[id] : undefined;
+      return like ? [like] : [];
+    });
+    const served = likes.find(([help]) => help === 'much') ?? likes[0];
+    if (served) return { help: served[0], keeps: 'inside', thanks: served[1] };
+  }
+  if (trouble === 'cold' || trouble === 'tired') {
     const within = parts(item.fill).map(([id]) => id);
     if (within.length > 0 && within.every((id) => IN_TEA.has(id))) {
-      if (strength(item.fill) >= WEAK) return { help: 'much', keeps: 'inside', thanks: TEA };
+      if (strength(item.fill) >= WEAK) {
+        const help = trouble === 'cold' ? 'much' : 'some';
+        return { help, keeps: 'inside', thanks: TEA };
+      }
       if (within.length === 1 && within[0] === 'teaLeaves') {
         return { help: 'some', keeps: 'inside', thanks: LEAVES };
       }
@@ -86,13 +163,20 @@ export const RECIPES = [
   'lureRecipe',
   'lanternRecipe',
   'butterRecipe',
+  'pickleRecipe',
+  'coffeeRecipe',
+  'biscuitRecipe',
+  'appleButterRecipe',
+  'breadRecipe',
+  'shortcakeRecipe',
+  'chowRecipe',
 ] as const satisfies ItemKind[];
 
 /** Somebody who lives by the road, and what has passed between them and the rider. */
 export class Neighbour {
   /** What the rider has given them, which they can be seen with. */
   readonly given = new Set<ItemKind | 'tea'>();
-  private readonly troubles: Trouble[] = ['cold', 'pipe', 'dark'];
+  private readonly troubles: Trouble[] = Object.keys(GRUMBLES) as Trouble[];
   private eased = 0;
   /** One at a time: the next can wait until the rider comes back. */
   private helped = false;
@@ -109,6 +193,7 @@ export class Neighbour {
         this.troubles[i] ?? 'cold',
       ];
     }
+    this.troubles.length = TROUBLES_EACH;
   }
 
   /** What is on their mind, if anything. */

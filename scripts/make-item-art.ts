@@ -8,7 +8,7 @@ import { mkdir } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import sharp, { type Sharp } from 'sharp';
 
-import { ITEMS, ITEM_PX, itemMargin, type ItemKind } from '../src/inventory/items.ts';
+import { ITEMS, ITEM_PX, WRITTEN, itemMargin, type ItemKind } from '../src/inventory/items.ts';
 import { cutPicture } from './cutSheet.ts';
 
 const OUT = resolve('public/sprites/items');
@@ -19,6 +19,8 @@ interface Sheet {
   rows?: number;
   /** Row by row. */
   items: readonly ItemKind[];
+  /** Degrees clockwise that set straight what lies at an angle. */
+  tilt?: Partial<Record<ItemKind, number>>;
 }
 const SHEETS: readonly Sheet[] = [
   {
@@ -34,7 +36,7 @@ const SHEETS: readonly Sheet[] = [
   {
     src: 'items-bags-raw.png',
     cols: 2,
-    items: ['jacket', 'backpack', 'saddlebagRight', 'bedroll'],
+    items: ['jacket', 'backpack', 'saddlebagRight'],
   },
   {
     src: 'items-small-raw.png',
@@ -60,6 +62,29 @@ const SHEETS: readonly Sheet[] = [
     cols: 2,
     items: ['openBeans', 'teacup', 'teaspoon', 'canOpener'],
   },
+  {
+    src: 'items-larder-raw.png',
+    cols: 4,
+    items: [
+      'coffeeCan',
+      'vinegarBottle',
+      'sugarBag',
+      'foil',
+      'cucumber',
+      'egg',
+      'jellyJar',
+      'gallonJug',
+    ],
+    tilt: { cucumber: -16 },
+  },
+  {
+    src: 'items-cooked-raw.png',
+    cols: 3,
+    // There is a sheet of paper after these, for writing recipes on.
+    items: ['foilTrout', 'foilSupper', 'tornCan', 'recipeBook', 'burntLump'],
+    tilt: { foilTrout: 25, foilSupper: 23 },
+  },
+  { src: 'items-engine-raw.png', cols: 1, items: ['bedroll', 'engine'] },
   { src: 'items-tank-raw.png', cols: 1, rows: 1, items: ['gasTank'] },
   {
     src: 'items-goods-raw.png',
@@ -311,6 +336,61 @@ async function writeCards(): Promise<void> {
   }
 }
 
+/** Scraps of paper with what goes into it sketched on them. */
+async function writeScraps(): Promise<void> {
+  const paper = await cutPicture(
+    'items-cooked-raw.png',
+    { x0: 2 / 3, y0: 0.5, x1: 1, y1: 1 },
+    42,
+    26,
+  );
+  const kinds = (Object.keys(WRITTEN) as ItemKind[]).filter(
+    (kind) => ITEMS[kind].type === 'recipe' && !DOODLES[kind],
+  );
+  for (const kind of kinds) {
+    const from = WRITTEN[kind]?.from.slice(0, 2) ?? [];
+    const sketches = await Promise.all(
+      from.map(async (of, i) => {
+        const { data, info } = await sharp(sprite(of))
+          .trim()
+          .resize(17, 18, { fit: 'inside', kernel: 'lanczos3' })
+          .ensureAlpha()
+          .raw()
+          .toBuffer({ resolveWithObject: true });
+        for (let at = 0; at < data.length; at += 4) {
+          // Brown pencil: dark where the thing is, and nearly bare paper where it is light.
+          const light = ((data[at] ?? 0) + (data[at + 1] ?? 0) + (data[at + 2] ?? 0)) / 765;
+          data.set(
+            [90, 66, 48].map((c, k) =>
+              Math.round(c + (([226, 208, 166][k] ?? 0) - c) * light * 0.62),
+            ),
+            at,
+          );
+          data[at + 3] = (data[at + 3] ?? 0) > 110 ? 255 : 0;
+        }
+        return {
+          input: data,
+          raw: { width: info.width, height: info.height, channels: 4 as const },
+          left: Math.round(24 + (i - (from.length - 1) / 2) * 19 - info.width / 2),
+          top: Math.round(16 - info.height / 2),
+        };
+      }),
+    );
+    await blank(kind)
+      .composite([
+        {
+          input: paper.data,
+          raw: { width: paper.width, height: paper.height, channels: 4 },
+          left: Math.floor((48 - paper.width) / 2),
+          top: Math.floor((32 - paper.height) / 2),
+        },
+        ...sketches,
+      ])
+      .png()
+      .toFile(sprite(kind));
+  }
+}
+
 /** A deputy's badge, cut from tin and worn dull. */
 async function cutStar(): Promise<void> {
   const points = (r: number): string =>
@@ -340,14 +420,21 @@ const MIRRORED: Partial<Record<ItemKind, ItemKind>> = { saddlebagRight: 'saddleb
 /** Hooks and wires that would be lost at the usual cut. */
 const WIRY: ReadonlySet<ItemKind> = new Set<ItemKind>(['lure', 'sparkPlug', 'bones', 'boneHook']);
 
-async function cut({ src, cols, rows = 2 }: Sheet, index: number, kind: ItemKind): Promise<void> {
+async function cut(
+  { src, cols, rows = 2, tilt }: Sheet,
+  index: number,
+  kind: ItemKind,
+): Promise<void> {
   const spec = ITEMS[kind];
   const margin = itemMargin(kind);
   const roomW = spec.w * ITEM_PX - margin * 2;
   const roomH = spec.h * ITEM_PX - margin * 2;
   const [col, row] = [index % cols, Math.floor(index / cols)];
   const cell = { x0: col / cols, y0: row / rows, x1: (col + 1) / cols, y1: (row + 1) / rows };
-  const small = await cutPicture(src, cell, roomW, roomH, WIRY.has(kind));
+  const small = await cutPicture(src, cell, roomW, roomH, {
+    thin: WIRY.has(kind),
+    tilt: tilt?.[kind] ?? 0,
+  });
   const picture = await sharp({
     create: {
       width: spec.w * ITEM_PX,
@@ -396,6 +483,7 @@ async function main(): Promise<void> {
   await wireJar();
   await tieLure();
   await writeCards();
+  await writeScraps();
   await cutStar();
 }
 

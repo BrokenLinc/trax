@@ -14,6 +14,8 @@ const KNOCKS = [
   [0.34, 0.6],
 ] as const;
 
+const BURST_SEC = 0.45;
+
 /**
  * Short interface blips. Kept apart from the engine's audio, which is
  * suspended whenever the engine sound is off.
@@ -58,6 +60,35 @@ export class CueSound {
       osc.start(start);
       osc.stop(start + 0.12);
     }
+  }
+
+  /** A shut can giving way. */
+  burst(): void {
+    this.ctx ??= new AudioContext();
+    const ctx = this.ctx;
+    void ctx.resume();
+    const start = ctx.currentTime + 0.01;
+    const noise = new AudioBuffer({
+      length: Math.round(ctx.sampleRate * BURST_SEC),
+      sampleRate: ctx.sampleRate,
+    });
+    const samples = noise.getChannelData(0);
+    for (let i = 0; i < samples.length; i++) {
+      samples[i] = (Math.random() * 2 - 1) * (1 - i / samples.length) ** 4;
+    }
+    const bang = new AudioBufferSourceNode(ctx, { buffer: noise });
+    const gain = new GainNode(ctx, { gain: 0.5 });
+    // The tin itself rings after the bang.
+    const ring = new OscillatorNode(ctx, { type: 'square', frequency: 410 });
+    ring.frequency.exponentialRampToValueAtTime(230, start + BURST_SEC);
+    const fade = new GainNode(ctx, { gain: 0.1 });
+    fade.gain.setValueAtTime(0.1, start);
+    fade.gain.exponentialRampToValueAtTime(0.0005, start + BURST_SEC);
+    bang.connect(gain).connect(ctx.destination);
+    ring.connect(fade).connect(ctx.destination);
+    bang.start(start);
+    ring.start(start);
+    ring.stop(start + BURST_SEC);
   }
 
   dispose(): void {
