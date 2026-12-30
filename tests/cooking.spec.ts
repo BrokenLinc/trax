@@ -90,7 +90,7 @@ describe('dishes', () => {
     expect(dishIn({ water: 900, eggs: 50 }, 'heat')).toBe('boiledEggs');
     expect(dishIn({ cucumberSlices: 150, vinegar: 450, salt: 50 }, 'keep')).toBe('pickles');
     const jar = { pickles: 200, vinegar: 400, salt: 40 };
-    expect(answerTo('sour', { kind: 'glassJar', fill: jar, holds: [] })).toMatchObject({
+    expect(answerTo('bland', { kind: 'glassJar', fill: jar, holds: [] })).toMatchObject({
       help: 'much',
     });
   });
@@ -141,9 +141,10 @@ describe('the engine', () => {
     expect(inv.cook(20).came).toEqual([]);
     expect(inv.cook(30).came).toEqual([{ id, what: 'foilSupper' }]);
     expect(inv.cookingOf(id)?.look).toBe('done');
-    expect(inv.cook(60).changed).toBe(true);
+    // Not long after: supper has to be watched.
+    expect(inv.cook(10).changed).toBe(true);
     expect(inv.cookingOf(id)?.look).toBe('burning');
-    inv.cook(60);
+    inv.cook(12);
     expect(inv.get(id)?.kind).toBe('burntLump');
     expect(inv.cookingOf(id)).toBeNull();
   });
@@ -177,7 +178,7 @@ describe('the engine', () => {
     }
     expect(inv.isBurning()).toBe(false);
     inv.cook(30);
-    inv.cook(60);
+    inv.cook(12);
     expect(inv.isBurning()).toBe(true);
     expect(cookingOf('mug', { apple: 100 }, undefined)).toEqual({ look: 'browning', share: 0 });
   });

@@ -6,6 +6,7 @@ import {
   isBag,
   isContainer,
   isStrainer,
+  usesLeft,
   isHolder,
   isSlot,
   mirrored,
@@ -695,6 +696,13 @@ function laid<T extends HTMLElement>(picture: T, kind: ItemKind, { turn, flipped
   return picture;
 }
 
+/** Show a round thing with this share of it left, down to a size that can still be seen. */
+function shrink(picture: HTMLElement, share: number): void {
+  const across = Math.max(0.4, Math.cbrt(share));
+  picture.style.scale = `${across}`;
+  picture.style.translate = `${50 * (1 - across)}% ${50 * (1 - across)}%`;
+}
+
 /** What the shop pays against what a thing is worth: less, just that, or more. */
 const RATE_MARKS = { low: '¢', fair: '$', high: '$$' } as const;
 
@@ -721,6 +729,8 @@ function drawItem(
     const contents = after ? { fill, after: after.fill } : { fill };
     pictures.push(laid(contentsPicture(kind, pose, contents), kind, pose));
   }
+  const { uses, dwindles } = ITEMS[kind];
+  if (uses && dwindles && pictures[0]) shrink(pictures[0], usesLeft(item) / uses);
   if (item.forSale) {
     const price = document.createElement('span');
     price.className = 'mode7-price';

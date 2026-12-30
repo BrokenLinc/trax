@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import { DISHES } from '../src/inventory/cooking.ts';
-import { Inventory } from '../src/inventory/inventory.ts';
+import { Inventory, usesLeft } from '../src/inventory/inventory.ts';
 import { DICED, DIPPED, ITEMS, JOINED, MADE, type ItemKind } from '../src/inventory/items.ts';
 import { answerTo } from '../src/inventory/neighbour.ts';
 import type { Fill } from '../src/inventory/substances.ts';
-import { demandFor, markupAt } from '../src/inventory/trade.ts';
+import { demandFor, markupAt, worth } from '../src/inventory/trade.ts';
 import { roadkillPoi } from '../src/render/roadkillLayer.ts';
 import { BUILDING_SHAPES, buildingsInRange } from '../src/world/buildings.ts';
 import { EDGE_X_M } from '../src/world/edges.ts';
@@ -123,15 +123,41 @@ describe('tanning', () => {
 });
 
 describe('putting things together', () => {
-  it('needs what holds them, and uses it up', () => {
+  it('needs what holds them, and uses some of it', () => {
     const inv = rider('tannedPelt', 'raccoonTail');
     expect(use(inv, 'raccoonTail', 'tannedPelt')).toBe('noThread');
     inv.add('threadedNeedle');
     expect(use(inv, 'raccoonTail', 'tannedPelt')).toBeNull();
     expect(has(inv, 'coonskinCap')).toBe(true);
-    for (const gone of ['tannedPelt', 'raccoonTail', 'threadedNeedle'] as const) {
+    for (const gone of ['tannedPelt', 'raccoonTail'] as const) {
       expect(has(inv, gone), gone).toBe(false);
     }
+    expect(inv.get(idOf(inv, 'threadedNeedle'))?.left).toBe(4);
+  });
+
+  it('runs out of thread, and leaves the needle', () => {
+    const inv = rider('threadedNeedle');
+    for (let i = 0; i < 5; i++) {
+      inv.add('snakeskin');
+      expect(use(inv, 'snakeskin', 'threadedNeedle')).toBeNull();
+    }
+    expect(has(inv, 'threadedNeedle')).toBe(false);
+    expect(has(inv, 'needle')).toBe(true);
+    expect(inv.get(idOf(inv, 'needle'))?.left).toBeUndefined();
+  });
+
+  it('takes one length off a ball of twine, whatever is made with it', () => {
+    const inv = rider('twine', 'needle', 'smallBones', 'teaspoon');
+    const left = (): number => usesLeft(inv.get(idOf(inv, 'twine')) ?? { kind: 'apple' });
+    expect(left()).toBe(20);
+    expect(use(inv, 'twine', 'needle')).toBeNull();
+    expect(left()).toBe(19);
+    expect(use(inv, 'smallBones', 'teaspoon')).toBeNull();
+    expect(has(inv, 'windChime')).toBe(true);
+    expect(left()).toBe(18);
+    inv.undo();
+    expect(left()).toBe(19);
+    expect(worth({ kind: 'twine', fill: null, left: 10 })).toBe(60);
   });
 
   it('takes only a dab of glue', () => {
@@ -163,6 +189,17 @@ describe('putting things together', () => {
     jarOf(inv, { tallow: 100 });
     expect(use(inv, 'twine', 'glassJar')).toBeNull();
     expect(has(inv, 'candle')).toBe(true);
+    expect(inv.get(idOf(inv, 'twine'))?.left).toBe(19);
+    expect(inv.get(idOf(inv, 'candle'))?.left).toBeUndefined();
+  });
+
+  it('dips the last of the twine too', () => {
+    const inv = rider('twine');
+    jarOf(inv, { tallow: 2100 }, 'gallonJug');
+    for (let i = 0; i < 20; i++) expect(use(inv, 'twine', 'gallonJug')).toBeNull();
+    expect(has(inv, 'twine')).toBe(false);
+    expect(inv.list().filter((i) => i.kind === 'candle')).toHaveLength(20);
+    expect(inv.get(idOf(inv, 'gallonJug'))?.fill).toEqual({ tallow: 100 });
   });
 
   it('can all be put in a bag', () => {
@@ -217,7 +254,7 @@ describe('what comes of the road', () => {
       ...Object.keys(MADE),
     ]);
     const wanted = (kind: ItemKind): boolean =>
-      (['cold', 'quiet', 'hungry'] as const).some((t) => {
+      (['cold', 'bored', 'hungry'] as const).some((t) => {
         const answer = answerTo(t, { kind, fill: null, holds: [] });
         return typeof answer === 'object' && answer !== null;
       });

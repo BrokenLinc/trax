@@ -13,6 +13,7 @@ import {
   ITEMS,
   JOINED,
   MADE,
+  SPENT,
   TEACHES,
   isPlace,
   isRack,
@@ -77,6 +78,8 @@ export interface InventoryItem {
   /** How far heat, and time, have got with it. */
   readonly heat?: Progress;
   readonly keep?: Progress;
+  /** Uses it has left. As many as it comes with, without it. */
+  readonly left?: number;
   /** A recipe the rider worked out. */
   readonly own?: true;
 }
@@ -259,6 +262,24 @@ export function isContainer(kind: ItemKind): boolean {
 /** Holds only what it catches: a cheesecloth. */
 export function isStrainer(kind: ItemKind): boolean {
   return ITEMS[kind].use === 'strain';
+}
+
+/** How many more times it can be used. One, for what is used up whole. */
+export function usesLeft({ kind, left }: Pick<InventoryItem, 'kind' | 'left'>): number {
+  return left ?? ITEMS[kind].uses ?? 1;
+}
+
+/** An item with no word of how used it is, for making into something else. */
+function unused({ left: _, ...item }: InventoryItem): InventoryItem {
+  return item;
+}
+
+/** What one use leaves of something, or that it is gone. */
+function spend(item: InventoryItem): { after: InventoryItem[]; gone: number[] } {
+  const left = usesLeft(item) - 1;
+  if (left > 0) return { after: [{ ...item, left }], gone: [] };
+  const kind = SPENT[item.kind];
+  return kind ? { after: [{ ...unused(item), kind }], gone: [] } : { after: [], gone: [item.id] };
 }
 
 /** As much of one container as fits in another, all mixed together. */
@@ -719,7 +740,7 @@ export class Inventory {
             ? at
             : this.findRoom(kind);
       if (!to) break;
-      const made = { ...thing, id, kind, at: to, fill: ITEMS[kind].found ?? null };
+      const made = { ...unused(thing), id, kind, at: to, fill: ITEMS[kind].found ?? null };
       this.items.set(id, made);
       after.push(made);
     }
@@ -728,6 +749,15 @@ export class Inventory {
     return after.length < kinds.length
       ? { refusal: 'noRoomFor', after: [] }
       : { refusal: null, after };
+  }
+
+  /** Something new as near as there is room to what it came off. */
+  private setBy({ at }: InventoryItem, kind: ItemKind): Use {
+    const to = (at && !isSlot(at) ? this.roomIn(at.bag, kind) : null) ?? this.findRoom(kind);
+    if (!to) return { refusal: 'noRoomFor', after: [] };
+    const fill = ITEMS[kind].found ?? null;
+    const made = { id: this.nextId, kind, at: to, open: false, fill, forSale: false };
+    return { refusal: null, after: [made] };
   }
 
   /** Fruit and vegetables go into a container in pieces, if the rider has a knife on them. */
@@ -747,6 +777,9 @@ export class Inventory {
 
   /** Two things put together, with whatever it takes to hold them. */
   private joining(a: InventoryItem, b: InventoryItem, { into, with: by }: Joining): Use {
+    // Something with more in it stays, and what is made goes next to it.
+    const supply = [a, b].find((i) => ITEMS[i.kind].uses);
+    if (supply) return this.drawing(supply, supply === a ? b : a, into);
     const done = this.turnInto(b, [into], a.id);
     if (!by || done.refusal) return { ...done, gone: [a.id] };
     const mine = this.list().filter((i) => !i.forSale && !this.atShop(i));
@@ -756,9 +789,19 @@ export class Inventory {
       const left = { ...pot, fill: split(pot.fill, DAB_ML).left };
       return { refusal: null, after: [...done.after, left], gone: [a.id] };
     }
-    const tie = mine.find((i) => i.kind === by);
+    // Whatever is nearest its end first, so there are no two half-used ones.
+    const [tie] = mine.filter((i) => i.kind === by).sort((p, q) => usesLeft(p) - usesLeft(q));
     if (!tie) return { refusal: by === 'twine' ? 'noTwine' : 'noThread', after: [] };
-    return { ...done, gone: [a.id, tie.id] };
+    const { after, gone } = spend(tie);
+    return { refusal: null, after: [...done.after, ...after], gone: [a.id, ...gone] };
+  }
+
+  /** One use out of something, to make a thing into another. */
+  private drawing(supply: InventoryItem, thing: InventoryItem, into: ItemKind): Use {
+    const done = this.turnInto(thing, [into]);
+    if (done.refusal) return done;
+    const { after, gone } = spend(supply);
+    return { refusal: null, after: [...done.after, ...after], gone };
   }
 
   /** Something put in a vessel of what will change it. What it takes is gone from there. */
@@ -770,10 +813,11 @@ export class Inventory {
     if (dip.strength !== undefined && strength(fill) < dip.strength) return no('tooWeak');
     if (dip.pinch && !fill[dip.pinch]) return no('wouldRot');
     const { left } = split(fill, Math.ceil((dip.ml / has) * volume(fill)));
-    const made = this.turnInto(thing, [dip.into]);
+    const { after: rest } = spend(thing);
+    const made = rest.length > 0 ? this.setBy(thing, dip.into) : this.turnInto(thing, [dip.into]);
     return made.refusal
       ? made
-      : { refusal: null, after: [...made.after, { ...vessel, fill: left }] };
+      : { refusal: null, after: [...made.after, ...rest, { ...vessel, fill: left }] };
   }
 
   /** Do that. False when it can't be done. */

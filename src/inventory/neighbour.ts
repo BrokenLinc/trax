@@ -4,8 +4,16 @@ import type { ItemKind } from './items.ts';
 import { SUBSTANCES, parts, strength, type SubstanceId } from './substances.ts';
 import type { Priced } from './trade.ts';
 
-/** Something that ails somebody living out here. */
-export type Trouble = 'cold' | 'pipe' | 'dark' | 'hungry' | 'tired' | 'sweet' | 'sour' | 'quiet';
+/** What somebody living out here is short of. It is a kind of thing, never one thing. */
+export type Trouble =
+  | 'cold'
+  | 'dark'
+  | 'hungry'
+  | 'tired'
+  | 'bored'
+  | 'bland'
+  | 'fidgety'
+  | 'shabby';
 /** How many of those anybody has. */
 export const TROUBLES_EACH = 3;
 
@@ -19,17 +27,20 @@ export interface Answer {
   thanks: string;
 }
 
-/** They grumble. What would help is for the rider to work out. */
+/** They grumble. What would help is for the rider to work out, and there is more than one answer. */
 export const GRUMBLES: Readonly<Record<Trouble, string>> = {
-  cold: 'What? Shut that wind out. Stove’s dead, and I can’t get warm for love nor money.',
-  pipe: 'Forty years I had that pipe. Then I sat on it. Now what am I meant to chew on?',
+  cold: 'What? Shut that wind out. I can’t get warm for love nor money. Inside or out, I’m not fussy.',
   dark: 'That you, Walt? Can’t see a thing past sundown. Walked into the goat again.',
   hungry:
     'You smell that? No? That’s ’cause there’s nothing cooking. My belly thinks my throat’s been cut.',
-  tired: 'Hm? I’m up. I’m up. Fell asleep in the wash bucket. Need something with a kick to it.',
-  sweet: 'Doc took my sugar away. Doc’s dead now. Got anything sweet?',
-  sour: 'Everything tastes like porridge since the jars ran out. I want something that bites back.',
-  quiet: 'Shh. Hear that? Nothing. It’s been nothing for years. Used to be music on this porch.',
+  tired: 'Hm? I’m up. I’m up. Fell asleep in the wash bucket. Need something to jolt me.',
+  bored:
+    'Know what I did today? Watched a post. Yesterday, too. Haven’t you got anything to liven this place up?',
+  bland:
+    'Everything tastes like porridge out here. Even the porridge. I want something that tastes of something.',
+  fidgety:
+    'Forty years I had a pipe. Then I sat on it. Now these hands don’t know what to do with themselves.',
+  shabby: 'My sister’s coming Sunday. Look at this place. Look at ME. She’ll be unbearable.',
 };
 export const CONTENT = 'Oh, it’s you. Set a while. I’ve nothing left to grumble about.';
 export const NOBODY = 'Nobody answers.';
@@ -43,17 +54,22 @@ type Plain = Readonly<Partial<Record<ItemKind, readonly [Help, string]>>>;
 const PLAIN: Readonly<Record<Trouble, Plain>> = {
   cold: {
     blanket: ['much', 'Wool. Real wool! You’ll not get this back.'],
+    bedroll: ['much', 'I’m getting in it. I’m getting in it right now. Turn round.'],
     lighter: ['much', 'Well, that’ll wake the stove up.'],
-    candle: ['some', 'It’s a small sort of fire. It’ll do for my hands.'],
     tannedPelt: ['much', 'Soft as a lie. That’s going right down the front of my shirt.'],
     coonskinCap: ['much', 'It’s looking the other way. Ha! I’ll be buried in this.'],
-  },
-  pipe: {
-    cobPipe: ['much', 'Ha! Draws better than the old one. You carve this?'],
-    cob: ['some', 'I can whittle that into something. Pass me my knife.'],
+    foilSupper: ['much', 'Hot! I’ll hold it till it’s not, and then I’ll eat it.'],
+    candle: ['some', 'It’s a small sort of fire. It’ll do for my hands.'],
+    rawPelt: ['some', 'It’s wet. It’s wet and it’s looking at me. Well, it’s fur.'],
+    raccoonTail: ['some', 'That’s one side of my neck seen to.'],
+    broomHandle: ['some', 'Dry as a sermon. That’ll burn a good while.'],
+    cob: ['some', 'Stove eats these. One’s a start.'],
   },
   dark: {
+    lighter: ['much', 'Fffp! There’s the goat. Hello, goat.'],
     candle: ['some', 'One candle. I’ll see the goat coming, at least.'],
+    battery: ['some', 'Got a torch somewhere wants one of these. I’ll find it. Once I can see.'],
+    shinyHubcap: ['some', 'Set that by the window and I’ll have two moons.'],
   },
   hungry: {
     foilSupper: [
@@ -61,20 +77,73 @@ const PLAIN: Readonly<Record<Trouble, Plain>> = {
       'You cooked that on a motorcycle? Get in here. No. Leave it, then get out.',
     ],
     foilTrout: ['some', 'It’s raw. I’ve had worse. I’ve had worse today.'],
+    trout: ['some', 'Look at the face on it. We’ll get along. Then we won’t.'],
+    beans: ['some', 'I’ve a hammer. I’ll get in there.'],
     corn: ['some', 'I’ve got the one tooth for it.'],
+    apple: ['some', 'I’ll gum it. Come back Thursday.'],
+    tomato: ['some', 'Over the sink with that one.'],
+    cucumber: ['some', 'It’s crunchy water. I’ll take it.'],
+    pumpkin: ['some', 'That’s a week of suppers and a hat.'],
+    egg: ['some', 'Down in one. Don’t watch.'],
     squirrel: ['some', 'Tree chicken! Flat one. Saves me the hammer.'],
+    raccoon: ['some', 'That’s a big one. Mind the step, it’s dripping.'],
+    rattlesnake: ['some', 'Tastes like chicken that hated you.'],
     burntLump: ['some', 'Mm. Crunchy.'],
   },
-  tired: {},
-  sweet: {
-    apple: ['some', 'That’ll do. It’s no pie.'],
+  tired: {
+    skunk: ['much', 'HOO! I’m up! I’m UP! I may never sleep again!'],
+    harmonica: ['some', 'I’ll blow it at myself whenever I nod off.'],
+    rattle: ['some', 'Shook it once and jumped clean out of my chair. That’ll do.'],
+    quills: ['some', 'One on the seat of every chair. Ha!'],
   },
-  sour: {},
-  quiet: {
+  bored: {
     banjo: ['much', 'Is that a Buick? Give it here. One, two, a-one two three—'],
     harmonica: ['much', 'I know one on that. I know THE one on that. Sit down.'],
+    rustCritter: ['much', 'It’s got my brother’s eyes! I’ll call it Dennis.'],
+    jackOLantern: ['much', 'Ha! Somebody to talk to.'],
     windChime: ['some', 'Bones and a spoon. That’s most of a band.'],
     rattle: ['some', 'Ha! Took ten years off me. I’ll keep time with it.'],
+    glassEye: ['some', 'It rolls! Look at it look at me!'],
+    handLure: ['some', 'There’s a pond out back. There was. I’ll go and see.'],
+    lure: ['some', 'There’s a pond out back. There was. I’ll go and see.'],
+    roadMap: ['some', 'So that’s where I am. Huh. Smaller than I thought.'],
+    squirrelTail: ['some', 'The cat’ll lose its mind. So will I.'],
+  },
+  bland: {
+    apple: ['some', 'That’ll do. It’s no pie.'],
+    tomato: ['some', 'Got any salt? No? It’ll do. It’s got a bit of a kick.'],
+    foilSupper: ['some', 'Tastes of road. That’s a taste.'],
+  },
+  fidgety: {
+    cobPipe: ['much', 'Ha! Draws better than the old one. You carve this?'],
+    banjo: ['much', 'Five strings, five fingers. Well. Four. Four’ll do.'],
+    pocketKnife: ['much', 'Now I’ll whittle. I’ll whittle the whole porch.'],
+    boneKnife: ['much', 'Now I’ll whittle. I’ll whittle the whole porch.'],
+    threadedNeedle: ['much', 'I’ve forty years of socks saved up for this.'],
+    cob: ['some', 'I can whittle that into something. Pass me my knife.'],
+    antler: ['some', 'There’s a duck in there. I’ll get it out.'],
+    bigBones: ['some', 'There’s a duck in there. I’ll get it out.'],
+    boneHandle: ['some', 'Fits just right. I’ll hold it till I find what goes on the end.'],
+    twine: ['some', 'Cat’s cradle! I haven’t got a cat. I’ll do it anyway.'],
+    harmonica: ['some', 'It’s for the mouth, but it’ll keep the hands quiet.'],
+    rattle: ['some', 'Chk-chk-chk. Oh, I like that. Chk-chk-chk.'],
+    wire: ['some', 'I’ll bend it. Then I’ll bend it back.'],
+    sparkPlug: ['some', 'I’ll take it apart. Can you take them apart? I’ll find out.'],
+  },
+  shabby: {
+    coonskinCap: ['much', 'She’ll scream. Oh, she’ll SCREAM. It’s perfect.'],
+    hatband: ['much', 'Now that’s a snake with prospects. Where’s my good hat?'],
+    shinyHubcap: ['much', 'Is that me? Good grief. Well, it’s going over the mantel.'],
+    windChime: ['much', 'Very tasteful. She’ll want to know where I got it. I’ll not say.'],
+    tannedPelt: ['much', 'Over the chair with it. Hides the other thing on the chair.'],
+    blanket: ['much', 'That’ll cover the couch, and whatever’s in the couch.'],
+    jarLantern: ['some', 'Ooh, that’s fancy. That’s store-window fancy.'],
+    jackOLantern: ['some', 'It’s better looking than her husband.'],
+    raccoonTail: ['some', 'I’ll pin it on something. Me, probably.'],
+    squirrelTail: ['some', 'I’ll pin it on something. Me, probably.'],
+    snakeskin: ['some', 'Bit of that round the collar. Like a film star.'],
+    rustCritter: ['some', 'It’s hideous. She’ll have to say something nice about it.'],
+    antler: ['some', 'Over the door. I’ll tell her I wrestled it.'],
   },
 };
 
@@ -82,9 +151,22 @@ type Served = Readonly<Partial<Record<SubstanceId, readonly [Help, string]>>>;
 
 /** What they make of food and drink, when that is most of what is in something. */
 const SERVED: Readonly<Partial<Record<Trouble, Served>>> = {
+  // Anything off the engine is as good as a stove.
   cold: {
     hotBeans: ['much', 'Oh, that’s hot. That’s HOT. Don’t you take it away.'],
     coffee: ['much', 'I’ll just hold it a while. Then I’ll drink it.'],
+    burgoo: ['much', 'I can feel that in my knees. Both of them!'],
+    boiledEggs: ['some', 'One in each pocket. Then breakfast.'],
+    popcorn: ['some', 'Warm! I’ll put my feet in it.'],
+    roastedSeeds: ['some', 'Warm all the way down, a seed at a time.'],
+    flatbread: ['some', 'Down the shirt with it. Then supper.'],
+    bread: ['some', 'Still warm. I may just hug it.'],
+    biscuits: ['some', 'Hot biscuits. One for each hand.'],
+    gasoline: ['some', 'That’ll start the stove. And the curtains.'],
+  },
+  dark: {
+    tallow: ['some', 'Bit of string in that and it’ll burn till Sunday.'],
+    gasoline: ['some', 'Oh, I’ll see with THAT. Everybody will.'],
   },
   hungry: {
     hotBeans: ['much', 'Beans! Hot ones! You’d best ride on before they get to work.'],
@@ -105,30 +187,62 @@ const SERVED: Readonly<Partial<Record<Trouble, Served>>> = {
   tired: {
     coffee: ['much', 'Hoo! I can hear my own hair! What day is it? I’m going to paint the goat!'],
     coffeeGrounds: ['some', 'I’ll chew it. Saves washing up.'],
+    vinegar: ['some', 'Neat, then. Down the hatch. Hoooo. I’m awake. I’m sorry I’m awake.'],
+    pickles: ['some', 'Woo! Right in the hinges! I’m up!'],
+    pickledEggs: ['some', 'Oh, those are awful. I’m wide awake.'],
+    chowChow: ['some', 'Chow-chow! That’s a slap with a spoon!'],
+    sugar: ['some', 'Straight out of the bag. Stand back.'],
   },
-  sweet: {
-    shortcake: ['much', 'Well, now. If I go tonight, I go happy.'],
-    appleButter: ['much', 'No bread. Just the jar. And a spoon. And you, gone.'],
-    pumpkinButter: ['much', 'Tastes like somebody’s birthday.'],
-    whipped: ['some', 'Like eating a cloud that owes you money.'],
-    sugar: ['some', 'Straight out of the bag. Don’t look at me.'],
-  },
-  sour: {
+  bland: {
     pickles: ['much', 'Woo! That’s got teeth! More than I’ve got!'],
     pickledEggs: ['much', 'Oh, those are awful. Those are perfect.'],
     chowChow: ['much', 'Chow-chow! My mouth’s awake and it’s mad at me!'],
+    shortcake: ['much', 'Well, now. If I go tonight, I go happy.'],
+    appleButter: ['much', 'No bread. Just the jar. And a spoon. And you, gone.'],
+    pumpkinButter: ['much', 'Tastes like somebody’s birthday.'],
+    burgoo: ['much', 'I can taste six things, and I only know the names of two.'],
+    jerky: ['much', 'Salt! Smoke! Regret! That’s the stuff!'],
+    saltFish: ['some', 'That’s the sea, that is. That’s the whole sea.'],
+    coffee: ['some', 'Bitter as my sister. Lovely.'],
     vinegar: ['some', 'Neat, then. Down the hatch. Hoooo.'],
     buttermilk: ['some', 'Thick as a lie, and just as sour.'],
+    cider: ['some', 'That’s an apple with opinions.'],
+    whipped: ['some', 'Like eating a cloud that owes you money.'],
+    sugar: ['some', 'Straight out of the bag. Don’t look at me.'],
+    salt: ['some', 'On porridge. On everything. On my hand, right now.'],
+  },
+  fidgety: {
+    jerky: ['much', 'That’ll keep my jaw busy till Tuesday.'],
+    pumpkinSeeds: ['some', 'Crack, spit. Crack, spit. That’s an afternoon.'],
+    roastedSeeds: ['some', 'Crack, spit. Crack, spit. That’s an afternoon.'],
+    popcorn: ['some', 'One at a time. I’ll count them.'],
+    coffeeGrounds: ['some', 'I’ll chew it. It’s not tobacco, but it’s brown.'],
+  },
+  shabby: {
+    glue: ['some', 'That’ll put the good vase back. And the bad one.'],
   },
 };
 /** The share of a thing that has to be what they are after. A pickle comes with a lot of brine. */
 const PLENTY = 0.2;
+const ANY_FOOD = 'I’ve eaten worse. I’ve eaten worse off the same spoon.';
 const LIT = 'Would you look at that. I can see the whole yard.';
 const TEA = 'Oh, that’s tea. That goes all the way down. Here, take your cup.';
 const LEAVES = 'Tea! I’ll boil it up myself, once I find the kettle.';
 
 /** What a cup can have in it and still be a cup of tea. */
 const IN_TEA: ReadonlySet<SubstanceId> = new Set(['water', 'teaLeaves', 'spentLeaves', 'cream']);
+/** Fit to swallow, but no supper. */
+const THIN: ReadonlySet<SubstanceId> = new Set([
+  'water',
+  'salt',
+  'teaLeaves',
+  'spentLeaves',
+  'coffeeGrounds',
+  'spentGrounds',
+  'coffee',
+  'vinegar',
+  'char',
+]);
 /** Weaker than this is hot air. */
 const WEAK = 0.5;
 
@@ -139,13 +253,19 @@ export function answerTo(trouble: Trouble, item: Priced): Answer | string {
   if (item.kind === 'cash') return NO_CHARITY;
   const all = parts(item.fill);
   const whole = all.reduce((n, [, ml]) => n + ml, 0);
-  if (all.every(([id]) => SUBSTANCES[id].food)) {
+  const edible = all.every(([id]) => SUBSTANCES[id].food);
+  // There are uses for a can of gasoline, as long as nobody's supper is in it.
+  if (edible || all.length === 1) {
     const likes = all.flatMap(([id, ml]) => {
       const like = ml >= whole * PLENTY ? SERVED[trouble]?.[id] : undefined;
       return like ? [like] : [];
     });
     const served = likes.find(([help]) => help === 'much') ?? likes[0];
     if (served) return { help: served[0], keeps: 'inside', thanks: served[1] };
+    const filling = all.reduce((n, [id, ml]) => n + (THIN.has(id) ? 0 : ml), 0);
+    if (trouble === 'hungry' && edible && filling > 0 && filling >= whole / 2) {
+      return { help: 'some', keeps: 'inside', thanks: ANY_FOOD };
+    }
   }
   if (trouble === 'cold' || trouble === 'tired') {
     const within = parts(item.fill).map(([id]) => id);

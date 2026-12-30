@@ -24,7 +24,7 @@ is the engine, 12 by 5, open to anything metal.
 - Cooking goes by the clock, not by miles, so it can be done while stopped
   somewhere. Most things take under a minute.
 - It is hottest in the middle, between the cylinders. The ends only keep warm.
-- The picture shows how done a thing is, and long past done it is burnt.
+- The picture shows how done a thing is, and 15 seconds past done it is burnt.
 - Metal and foil can go on it, and nothing else. A shut can bursts.
 - Steam means it is cooking, a gleam that it is ready, and smoke to look now.
 - A bar on it fills while it cooks. Once done it is green, and red eats into that
@@ -46,7 +46,8 @@ fish and meat go off unless they are salted, pickled or cooked.
 - Leather, a shiny hubcap and a candle all come of putting a thing in enough of
   the right stuff: strong tea and salt, sand, tallow. That much of it is used up.
 - What holds two things together has to be on the rider: a threaded needle, twine
-  or a dab of glue. Only the thing itself says so, when it is missing.
+  or a dab of glue. Each takes one use: there are 20 in a ball of twine, which gets
+  smaller, and 5 in a threaded needle, which is a needle again after. Only the thing itself says so, when it is missing.
 - There are three hooks on the bike, one thing to each. What hangs there can be
   seen swinging, and a rattle or a chime sounds when the road shakes it.
 - Double-clicking anything that makes a noise plays it.
@@ -55,8 +56,10 @@ fish and meat go off unless they are salted, pickled or cooked.
 ## Eating
 
 Not the rider, for now: what food does for them waits until there has been more
-play. The codgers do the eating. To cold, dark and a broken pipe they add hungry,
-tired, a sweet tooth and a sour one. Coffee leaves them wired, cider asleep and
+play. The codgers do the eating. They are short of a kind of thing, never of one
+thing: cold, dark, hungry, tired, bored, bland, fidgety or shabby. Each has many
+answers, some better than others, so a cold codger is glad of a blanket, a fur cap
+or anything hot off the engine. New items should answer at least one. Coffee leaves them wired, cider asleep and
 meat that has turned sick, which is what those paintings are for.
 
 ## The notebook
@@ -210,12 +213,12 @@ something should wait on an hour, since a bedroll takes a while to come by.
 | Coffee               | Made                                                                              | Wakes a codger who can’t keep their eyes open           |
 | Sliced cucumber      | From cucumber                                                                     | Makes pickles                                           |
 | Boiled eggs          | Made                                                                              | Makes pickled eggs                                      |
-| Pickles              | Made                                                                              | For a codger with a sour tooth; keep for ever           |
-| Pickled eggs         | Made                                                                              | For a codger with a sour tooth, and no nose             |
-| Chow-chow            | Made                                                                              | For a codger with a sour tooth                          |
+| Pickles              | Made                                                                              | For a codger sick of bland food; keep for ever          |
+| Pickled eggs         | Made                                                                              | For a codger sick of bland food, with no nose           |
+| Chow-chow            | Made                                                                              | For a codger sick of bland food                         |
 | Cider                | Made                                                                              | Sends a codger to sleep on the porch. Makes vinegar     |
-| Apple butter         | Made                                                                              | For a codger with a sweet tooth                         |
-| Pumpkin butter       | Made                                                                              | For a codger with a sweet tooth                         |
+| Apple butter         | Made                                                                              | For a codger sick of bland food                         |
+| Pumpkin butter       | Made                                                                              | For a codger sick of bland food                         |
 | Roasted seeds        | Made                                                                              | For a hungry codger; keep for ever                      |
 | Dried corn           | From corn kernels                                                                 | Makes popcorn                                           |
 | Popcorn              | Made                                                                              | For a hungry codger, who throws some at you             |
@@ -223,7 +226,7 @@ something should wait on an hour, since a bedroll takes a while to come by.
 | Flatbread            | Made                                                                              | For a hungry codger                                     |
 | Bread                | Made                                                                              | For a hungry codger, who cries a little                 |
 | Biscuits             | Made                                                                              | For a hungry codger. Makes shortcake                    |
-| Shortcake            | Made                                                                              | For a codger with a sweet tooth: the best gift there is |
+| Shortcake            | Made                                                                              | For a codger sick of bland food: the best gift there is |
 | Salt fish            | Made                                                                              | For a hungry codger; keeps for ever                     |
 | Mystery meat         | From dead raccoon; from dead squirrel; from dead rattlesnake; from dead porcupine | Makes jerky, burgoo                                     |
 | Meat that has turned | Fish or meat left too long                                                        | Bait for an old catfish; makes a codger sick            |
@@ -324,5 +327,5 @@ something should wait on an hour, since a bedroll takes a while to come by.
 | Fish fillets     | From panfish; from old catfish; from trout             | Makes salt fish                                                                                                      |
 | Cream            | Diner, produce stand                                   | Makes whipped cream                                                                                                  |
 | Whipped cream    | From cream                                             | Makes shortcake, butter                                                                                              |
-| Buttermilk       | From whipped cream                                     | For a codger with a sour tooth. Makes biscuits                                                                       |
+| Buttermilk       | From whipped cream                                     | For a codger sick of bland food. Makes biscuits                                                                      |
 | Butter           | From whipped cream                                     | Makes popcorn, biscuits                                                                                              |

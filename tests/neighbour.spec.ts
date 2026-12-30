@@ -13,11 +13,12 @@ import {
   type Trouble,
 } from '../src/inventory/neighbour.ts';
 import { findsAt } from '../src/inventory/scavenge.ts';
-import type { Fill } from '../src/inventory/substances.ts';
+import { SUBSTANCES, type Fill, type SubstanceId } from '../src/inventory/substances.ts';
 import { interestIn } from '../src/inventory/trade.ts';
 import { nextBuilding, type BuildingDesign } from '../src/world/buildings.ts';
 import { isLivedIn } from '../src/world/homes.ts';
 
+const SUBSTANCE_IDS = Object.keys(SUBSTANCES) as SubstanceId[];
 const FLAT = { at: () => 0 };
 const TROUBLES = Object.keys(GRUMBLES) as Trouble[];
 const thing = (kind: ItemKind, fill: Fill | null = null, holds: ItemKind[] = []) => ({
@@ -53,9 +54,35 @@ describe('what helps', () => {
   it('is up to what ails them', () => {
     expect(helpOf('cold', thing('blanket'))).toBe('much thing');
     expect(helpOf('cold', thing('candle'))).toBe('some thing');
-    expect(helpOf('pipe', thing('cobPipe'))).toBe('much thing');
-    expect(helpOf('pipe', thing('cob'))).toBe('some thing');
-    expect(answerTo('pipe', thing('blanket'))).toBe(NO_USE);
+    expect(helpOf('fidgety', thing('cobPipe'))).toBe('much thing');
+    expect(helpOf('fidgety', thing('cob'))).toBe('some thing');
+    expect(answerTo('fidgety', thing('blanket'))).toBe(NO_USE);
+  });
+
+  it('is a kind of thing, with plenty of answers', () => {
+    const fills = SUBSTANCE_IDS.map((id) => thing('glassJar', { [id]: 100 }));
+    const things = [...ITEM_KINDS.map((kind) => thing(kind)), ...fills];
+    for (const trouble of TROUBLES) {
+      const answers = things.filter((item) => helpOf(trouble, item) !== 'none');
+      expect(answers.length, trouble).toBeGreaterThanOrEqual(6);
+      expect(
+        answers.some((item) => helpOf(trouble, item).startsWith('much')) || trouble === 'dark',
+        trouble,
+      ).toBe(true);
+    }
+    for (const kind of ['banjo', 'harmonica', 'windChime', 'rattle'] as const) {
+      expect(helpOf('bored', thing(kind)), kind).not.toBe('none');
+    }
+    for (const id of ['hotBeans', 'burgoo', 'bread', 'coffee'] as const) {
+      expect(helpOf('cold', thing('glassJar', { [id]: 100 })), id).toContain('inside');
+    }
+  });
+
+  it('never makes a supper of what is not food', () => {
+    expect(helpOf('hungry', thing('gasCan', { gasoline: 500 }))).toBe('none');
+    expect(helpOf('cold', thing('gasCan', { gasoline: 500 }))).toBe('some inside');
+    expect(helpOf('hungry', thing('mug', { water: 300 }))).toBe('none');
+    expect(helpOf('hungry', thing('mug', { flour: 100, water: 100 }))).toBe('some inside');
   });
 
   it('takes tea and leaves the cup, if it is tea', () => {
@@ -79,9 +106,9 @@ describe('what helps', () => {
     expect(helpOf('hungry', thing('openBeans', { hotBeans: 400 }))).toBe('much inside');
     expect(helpOf('hungry', thing('openBeans', { hotBeans: 400, gasoline: 5 }))).toBe('none');
     expect(helpOf('tired', thing('mug', { coffee: 300, spentGrounds: 15 }))).toBe('much inside');
-    expect(helpOf('sweet', thing('jellyJar', { appleButter: 200 }))).toBe('much inside');
-    expect(helpOf('sour', thing('glassJar', { pickles: 200, vinegar: 60 }))).toBe('much inside');
-    expect(helpOf('sour', thing('glassJar', { water: 500, vinegar: 60 }))).toBe('none');
+    expect(helpOf('bland', thing('jellyJar', { appleButter: 200 }))).toBe('much inside');
+    expect(helpOf('bland', thing('glassJar', { pickles: 200, vinegar: 60 }))).toBe('much inside');
+    expect(helpOf('bland', thing('glassJar', { water: 500, vinegar: 60 }))).toBe('none');
   });
 
   it('never takes the last thing a rider could want back', () => {

@@ -140,12 +140,12 @@ const WHOLE: Readonly<Partial<Record<ItemKind, { way: Way; into: ItemKind; takes
   // Nowhere for the steam to go.
   beans: { way: 'heat', into: 'tornCan', takes: 25 },
   foilTrout: { way: 'heat', into: 'foilSupper', takes: 35 },
-  foilSupper: { way: 'heat', into: 'burntLump', takes: 75 },
+  foilSupper: { way: 'heat', into: 'burntLump', takes: 15 },
   wetPelt: { way: 'keep', into: 'tannedPelt', takes: 1 },
 };
 
 /** Seconds past done, or with nothing to become, before food is charcoal. */
-const BURN = 75;
+const BURN = 15;
 /** Half of it has to be the sort of thing that burns: a pot of water never does. */
 const DRY = 0.5;
 /** What is left of what has burnt. */

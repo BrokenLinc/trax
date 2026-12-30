@@ -76,6 +76,10 @@ export interface ItemSpec {
   rim?: number;
   /** What it does when dropped on the right thing. */
   use?: ToolUse;
+  /** How many times it can be used before it is gone. Once, or forever, without it. */
+  uses?: number;
+  /** It gets smaller as it is used. */
+  dwindles?: boolean;
   /** What it is worth, empty: dollars, with the cents after the point. Nobody trades in things without one. */
   price?: number;
   /** Can go on one of the bike's hooks. */
@@ -553,8 +557,8 @@ const ITEM_SPECS = {
   bigBones: { name: 'Big bones', type: 'scrap', w: 3, h: 3, price: 0.6 },
   boneHandle: { name: 'Bone handle', type: 'spare', w: 1, h: 3, price: 4 },
   needle: { name: 'Needle', type: 'tool', w: 1, h: 3, price: 0.8 },
-  threadedNeedle: { name: 'Threaded needle', type: 'tool', w: 1, h: 3, price: 2.4 },
-  twine: { name: 'Ball of twine', type: 'spare', w: 2, h: 2, price: 1.2 },
+  threadedNeedle: { name: 'Threaded needle', type: 'tool', w: 1, h: 3, price: 1.3, uses: 5 },
+  twine: { name: 'Ball of twine', type: 'spare', w: 2, h: 2, price: 1.2, uses: 20, dwindles: true },
   glassEye: { name: 'Glass eye', type: 'spare', w: 1, h: 1, price: 3.25 },
   boneKnife: { name: 'Bone-handled knife', type: 'tool', w: 1, h: 5, price: 24, use: 'cut' },
   broomHandle: { name: 'Broom handle', type: 'scrap', w: 1, h: 11, price: 0.9 },
@@ -664,10 +668,15 @@ export const MADE: Readonly<Partial<Record<ItemKind, Making>>> = {
   rustyHubcap: { by: 'pry', into: 'tin' },
 };
 
+/** What is left of a thing when its last use is gone, if anything. */
+export const SPENT: Readonly<Partial<Record<ItemKind, ItemKind>>> = {
+  threadedNeedle: 'needle',
+};
+
 export interface Joining {
   of: readonly [ItemKind, ItemKind];
   into: ItemKind;
-  /** What holds them together, which the rider has to have on them. It is used up. */
+  /** What holds them together, which the rider has to have on them. Some of it is used. */
   with?: 'threadedNeedle' | 'twine' | 'glue';
 }
 

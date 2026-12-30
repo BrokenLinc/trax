@@ -804,8 +804,10 @@ describe('scraps', () => {
   });
 
   it('make things worth more than the parts', () => {
+    const aUseOf = (kind: ItemKind): number =>
+      worth({ kind, fill: null, ...(ITEMS[kind].uses && { left: 1 }) });
     for (const { of, into } of JOINED) {
-      const parts = of.reduce((sum, kind) => sum + worth({ kind, fill: null }), 0);
+      const parts = of.reduce((sum, kind) => sum + aUseOf(kind), 0);
       expect(worth({ kind: into, fill: null }), into).toBeGreaterThan(parts);
     }
   });

@@ -1,4 +1,10 @@
-import { gridsOf, isBag, isStrainer, type InventoryItem } from '../inventory/inventory.ts';
+import {
+  gridsOf,
+  isBag,
+  isStrainer,
+  usesLeft,
+  type InventoryItem,
+} from '../inventory/inventory.ts';
 import { ITEMS, ITEM_TYPES } from '../inventory/items.ts';
 import { nameOf } from '../inventory/mixtureNames.ts';
 import { dollars } from '../inventory/money.ts';
@@ -33,12 +39,13 @@ export function itemDetails(
   item: InventoryItem & Pick<Priced, 'holds'>,
   { money, shop, whereIs }: Dealings,
 ): Array<readonly [label: string, value: string]> {
-  const { type, accepts, capacityMl, only, price, name } = ITEMS[item.kind];
+  const { type, accepts, capacityMl, only, price, name, uses } = ITEMS[item.kind];
   if (item.kind === 'cash') return [['Money', dollars(money)]];
   const about: Array<readonly [string, string]> = [['Type', ITEM_TYPES[type].name]];
   if (item.kind === 'houseKey') {
     about.push(['Fits', item.fits ? whereIs(item.fits) : 'Your own front door, a long way back']);
   }
+  if (uses) about.push(['Uses left', `${usesLeft(item)} of ${uses}`]);
   if (accepts) {
     const { many } = ITEM_TYPES[accepts];
     about.push(['Storage', `${capital(many)} only`]);
@@ -68,9 +75,9 @@ export function itemDetails(
   const within = capital(nameOf(item.fill));
   if (item.forSale) {
     about.push(['Price', dollars(worth(item))]);
-    if (full || holds.length > 0) about.push([name, dollars(bareWorth(item.kind))]);
+    if (full || holds.length > 0) about.push([name, dollars(bareWorth(item))]);
     if (full) about.push([within, dollars(fillWorth(item.fill))]);
-    for (const { kind } of holds) about.push([ITEMS[kind].name, dollars(bareWorth(kind))]);
+    for (const held of holds) about.push([ITEMS[held.kind].name, dollars(bareWorth(held))]);
     return about;
   }
   if (!shop) return about;

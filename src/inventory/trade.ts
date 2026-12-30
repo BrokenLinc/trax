@@ -345,19 +345,21 @@ export function fillWorth(fill: Fill | null): number {
   return cents((raw + (fill.brew ?? 0) * BREW_PRICE) * (1 + STEP * Math.max(0, stepsIn(fill))));
 }
 
-/** What a thing is worth in cents with nothing in it. */
-export function bareWorth(kind: ItemKind): number {
-  return cents(ITEMS[kind].price ?? 0);
+/** What a thing is worth in cents with nothing in it, by how much use is left in it. */
+export function bareWorth({ kind, left }: Pick<InventoryItem, 'kind' | 'left'>): number {
+  const { price = 0, uses } = ITEMS[kind];
+  return cents(uses && left !== undefined ? (price * left) / uses : price);
 }
 
 /** What something is worth in cents before anyone adds or takes off a share, with what is in it. */
-export function worth({ kind, fill, holds = [] }: Priced): number {
-  return holds.reduce((sum, i) => sum + bareWorth(i.kind), bareWorth(kind) + fillWorth(fill));
+export function worth(item: Priced): number {
+  const { fill, holds = [] } = item;
+  return holds.reduce((sum, i) => sum + bareWorth(i), bareWorth(item) + fillWorth(fill));
 }
 
 /** Something to put a price on, with whatever is in the places of a holder. */
-export interface Priced extends Pick<InventoryItem, 'kind' | 'fill'> {
-  holds?: ReadonlyArray<Pick<InventoryItem, 'kind'>>;
+export interface Priced extends Pick<InventoryItem, 'kind' | 'fill' | 'left'> {
+  holds?: ReadonlyArray<Pick<InventoryItem, 'kind' | 'left'>>;
 }
 
 /** What a shop would pay for one part of a thing. */
@@ -384,18 +386,19 @@ export interface Interest {
 }
 
 /** Null when a shop wants no part of it. */
-export function interestIn(shop: ShopKind, { kind, fill, holds = [] }: Priced): Interest | null {
+export function interestIn(shop: ShopKind, item: Priced): Interest | null {
+  const { kind, fill, holds = [] } = item;
   const offer = (demand: Demand | null, of: number): Offer | null =>
     demand && of > 0 ? { demand, cents: Math.max(1, Math.round(of * PAYS[demand])) } : null;
   const { fixed, unique } = ITEMS[kind];
   if (fixed || unique) return null;
-  const thing = offer(demandFor(shop, kind), bareWorth(kind));
+  const thing = offer(demandFor(shop, kind), bareWorth(item));
   const inside = fill && offer(demandForFill(shop, fill), fillWorth(fill));
-  const held = holds.map((i) => offer(demandFor(shop, i.kind), bareWorth(i.kind)));
+  const held = holds.map((i) => offer(demandFor(shop, i.kind), bareWorth(i)));
   const each = [
-    { offer: thing, worth: bareWorth(kind) },
+    { offer: thing, worth: bareWorth(item) },
     { offer: inside, worth: fillWorth(fill) },
-    ...held.map((of, i) => ({ offer: of, worth: bareWorth(holds[i]?.kind ?? kind) })),
+    ...held.map((of, i) => ({ offer: of, worth: bareWorth(holds[i] ?? item) })),
   ];
   const taken = each.filter((part) => part.offer);
   if (taken.length === 0) return null;
@@ -470,10 +473,10 @@ export function billOf(
   rate: number,
   shop: ShopKind | null,
 ): Bill {
-  const buying = lines(bought, ({ kind, fill, holds = [] }) => ({
-    thing: bareWorth(kind),
-    inside: fillWorth(fill),
-    held: holds.map((i) => bareWorth(i.kind)),
+  const buying = lines(bought, (item) => ({
+    thing: bareWorth(item),
+    inside: fillWorth(item.fill),
+    held: (item.holds ?? []).map((i) => bareWorth(i)),
   }));
   const selling = lines(sold, (item) => {
     const interest = shop && interestIn(shop, item);

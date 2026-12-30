@@ -1,5 +1,6 @@
 import { isShop } from '../inventory/trade.ts';
 import type { PoiKind } from '../world/pointsOfInterest.ts';
+import { Breathing, ROOM } from './breathing.ts';
 import { FRAME, bezel } from './frame.ts';
 import {
   PAINTED_PX,
@@ -37,7 +38,7 @@ const PAD = 8;
 const SIDE = 224;
 /** How tall the counter edge stands in front of the shopkeeper. */
 const FRONT_H = 72;
-/** How far down behind it they go, so breathing never lifts them clear. */
+/** How far down behind it they go. */
 const LEAN = 8;
 /** Its shape, and how much wider than the bags, where the window has the room. */
 const ASPECT = 2.8;
@@ -98,7 +99,6 @@ export const SCENE_STYLE = `
     left: 50%;
     bottom: ${FRONT_H - PAD - LEAN}px;
     translate: -50%;
-    animation: mode7-breathe 3.2s steps(2, jump-none) infinite alternate;
   }
   /* The whole way along, behind the goods. */
   .mode7-front { left: ${-PAD}px; width: var(--scene-w); bottom: ${-PAD}px; height: ${FRONT_H}px; overflow: hidden; }
@@ -107,7 +107,6 @@ export const SCENE_STYLE = `
   .mode7-front > * { width: 100%; height: 100%; }
   .mode7-inventory .mode7-front > canvas { width: auto; }
   .mode7-front > div { background: 0 0 / auto 100% repeat-x; }
-  @keyframes mode7-breathe { to { transform: translateY(${SCENE_PX}px); } }
   .mode7-says {
     position: relative;
     box-sizing: border-box;
@@ -150,7 +149,7 @@ export const SCENE_STYLE = `
   .mode7-inventory .mode7-tab[aria-selected='true'] { background: #6b4a26; }
   .mode7-inventory .mode7-tab[aria-selected='true'] svg { opacity: 1; }
   .mode7-tabs[hidden] { display: none; }
-  @media (prefers-reduced-motion: reduce) { .mode7-scene, .mode7-keeper { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .mode7-scene { animation: none; } }
 `;
 
 /**
@@ -165,6 +164,7 @@ export class SceneFrame {
   private readonly left = document.createElement('div');
   private readonly backdrop = document.createElement('div');
   private readonly keeper = document.createElement('div');
+  private readonly breathing = new Breathing(this.keeper);
   private readonly front = document.createElement('div');
   private readonly says = document.createElement('p');
   private readonly tabs = document.createElement('div');
@@ -283,15 +283,20 @@ export class SceneFrame {
     if (!view || keeper.hidden) return;
     const { place, home } = view;
     const who = home?.who ?? null;
-    const [w, h] = [this.left.clientWidth, this.el.clientHeight - FRONT_H + LEAN - PAD];
+    const tall = this.el.clientHeight - FRONT_H + LEAN - PAD;
+    // Short enough that a full breath still fits.
+    const [w, h] = [this.left.clientWidth, Math.floor(tall / (1 + ROOM))];
     if (w <= 0 || h <= 0) return;
     const url = who ? neighbourUrl(who) : paintedUrl(`${place}-keeper`);
     const key = `${url}|${JSON.stringify(who)}|${w}|${h}`;
-    if (key === this.stood) return;
+    if (key === this.stood) {
+      this.breathing.wake();
+      return;
+    }
     this.stood = key;
     const standIn = (): void => {
-      if (who) keeper.replaceChildren(standUp(paintNeighbour(who), w, h));
-      else if (isShop(place)) keeper.replaceChildren(standUp(paintKeeper(place), w, h));
+      if (who) this.breathing.show(standUp(paintNeighbour(who), w, h));
+      else if (isShop(place)) this.breathing.show(standUp(paintKeeper(place), w, h));
     };
     if (!url) {
       standIn();
@@ -299,7 +304,7 @@ export class SceneFrame {
     }
     loadPainted(url)
       .then((img) => {
-        if (this.stood === key) keeper.replaceChildren(standPainted(img, w, h));
+        if (this.stood === key) this.breathing.show(standPainted(img, w, h));
       })
       .catch((error: unknown) => {
         console.warn(`[scene] ${url} would not load, so its stand-in is up`, error);
