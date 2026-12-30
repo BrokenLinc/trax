@@ -9,6 +9,7 @@ import {
   type Way,
 } from './cooking.ts';
 import {
+  RENAMED,
   DICED,
   ITEMS,
   JOINED,
@@ -379,7 +380,8 @@ export class Inventory {
   restore({ items, nextId, cents, parted, cameFrom }: SavedInventory): void {
     this.items.clear();
     this.before = null;
-    for (const item of items) {
+    for (const saved of items) {
+      const item = { ...saved, kind: RENAMED[saved.kind] ?? saved.kind };
       if (!(item.kind in ITEMS)) continue;
       const known = parts(item.fill).every(([id]) => id in SUBSTANCES);
       this.items.set(item.id, known ? item : { ...item, fill: null });
@@ -387,7 +389,7 @@ export class Inventory {
     this.nextId = Math.max(nextId, ...items.map(({ id }) => id + 1));
     this.setMoney(cents);
     this.parted.clear();
-    for (const kind of parted) this.parted.add(kind);
+    for (const kind of parted) this.parted.add(RENAMED[kind] ?? kind);
     this.cameFrom.clear();
     for (const [id, from] of cameFrom) if (this.items.has(id)) this.cameFrom.set(id, from);
     this.clearCounter();
@@ -444,17 +446,14 @@ export class Inventory {
   gear(): RiderGear {
     const gear = { ...NO_GEAR };
     for (const piece of GEAR_PIECES) {
-      const { slot } = ITEMS[GEAR_ITEMS[piece]];
-      gear[piece] = slot !== undefined && this.inSlot(slot) !== undefined;
+      gear[piece] = this.inSlot(GEAR_ITEMS[piece].slot) !== undefined;
     }
     return gear;
   }
 
   /** Put a piece of gear in its slot, or set it aside with all it holds. */
   setGear(piece: GearPiece, on: boolean): void {
-    const kind = GEAR_ITEMS[piece];
-    const { slot } = ITEMS[kind];
-    if (!slot) return;
+    const { kind, slot } = GEAR_ITEMS[piece];
     const there = this.inSlot(slot);
     if (on === (there !== undefined)) return;
     this.before = null;
@@ -462,7 +461,10 @@ export class Inventory {
       this.items.set(there.id, { ...there, at: null });
       return;
     }
-    const owned = [...this.items.values()].filter((i) => i.kind === kind && !i.forSale);
+    // Never the one from the other side of the bike.
+    const owned = [...this.items.values()].filter(
+      (i) => i.kind === kind && !i.forSale && !(i.at && isSlot(i.at)),
+    );
     const back = owned.find((i) => i.at === null) ?? owned[0];
     if (back) this.items.set(back.id, { ...back, at: { slot } });
     else this.add(kind, { slot });
@@ -503,7 +505,7 @@ export class Inventory {
     const barred = item && (this.stuck(item.id) ?? this.barred(item, to));
     if (barred) return barred;
     if (isSlot(to)) {
-      if (ITEMS[kind].slot !== to.slot) return 'wrongSlot';
+      if (!ITEMS[kind].slots?.includes(to.slot)) return 'wrongSlot';
       const there = this.inSlot(to.slot);
       return there && there.id !== id ? 'taken' : null;
     }
@@ -656,10 +658,11 @@ export class Inventory {
     return null;
   }
 
-  /** Its own slot if that is free, else a holder made for it, else the first bag with room. */
+  /** A slot of its own if one is free, else a holder made for it, else the first bag with room. */
   findRoom(kind: ItemKind): Placement | null {
-    const { slot: own, type } = ITEMS[kind];
-    if (own && this.canPlace(kind, { slot: own })) return { slot: own };
+    const { slots = [], type } = ITEMS[kind];
+    const own = slots.find((slot) => this.canPlace(kind, { slot }));
+    if (own) return { slot: own };
     if (ITEMS[kind].fixed) return null;
     const holders = this.list().filter((i) => {
       const root = this.root(i.at);
@@ -866,6 +869,17 @@ export class Inventory {
   /** Whether it is a flashlight with every battery in. */
   shines({ id, kind }: InventoryItem): boolean {
     return kind === 'flashlight' && this.contents(id).length === gridsOf(kind).length;
+  }
+
+  /** Which of the bike's hooks something could go on, in the same order as `hung`. */
+  hooksFor(id: number): boolean[] {
+    const [item, hooks] = [this.items.get(id), this.inSlot('hooks')];
+    return gridsOf('hooks').map(
+      (_, grid) =>
+        !!item &&
+        !!hooks &&
+        this.refusal(item.kind, { bag: hooks.id, grid, x: 0, y: 0, ...UPRIGHT }, id) === null,
+    );
   }
 
   /** What hangs from each of the bike's hooks: left, behind and right. */
@@ -1102,6 +1116,16 @@ export class Inventory {
   /** Whether the rider has the key to a place on them. */
   hasKeyTo(place: string): boolean {
     return this.list().some((i) => i.fits === place);
+  }
+
+  /** Be rid of the keys to a place once it is open: they fit nothing else. */
+  spendKeysTo(place: string): void {
+    for (const { id, kind, fits } of this.list()) {
+      if (fits !== place) continue;
+      this.parted.add(kind);
+      this.items.delete(id);
+      this.before = null;
+    }
   }
 
   /** What lies on the ground underfoot, with what it holds. */

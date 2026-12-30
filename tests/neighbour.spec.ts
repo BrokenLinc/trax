@@ -199,6 +199,22 @@ describe('gifts', () => {
     expect(inv.get(key?.id ?? -1)?.fits).toBe('mode7|ruin:9:1');
   });
 
+  it('have the key gone from the ring once it has turned, and others left on it', () => {
+    const inv = new Inventory();
+    inv.add('jacket');
+    const ring = inv.add('keyring')?.id ?? -1;
+    inv.add('bikeKey');
+    inv.arrive('floor');
+    for (const fits of ['mode7|ruin:9:1', 'mode7|ruin:9:1', 'mode7|ruin:8:1']) {
+      const key = inv.setDown({ kind: 'houseKey', fill: null, fits })?.id ?? -1;
+      inv.move(key, inv.roomIn(ring, 'houseKey') as never);
+    }
+    expect(inv.contents(ring)).toHaveLength(4);
+    inv.spendKeysTo('mode7|ruin:9:1');
+    expect(inv.contents(ring).map((i) => i.fits)).toEqual([undefined, 'mode7|ruin:8:1']);
+    expect(inv.canUndo()).toBe(false);
+  });
+
   it('make a locked room worth the ride', () => {
     for (let i = 0; i < 100; i++) {
       const { loot, dark } = findsAt('mode7', `ruin:${i}:1:back`, 'backRoom');

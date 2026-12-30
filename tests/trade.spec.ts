@@ -43,7 +43,7 @@ describe('what shops deal in', () => {
     expect(shopBuys('diner', 'corn')).toBe(true);
     expect(shopBuys('diner', 'beans')).toBe(true);
     expect(shopBuys('diner', 'wrench')).toBe(false);
-    expect(shopBuys('garage', 'saddlebagLeft')).toBe(true);
+    expect(shopBuys('garage', 'saddlebag')).toBe(true);
     expect(shopBuys('junk', 'backpack')).toBe(true);
     expect(shopBuys('junk', 'trout')).toBe(false);
   });

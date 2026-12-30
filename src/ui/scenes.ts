@@ -39,6 +39,6 @@ export const SMELLS_GOOD = 'Is that skunk? Fresh, too. Well, don’t be shy, put
 export const HANDED_BACK = 'Keep the rest, I’ve no use for it.';
 export const LOCKED = 'Locked. Somebody must have the key.';
 /** Seen in the back room of an abandoned house. */
-export const BACK_NOTE = 'The lock gives. Nobody else has been in here.';
+export const BACK_NOTE = 'The lock gave, and kept the key. Nobody else has been in here.';
 /** Said over the pump, where the rider is on their own. */
 export const PUMP_NOTE = 'Pay as you pump.';

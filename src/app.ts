@@ -1152,6 +1152,7 @@ export class App {
       this.inventoryScreen.deny(LOCKED);
       return;
     }
+    if (scene === 'back') this.inventory.spendKeysTo(this.placeKey(this.visit.poi.id));
     this.stepOutside();
     this.part = scene;
     if (scene === 'pump') this.enterPump();
@@ -1284,23 +1285,34 @@ export class App {
     this.inventoryScreen.showGift(given);
   }
 
-  /** What a key come by at a row would open: the next derelict house on from there. */
+  /** What a key come by at a row would open: the next derelict house on from there still locked. */
   private keyFrom(row: number): { fits: string } | null {
     const seed = this.world.getSeed();
     const { rowSpacing, roadColSpacing, landscapeColSpacing } = this.terrain.getParams();
     const height = depthHeight(this.world, roadColSpacing, landscapeColSpacing);
-    const past = Math.ceil(row);
-    const house = nextBuilding('ruin', seed, past, HOUSE_SEARCH_ROWS, height, rowSpacing);
+    const after = (past: number): BuildingInstance | null =>
+      nextBuilding('ruin', seed, past, HOUSE_SEARCH_ROWS, height, rowSpacing);
+    let house = after(Math.ceil(row));
+    while (house && this.isUnlocked(this.placeKey(placeId(house)))) house = after(house.row);
     if (!house) return null;
-    const fits = `${seed}|${placeId(house)}`;
+    const fits = this.placeKey(placeId(house));
     this.locks.set(fits, house);
     return { fits };
   }
 
   /** A lock stays open once it has been turned. */
   private canUnlock(id: string): boolean {
-    const place = `${this.world.getSeed()}|${id}`;
-    return this.searches.has(`${place}|back`) || this.inventory.hasKeyTo(place);
+    const place = this.placeKey(id);
+    return this.isUnlocked(place) || this.inventory.hasKeyTo(place);
+  }
+
+  private isUnlocked(place: string): boolean {
+    return this.searches.has(`${place}|back`);
+  }
+
+  /** What a place on this road is known by, among those of every road. */
+  private placeKey(id: string): string {
+    return `${this.world.getSeed()}|${id}`;
   }
 
   private whereIs(place: string): string {
@@ -1801,7 +1813,11 @@ export class App {
         const neighbour = new Neighbour(at.slice(0, cut), at.slice(cut + 1), past);
         this.doorsteps.set(at, { step, neighbour, seen: new Set(seen), owed });
       }
-      for (const [at, lock] of saved.locks) this.locks.set(at, lock);
+      for (const [at, lock] of saved.locks) {
+        this.locks.set(at, lock);
+        // Rides from before keys were used up still have the ones to open doors.
+        if (this.isUnlocked(at)) this.inventory.spendKeysTo(at);
+      }
       return true;
     } catch (err) {
       console.warn('[save] could not take up the saved ride', err);

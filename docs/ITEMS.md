@@ -250,7 +250,7 @@ something should wait on an hour, since a bedroll takes a while to come by.
 | Lighter           | Start, houses, wrecks, bait shop, junk shop                               | Gift for a cold codger; lights a candle                                 |
 | Key ring          | Start                                                                     | Holds keys                                                              |
 | Motorcycle key    | Start                                                                     | Starts the bike, and the engine is the stove                            |
-| House key         | Start, codgers, houses, wrecks                                            | Opens the locked room it fits                                           |
+| House key         | Start, codgers, houses, wrecks                                            | Opens the locked room it fits, once                                     |
 | Harmonica         | Houses, back rooms, junk shop                                             | Play it; codgers play along                                             |
 | Can of beans      | Houses, diner                                                             | Makes open can, beans, burst can                                        |
 | Open can          | From can of beans                                                         | Metal, so it can go on the engine. Makes scrap of tin                   |
@@ -277,8 +277,7 @@ something should wait on an hour, since a bedroll takes a while to come by.
 | Wool blanket      | Houses, wrecks, back rooms, junk shop                                     | Gift for a cold codger                                                  |
 | Denim jacket      | Start                                                                     | Pockets                                                                 |
 | Backpack          | Wrecks, back rooms, junk shop                                             | Room                                                                    |
-| Left saddlebag    | Garage                                                                    | Room, and shakes what is in it                                          |
-| Right saddlebag   | Garage                                                                    | Room, and shakes what is in it                                          |
+| Saddlebag         | Garage                                                                    | Room, and shakes what is in it                                          |
 | Gas tank          | Start                                                                     | Runs the bike, and so the stove                                         |
 | Apple             | Produce stand                                                             | Makes diced apple, apple core                                           |
 | Ear of corn       | Produce stand                                                             | Makes corn kernels, corn cob                                            |

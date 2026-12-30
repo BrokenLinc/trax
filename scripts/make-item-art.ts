@@ -36,7 +36,7 @@ const SHEETS: readonly Sheet[] = [
   {
     src: 'items-bags-raw.png',
     cols: 2,
-    items: ['jacket', 'backpack', 'saddlebagRight'],
+    items: ['jacket', 'backpack', 'saddlebag'],
   },
   {
     src: 'items-small-raw.png',
@@ -486,9 +486,6 @@ async function cutStar(): Promise<void> {
     .toFile(sprite('tinStar'));
 }
 
-/** The left bag is the right one seen in a mirror. */
-const MIRRORED: Partial<Record<ItemKind, ItemKind>> = { saddlebagRight: 'saddlebagLeft' };
-
 /** Hooks and wires that would be lost at the usual cut. */
 const WIRY: ReadonlySet<ItemKind> = new Set<ItemKind>([
   'lure',
@@ -535,11 +532,6 @@ async function cut(
     .png()
     .toBuffer();
   await sharp(picture).toFile(resolve(OUT, `${kind}.png`));
-  const twin = MIRRORED[kind];
-  if (twin)
-    await sharp(picture)
-      .flop()
-      .toFile(resolve(OUT, `${twin}.png`));
   console.info(`[art] sprites/items/${kind}.png ${spec.w * ITEM_PX}x${spec.h * ITEM_PX}`);
 }
 

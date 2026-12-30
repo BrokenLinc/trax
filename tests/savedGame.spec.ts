@@ -22,6 +22,19 @@ const reload = (save: SavedInventory): Inventory => {
 const things = (inv: Inventory): unknown[] => inv.list().sort((a, b) => a.id - b.id);
 
 describe('a saved inventory', () => {
+  it('keeps both saddlebags, and what is in them, from when each had a side', () => {
+    const inv = new Inventory();
+    const left = inv.add('saddlebag')?.id ?? -1;
+    const right = inv.add('saddlebag')?.id ?? -1;
+    inv.add('trout', { bag: right, grid: 0, x: 0, y: 0, turn: 0, flipped: false });
+    const old = JSON.parse(JSON.stringify(inv.save())) as { items: { id: number; kind: string }[] };
+    for (const item of old.items) {
+      if (item.id === left) item.kind = 'saddlebagLeft';
+      if (item.id === right) item.kind = 'saddlebagRight';
+    }
+    expect(things(reload(old as unknown as SavedInventory))).toEqual(things(inv));
+  });
+
   it('comes back as it was', () => {
     const inv = packed();
     const back = reload(inv.save());

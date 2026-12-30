@@ -50,10 +50,10 @@ export const SLOTS: readonly SlotSpec[] = [
   { id: 'counter', label: 'Counter', w: 32, h: 10 },
 ];
 
-/** What puts each piece of gear on the rider: this item, in its slot. */
-export const GEAR_ITEMS: Readonly<Record<GearPiece, ItemKind>> = {
-  backpack: 'backpack',
-  saddlebagLeft: 'saddlebagLeft',
-  saddlebagRight: 'saddlebagRight',
-  bedroll: 'bedroll',
+/** What puts each piece of gear on the rider: this item, in this slot. */
+export const GEAR_ITEMS: Readonly<Record<GearPiece, { kind: ItemKind; slot: SlotId }>> = {
+  backpack: { kind: 'backpack', slot: 'backpack' },
+  saddlebagLeft: { kind: 'saddlebag', slot: 'saddlebagLeft' },
+  saddlebagRight: { kind: 'saddlebag', slot: 'saddlebagRight' },
+  bedroll: { kind: 'bedroll', slot: 'seat' },
 };

@@ -20,7 +20,7 @@ const CARCASSES = ['squirrel', 'raccoon', 'skunk', 'rattlesnake', 'porcupine'] a
 /** A rider with both saddlebags and the hooks, and whatever else is asked for. */
 function rider(...kinds: ItemKind[]): Inventory {
   const inv = new Inventory();
-  for (const kind of ['saddlebagLeft', 'saddlebagRight', 'hooks', ...kinds] as const) {
+  for (const kind of ['saddlebag', 'saddlebag', 'hooks', ...kinds] as const) {
     expect(inv.add(kind), kind).not.toBeNull();
   }
   return inv;
@@ -218,6 +218,17 @@ describe('the hooks', () => {
     expect(inv.hung()).toEqual([null, 'raccoonTail', null]);
     const beside = { ...at(1), x: 3 };
     expect(inv.refusal('rattle', beside as never, idOf(inv, 'rattle'))).toBe('taken');
+  });
+
+  it('are pointed out to whatever could go on them', () => {
+    const inv = rider('raccoonTail', 'rattle', 'lighter');
+    const [tail, rattle] = [idOf(inv, 'raccoonTail'), idOf(inv, 'rattle')];
+    const at = { bag: idOf(inv, 'hooks'), grid: 1, x: 0, y: 0, turn: 0, flipped: false } as const;
+    inv.move(tail, at);
+    expect(inv.hooksFor(rattle)).toEqual([true, false, true]);
+    // It can go back where it came from.
+    expect(inv.hooksFor(tail)).toEqual([true, true, true]);
+    expect(inv.hooksFor(idOf(inv, 'lighter'))).toEqual([false, false, false]);
   });
 
   it('are never filled by themselves', () => {

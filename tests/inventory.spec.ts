@@ -48,7 +48,7 @@ import { itemDetails } from '../src/ui/itemDetails.ts';
 import { dropSpot, rowLayout, turnGrip } from '../src/ui/inventoryScreen.ts';
 import { GEAR_PIECES, NO_GEAR } from '../src/render/riderGear.ts';
 
-const BAGS = ['backpack', 'saddlebagLeft', 'saddlebagRight'] as const;
+const BAGS = ['backpack', 'saddlebag', 'saddlebag'] as const;
 
 function fullyPacked(): Inventory {
   const inv = new Inventory();
@@ -124,9 +124,11 @@ describe('slots', () => {
   });
 
   it('have room to show what goes in them, shut or open, with no pocket over another', () => {
-    for (const kind of ITEM_KINDS) {
-      const { slot, w, h, grids = [] } = ITEMS[kind];
-      if (!slot) continue;
+    const places = ITEM_KINDS.flatMap((kind) =>
+      (ITEMS[kind].slots ?? []).map((slot) => [kind, slot]),
+    );
+    for (const [kind, slot] of places as Array<[ItemKind, SlotId]>) {
+      const { w, h, grids = [] } = ITEMS[kind];
       const room = SLOTS.find((s) => s.id === slot);
       const covered = new Set<string>();
       let area = 0;
@@ -148,10 +150,24 @@ describe('slots', () => {
     const inv = new Inventory();
     expect(inv.refusal('backpack', { slot: 'backpack' })).toBe(null);
     expect(inv.refusal('backpack', { slot: 'seat' })).toBe('wrongSlot');
-    expect(inv.refusal('saddlebagLeft', { slot: 'saddlebagRight' })).toBe('wrongSlot');
+    expect(inv.refusal('saddlebag', { slot: 'backpack' })).toBe('wrongSlot');
     expect(inv.refusal('wallet', { slot: 'seat' })).toBe('wrongSlot');
     expect(inv.add('backpack')?.at).toEqual({ slot: 'backpack' });
     expect(inv.refusal('backpack', { slot: 'backpack' })).toBe('taken');
+  });
+
+  it('take a saddlebag on either side', () => {
+    const inv = new Inventory();
+    const bag = inv.add('saddlebag')?.id ?? -1;
+    expect(inv.inSlot('saddlebagLeft')?.id).toBe(bag);
+    expect(inv.move(bag, { slot: 'saddlebagRight' })).toBe(true);
+    expect(inv.gear()).toMatchObject({ saddlebagLeft: false, saddlebagRight: true });
+    expect(inv.add('saddlebag')?.at).toEqual({ slot: 'saddlebagLeft' });
+    // One side put on never takes the bag off the other.
+    inv.setGear('saddlebagLeft', false);
+    inv.setGear('saddlebagLeft', true);
+    expect(worn(inv, 'saddlebagRight')).toBe(bag);
+    expect(inv.gear().saddlebagLeft).toBe(true);
   });
 
   it('never let go of the jacket', () => {
@@ -206,7 +222,7 @@ describe('bags inside bags', () => {
   it('never go inside themselves', () => {
     const inv = fullyPacked();
     const left = worn(inv, 'saddlebagLeft');
-    expect(inv.canPlace('saddlebagLeft', at(left, 0, 0, 0), left)).toBe(false);
+    expect(inv.canPlace('saddlebag', at(left, 0, 0, 0), left)).toBe(false);
   });
 
   it('leave the bedroll the seat, or a good part of a bag', () => {
@@ -228,7 +244,7 @@ describe('open and closed', () => {
     };
     const inv = new Inventory(memory);
     const pack = inv.add('backpack')?.id ?? -1;
-    inv.add('saddlebagLeft');
+    inv.add('saddlebag');
     inv.setOpen(pack, false);
     inv.move(pack, at(worn(inv, 'saddlebagLeft'), 0, 0, 0));
     inv.move(pack, { slot: 'backpack' });
@@ -246,7 +262,7 @@ describe('items', () => {
       // The tank and the floor are part of the bike and the place.
       if (ITEMS[kind].fixed && kind !== 'jacket') continue;
       const inv = fullyPacked();
-      if (ITEMS[kind].slot && !inv.inSlot(ITEMS[kind].slot)) inv.add(kind);
+      if (ITEMS[kind].slots?.every((slot) => !inv.inSlot(slot))) inv.add(kind);
       if (kind !== 'jacket') expect(inv.findRoom(kind)).toHaveProperty('bag');
     }
   });
@@ -723,7 +739,7 @@ describe('scraps', () => {
   let give: (kind: ItemKind) => number;
   beforeEach(() => {
     inv = new Inventory();
-    inv.add('saddlebagLeft');
+    inv.add('saddlebag');
     const bag = worn(inv, 'saddlebagLeft');
     give = (kind) => inv.add(kind, inv.roomIn(bag, kind))?.id ?? -1;
   });
@@ -1074,7 +1090,7 @@ describe('item details', () => {
       'Volume: 750 of 1,000 ml (75%)',
     ]);
     expect(about(inv, 'waterBottle')).toContain('Volume: 0 of 500 ml (empty)');
-    expect(about(inv, 'saddlebagRight')).toContain('Size: 20×12');
+    expect(about(inv, 'saddlebag')).toContain('Size: 20×12');
     expect(about(inv, 'jacket')).toContain('Size: 2 pockets 3×4, 2 pockets 3×6');
   });
 });
@@ -1117,7 +1133,7 @@ describe('dragging', () => {
   it('puts a bag on its own slot, or in another bag', () => {
     const inv = new Inventory();
     const pack = inv.add('backpack')?.id ?? -1;
-    const left = inv.add('saddlebagLeft')?.id ?? -1;
+    const left = inv.add('saddlebag')?.id ?? -1;
     const held = { id: pack, kind: 'backpack', pose: turned(UPRIGHT) } as const;
     expect(dropSpot(inv, held, 10, 2, BOXES)).toMatchObject({
       at: { slot: 'backpack' },
@@ -1149,7 +1165,7 @@ describe('dragging', () => {
   it('marks a taken spot, and one too small, as blocked', () => {
     const inv = new Inventory();
     const jacket = worn(inv, 'jacket');
-    const left = inv.add('saddlebagLeft')?.id ?? -1;
+    const left = inv.add('saddlebag')?.id ?? -1;
     inv.add('keyring', at(jacket, 1, 0, 0));
     const wallet = inv.add('wallet', at(jacket, 0, 0, 0, true))?.id ?? -1;
     const blanket = inv.add('blanket', at(left, 0, 0, 0))?.id ?? -1;

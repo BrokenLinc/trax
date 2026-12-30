@@ -53,8 +53,8 @@ export interface ItemSpec {
    * tuck into the rest. Left out when it covers them all.
    */
   shape?: readonly string[];
-  /** The one slot it can be worn or strapped in. */
-  slot?: SlotId;
+  /** Where it can be worn or strapped on, the first choice first. */
+  slots?: readonly SlotId[];
   /** The room inside. A bag's is usable only while it is in its slot. */
   grids?: readonly GridSpec[];
   /**
@@ -315,7 +315,7 @@ const ITEM_SPECS = {
     type: 'clothing',
     w: 9,
     h: 11,
-    slot: 'jacket',
+    slots: ['jacket'],
     fixed: true,
     grids: [
       { label: 'Pocket', x: 1, y: 0, w: 3, h: 4 },
@@ -330,26 +330,17 @@ const ITEM_SPECS = {
     type: 'bag',
     w: 10,
     h: 12,
-    slot: 'backpack',
+    slots: ['backpack'],
     // As tall as the saddlebags beside it when open.
     grids: [{ x: 0, y: 0, w: 13, h: 12 }],
   },
-  saddlebagLeft: {
-    name: 'Left saddlebag',
+  saddlebag: {
+    name: 'Saddlebag',
     price: 69.5,
     type: 'bag',
     w: 14,
     h: 9,
-    slot: 'saddlebagLeft',
-    grids: [{ x: 0, y: 0, w: 20, h: 12 }],
-  },
-  saddlebagRight: {
-    name: 'Right saddlebag',
-    price: 69.5,
-    type: 'bag',
-    w: 14,
-    h: 9,
-    slot: 'saddlebagRight',
+    slots: ['saddlebagLeft', 'saddlebagRight'],
     grids: [{ x: 0, y: 0, w: 20, h: 12 }],
   },
   gasTank: {
@@ -357,7 +348,7 @@ const ITEM_SPECS = {
     type: 'bike',
     w: 10,
     h: 5,
-    slot: 'tank',
+    slots: ['tank'],
     fixed: true,
     // Two gas cans and a bit.
     capacityMl: 8000,
@@ -372,7 +363,7 @@ const ITEM_SPECS = {
     type: 'bike',
     w: 12,
     h: 5,
-    slot: 'engine',
+    slots: ['engine'],
     fixed: true,
     grids: [{ x: 0, y: 0, w: 12, h: 5 }],
   },
@@ -383,7 +374,7 @@ const ITEM_SPECS = {
     w: 32,
     // Tall enough for a backpack to stand on.
     h: 12,
-    slot: 'floor',
+    slots: ['floor'],
     fixed: true,
     grids: [{ x: 0, y: 0, w: 32, h: 12 }],
   },
@@ -394,7 +385,7 @@ const ITEM_SPECS = {
     w: 32,
     // Tall enough for the biggest things on their sides.
     h: 10,
-    slot: 'shelf',
+    slots: ['shelf'],
     fixed: true,
     grids: [{ x: 0, y: 0, w: 32, h: 10 }],
   },
@@ -403,7 +394,7 @@ const ITEM_SPECS = {
     type: 'place',
     w: 32,
     h: 10,
-    slot: 'counter',
+    slots: ['counter'],
     fixed: true,
     grids: [{ x: 0, y: 0, w: 32, h: 10 }],
   },
@@ -538,7 +529,7 @@ const ITEM_SPECS = {
     capacityMl: 3800,
     insideTop: 48,
   },
-  bedroll: { name: 'Bedroll', price: 35, type: 'bedding', w: 12, h: 5, slot: 'seat' },
+  bedroll: { name: 'Bedroll', price: 35, type: 'bedding', w: 12, h: 5, slots: ['seat'] },
   squirrel: { name: 'Dead squirrel', type: 'roadkill', w: 5, h: 3, price: 0.75 },
   raccoon: { name: 'Dead raccoon', type: 'roadkill', w: 7, h: 4, price: 3 },
   skunk: { name: 'Dead skunk', type: 'roadkill', w: 6, h: 3, price: 1, reeks: true },
@@ -602,7 +593,7 @@ const ITEM_SPECS = {
     type: 'bike',
     w: 5,
     h: 12,
-    slot: 'hooks',
+    slots: ['hooks'],
     fixed: true,
     grids: places(3, 1, 5, 4),
   },
@@ -744,7 +735,7 @@ export const WRITTEN: Readonly<Partial<Record<ItemKind, Written>>> = {
   butterRecipe: {
     note: 'Cream in a jar, room left to slosh. Then the worst road you can find. Don’t stop when it’s whipped.',
     plain: 'Cream in a jar with room to slosh, in a bag on a rough road.',
-    from: ['glassJar', 'saddlebagRight'],
+    from: ['glassJar', 'saddlebag'],
   },
   pickleRecipe: {
     note: 'Cukes, cut up. Spoon of salt. THEN drown ’em in sour. Shut the jar and leave it be till tomorrow.',
@@ -958,6 +949,12 @@ export const TEACHES: Readonly<Partial<Record<ItemKind | SubstanceId, ItemKind>>
   threadedNeedle: 'needleRecipe',
   jerky: 'jerkyRecipe',
   burgoo: 'burgooRecipe',
+};
+
+/** What things used to be called, for rides saved back then. */
+export const RENAMED: Readonly<Record<string, ItemKind>> = {
+  saddlebagLeft: 'saddlebag',
+  saddlebagRight: 'saddlebag',
 };
 
 /** From `pnpm item-art`. `bare` is the money clip with nothing in it, or a lantern with no candle. */

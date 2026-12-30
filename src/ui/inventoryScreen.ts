@@ -603,6 +603,7 @@ function ensureStyle(): void {
     /* A flashlight with its batteries in. */
     .mode7-item.is-shining > :first-child { filter: drop-shadow(0 0 5px #ffe9a0) brightness(1.15); }
     /* What the tool in hand can be used on: its own outline, in green. */
+    .mode7-grid.is-usable { background-color: #7fae5a66; box-shadow: inset 0 0 0 2px #a9d67e; }
     .mode7-item.is-usable { background: #7fae5a66; }
     .mode7-item.is-usable > :first-child {
       filter: drop-shadow(2px 0 #a9d67e) drop-shadow(-2px 0 #a9d67e)
@@ -1281,12 +1282,14 @@ export class InventoryScreen {
       const mark = document.createElement('div');
       mark.className = 'mode7-watermark';
       place(mark, ...middle, w, h);
-      mark.appendChild(itemPicture(item.kind, UPRIGHT));
+      mark.appendChild(itemPicture(item.kind, poseOf(item)));
       room.appendChild(mark);
     }
-    for (const g of grids) {
+    const free = item.kind === 'hooks' && this.held ? this.inventory.hooksFor(this.held.id) : [];
+    for (const [i, g] of grids.entries()) {
       const el = document.createElement('div');
       el.className = 'mode7-grid';
+      el.classList.toggle('is-usable', free[i] === true);
       if (g.label) el.setAttribute('aria-label', g.label);
       place(el, g.x, g.y, g.w, g.h);
       room.appendChild(el);
@@ -1801,7 +1804,10 @@ function puffs(w: number): HTMLElement[] {
 /** How an item lies where it is. Upright in a slot. */
 function poseOf({ at }: InventoryItem): Pose {
   // Only these two: a place has more to it, which must not follow the item to the next.
-  return at && !isSlot(at) ? { turn: at.turn, flipped: at.flipped } : UPRIGHT;
+  if (!at) return UPRIGHT;
+  // Drawn as it hangs on the right of the bike.
+  if (isSlot(at)) return { ...UPRIGHT, flipped: at.slot === 'saddlebagLeft' };
+  return { turn: at.turn, flipped: at.flipped };
 }
 
 /** What is written on something, over pictures of what it tells of. */
