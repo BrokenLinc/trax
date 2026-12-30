@@ -65,9 +65,10 @@ meat that has turned sick, which is what those paintings are for.
 ## The notebook
 
 Slim, 2 by 4, and in a jacket pocket from the start. Scraps are found in houses,
-sold at the junk shop and given by codgers. They are always right, but they are
-written the way their owners talk: working out what a "glug" is, or a "mess of
-maters", is part of the fun. Making something nobody told you about writes a page
+sold at the junk shop and given by codgers. They are always right, and plain
+enough to follow without looking anything up: every step in order, how much of
+each, and what an odd name means. There is plenty to learn already. The person
+who wrote it shows in a joke at the end. Making something nobody told you about writes a page
 in the rider's own hand.
 
 ## New places
