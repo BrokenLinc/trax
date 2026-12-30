@@ -47,7 +47,11 @@ import {
   type PricedItem,
 } from './inventory/inventory.ts';
 import { browserOpenMemory } from './inventory/openMemory.ts';
-import { STARTING_ITEMS, type ItemKind } from './inventory/items.ts';
+import { ITEMS, STARTING_ITEMS, type ItemKind } from './inventory/items.ts';
+import type { Fill } from './inventory/substances.ts';
+import { createRng } from './world/rng.ts';
+import { ItemCatalog } from './debug/itemCatalog.ts';
+import { forgetGame, setAsideBrokenGame, storeGame, type SavedGame } from './savedGame.ts';
 import { getForestTuning } from './render/forestField.ts';
 import {
   buildingsInRange,
@@ -191,6 +195,8 @@ interface Doorstep {
 
 /** How far on to look for a derelict house to give somebody the key to, rows. */
 const HOUSE_SEARCH_ROWS = 3000;
+/** Seconds between saves. */
+const SAVE_SEC = 2;
 /** Cooking is slow enough to look in on now and then, not every frame. */
 const SIMMER_SEC = 0.25;
 
@@ -215,6 +221,10 @@ export interface AppOptions {
   container: HTMLElement;
   seed: string;
   initialDistance: number;
+  /** A ride to take up where it was left. It wins over the seed and distance. */
+  saved?: SavedGame | null;
+  /** Save the ride as it goes along. */
+  keeps?: boolean;
   headless: boolean;
   /** When true, skips the inset top-down `renderer.render` (URL `noTopdown=1`). */
   skipTopdown?: boolean;
@@ -256,6 +266,10 @@ export class App {
   private readonly world: World;
   private readonly container: HTMLElement;
 
+  /** Whether the ride is saved, until it is thrown away. */
+  private keeps = false;
+  private sinceSaved = 0;
+  private readonly catalog: ItemCatalog | null;
   private rafHandle: number | null = null;
   private detachInput: (() => void) | null = null;
   private lastTimeMs = 0;
@@ -352,7 +366,8 @@ export class App {
     this.scene.add(this.tailLight);
     this.scene.add(this.tailLight.target);
 
-    this.world = new World(opts.seed);
+    const saved = opts.saved ?? null;
+    this.world = new World(saved?.seed ?? opts.seed);
     this.water = new WaterPlane();
     this.scene.add(this.water.mesh);
 
@@ -375,7 +390,7 @@ export class App {
     this.camera = new ChaseCamera(1);
     this.syncRendererSize();
 
-    this.player = createPlayerState({ distance: opts.initialDistance });
+    this.player = createPlayerState(saved ?? { distance: opts.initialDistance });
     this.controller = new PlayerController();
     this.flightParams = { ...DEFAULT_FLIGHT };
     this.controller.headless = opts.headless;
@@ -390,8 +405,12 @@ export class App {
     this.smoke = new DustLayer(this.terrain.mesh, this.terrain, new SmokeField(), SMOKE_COLOR);
     this.gravelSound = opts.headless ? null : new GravelSound();
     this.pumpSound = opts.headless ? null : new PumpSound();
-    for (const kind of STARTING_ITEMS) this.inventory.add(kind);
     this.inventory.setMoney(STARTING_MONEY);
+    const took = saved !== null && this.takeUp(saved);
+    // Built since the ride was saved, or everything, on a new one.
+    for (const kind of STARTING_ITEMS) {
+      if (!took || ITEMS[kind].fixed || ITEMS[kind].unique) this.inventory.add(kind);
+    }
     this.inventoryScreen = new InventoryScreen(this.container, this.inventory, {
       close: () => this.setInventoryOpen(false),
       moved: () => {
@@ -413,6 +432,9 @@ export class App {
     this.speedDial = new SpeedDial(this.container);
     this.fuelDial = new FuelDial(this.container);
     this.moneyGauge = new MoneyGauge(this.container);
+    this.catalog = opts.headless
+      ? null
+      : new ItemCatalog(this.container, ({ kind, fill }) => this.giveItem(kind, fill));
     this.hud = opts.headless ? null : new Hud(this.container);
     this.keys = opts.headless
       ? null
@@ -426,6 +448,7 @@ export class App {
           onHeadlight: () => this.toggleHeadlight(),
           onEngine: () => this.toggleEngine(),
           onInventory: () => this.setInventoryOpen(!this.inventoryScreen.isOpen()),
+          onCatalog: () => this.catalog?.toggle(),
         });
     // Always create the top-down: it's useful in headless screenshots too.
     // Pass a parent only when we actually have a visible DOM container.
@@ -461,7 +484,8 @@ export class App {
           onHeadlight: (on) => this.setHeadlight(on),
           getGear: () => this.getGear(),
           onGear: (gear) => this.setGear(gear),
-          onGiveItem: (kind) => this.giveItem(kind),
+          onCatalog: () => this.catalog?.toggle(),
+          onStartOver: () => this.startOver(),
           onRebakeScenery: () => this.rebakeScenery(),
           defaultsSnippet: () => this.mode7DefaultsSnippet(),
           onTimeOfDay: () => this.applyDay(sampleDayNight(this.day.timeOfDay)),
@@ -490,6 +514,8 @@ export class App {
     this.simulate(0);
     this.render();
 
+    this.keeps = opts.keeps ?? false;
+    if (this.keeps) window.addEventListener('pagehide', this.keep);
     if (!opts.headless) this.start();
   }
 
@@ -508,6 +534,8 @@ export class App {
         this.refreshOverlays();
       }
       this.render();
+      this.sinceSaved += dt;
+      if (this.sinceSaved > SAVE_SEC) this.keep();
       this.updateFps(dt);
       this.rafHandle = requestAnimationFrame(frame);
     };
@@ -523,6 +551,9 @@ export class App {
 
   destroy(): void {
     this.stop();
+    this.keep();
+    window.removeEventListener('pagehide', this.keep);
+    this.catalog?.destroy();
     this.detachInput?.();
     this.detachInput = null;
     window.removeEventListener('keydown', this.handleHotkey);
@@ -1543,6 +1574,7 @@ export class App {
       headlight: this.headlightOn,
       engine: this.engineOn,
       inventory: this.inventoryScreen.isOpen(),
+      catalog: this.catalog?.isOpen() ?? false,
     });
   }
 
@@ -1661,10 +1693,73 @@ export class App {
     window.removeEventListener('pointerdown', this.startAudioOnGesture, true);
   }
 
+  /** Write the ride down. Not every frame: it is all of it, every time. */
+  private readonly keep = (): void => {
+    this.sinceSaved = 0;
+    if (!this.keeps) return;
+    storeGame({
+      seed: this.world.getSeed(),
+      distance: this.player.distance,
+      lateralX: this.player.lateralX,
+      timeOfDay: this.day.timeOfDay,
+      headlight: this.headlightOn,
+      inventory: this.inventory.save(),
+      shops: [...this.shops],
+      searches: [...this.searches].map(([at, { floor, hidden, dark }]) => [
+        at,
+        { floor, hidden, dark },
+      ]),
+      doorsteps: [...this.doorsteps].map(([at, { step, seen, owed, neighbour }]) => [
+        at,
+        { step, seen: [...seen], owed, past: neighbour.past() },
+      ]),
+      locks: [...this.locks].map(([at, { row, side }]) => [at, { row, side }]),
+    });
+  };
+
+  /** Carry on with a saved ride, at the roadside if it was stopped somewhere. */
+  private takeUp(saved: SavedGame): boolean {
+    const fresh = this.inventory.save();
+    try {
+      this.inventory.restore(saved.inventory);
+      this.day.timeOfDay = wrapDayTime(saved.timeOfDay);
+      this.headlightOn = saved.headlight;
+      for (const [at, shop] of saved.shops) this.shops.set(at, shop);
+      for (const [at, { floor, hidden, dark }] of saved.searches) {
+        // Only for how things lie when they turn up, so it need not go on from where it was.
+        this.searches.set(at, { floor, hidden, dark, rng: createRng(`${at}:again`) });
+      }
+      for (const [at, { step, seen, owed, past }] of saved.doorsteps) {
+        const cut = at.indexOf('|');
+        const neighbour = new Neighbour(at.slice(0, cut), at.slice(cut + 1), past);
+        this.doorsteps.set(at, { step, neighbour, seen: new Set(seen), owed });
+      }
+      for (const [at, lock] of saved.locks) this.locks.set(at, lock);
+      return true;
+    } catch (err) {
+      console.warn('[save] could not take up the saved ride', err);
+      setAsideBrokenGame();
+      this.inventory.restore(fresh);
+      return false;
+    }
+  }
+
+  private startOver(): void {
+    this.keeps = false;
+    forgetGame();
+    window.location.reload();
+  }
+
   private readonly handleHotkey = (e: KeyboardEvent): void => {
     if (e.repeat) return;
     this.actionInput.noteKeyboard();
     const typing = e.target instanceof HTMLElement && e.target.matches('input, textarea, select');
+    if (!typing && e.code === 'KeyT') {
+      // Or the T would be the first thing typed in it.
+      e.preventDefault();
+      this.catalog?.toggle();
+      return;
+    }
     if (!typing && e.code === 'KeyI') {
       this.setInventoryOpen(!this.inventoryScreen.isOpen());
       return;
@@ -1764,8 +1859,8 @@ export class App {
     this.refreshOverlays();
   }
 
-  giveItem(kind: ItemKind): boolean {
-    const item = this.inventory.add(kind);
+  giveItem(kind: ItemKind, fill?: Fill): boolean {
+    const item = this.inventory.give(kind, fill);
     this.wearInventory();
     return item !== null;
   }

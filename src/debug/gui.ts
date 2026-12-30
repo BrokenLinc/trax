@@ -15,7 +15,6 @@ import type { FlightParams } from '../player/flight.ts';
 import { BACKDROP_SWING_MODES, type SkyRig } from '../render/skyRig.ts';
 import type { TopDownView } from './topdownView.ts';
 import { HEADLIGHT_AIM_MODES, type HeadlightParams } from '../render/headlight.ts';
-import { ITEMS, ITEM_KINDS, type ItemKind } from '../inventory/items.ts';
 import { GEAR_PIECES } from '../render/riderGear.ts';
 import type { GearPiece, RiderGear } from '../render/riderGear.ts';
 import { BUILDING_DESIGNS, getBuildingSpawn, setBuildingSpawn } from '../world/buildings.ts';
@@ -32,6 +31,9 @@ import { REGION_KINDS } from '../world/region.ts';
  * noise parameters, terrain window, and visual toggles. Returns the GUI
  * so callers can hide/destroy it from the inspector.
  */
+/** How long a second click counts as being sure. */
+const SURE_MS = 4000;
+
 export function buildGui(opts: {
   controller: PlayerController;
   flight: FlightParams;
@@ -64,8 +66,10 @@ export function buildGui(opts: {
   onHeadlight: (on: boolean) => void;
   getGear: () => RiderGear;
   onGear: (gear: Partial<RiderGear>) => void;
-  /** Put an item in the first free place. False when there is no room. */
-  onGiveItem: (kind: ItemKind) => boolean;
+  /** Open the catalog of everything that can be given. */
+  onCatalog: () => void;
+  /** Forget the saved ride and begin a new one. */
+  onStartOver: () => void;
   /** Spawn and tree changes need the chunks, shrubs and buildings rebaked. */
   onRebakeScenery: () => void;
   /** The live values of every section, as a `src/mode7Defaults.ts` block. */
@@ -250,19 +254,26 @@ export function buildGui(opts: {
     gear.add(worn, 'on').name(gearLabels[piece]).listen();
   }
 
-  const give = gear.addFolder('give an item');
-  const giveable = ITEM_KINDS.filter((k) => !ITEMS[k].fixed && !ITEMS[k].unique);
-  const giving: { item: ItemKind } = { item: 'beans' };
-  give.add(giving, 'item', Object.fromEntries(giveable.map((k) => [ITEMS[k].name, k])));
-  const giveButton = give.add(
+  gui.add({ open: opts.onCatalog }, 'open').name('give items… (T)');
+  let sure = false;
+  const startOver = gui.add(
     {
-      give: () => {
-        const taken = opts.onGiveItem(giving.item);
-        giveButton.name(taken ? 'give' : 'give (no room for that)');
+      start: () => {
+        if (sure) {
+          opts.onStartOver();
+          return;
+        }
+        sure = true;
+        startOver.name('lose this ride? click again');
+        window.setTimeout(() => {
+          sure = false;
+          startOver.name('start over');
+        }, SURE_MS);
       },
     },
-    'give',
+    'start',
   );
+  startOver.name('start over');
 
   const head = gui.addFolder('headlight');
   const hp = opts.headlight;

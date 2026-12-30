@@ -13,6 +13,7 @@ export interface KeyOverlayModel {
   headlight: boolean;
   engine: boolean;
   inventory: boolean;
+  catalog: boolean;
 }
 
 export interface KeyOverlayActions {
@@ -25,6 +26,7 @@ export interface KeyOverlayActions {
   onHeadlight: () => void;
   onEngine: () => void;
   onInventory: () => void;
+  onCatalog: () => void;
 }
 
 interface KeySpec {
@@ -41,6 +43,7 @@ const KEYS: readonly KeySpec[] = [
   { id: 'devOverlays', cap: '`', label: 'Dev overlays', action: 'onDevOverlays' },
   { id: 'reseed', cap: 'R', label: 'Reseed', action: 'onReseed' },
   { id: 'inventory', cap: 'I', label: 'Inventory', action: 'onInventory' },
+  { id: 'catalog', cap: 'T', label: 'Give items', action: 'onCatalog' },
   { id: 'paused', cap: 'Esc', label: 'Pause', action: 'onPause' },
   { id: 'cameraLevel', cap: 'C', label: 'Camera mode', action: 'onCamera' },
   { id: 'headlight', cap: 'H', label: 'Headlight', action: 'onHeadlight' },

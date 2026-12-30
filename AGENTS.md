@@ -31,6 +31,9 @@ hear or handle.
 - `src/player/` — input → `distance` along the road. `distance` IS `playerRow`.
 - `src/debug/` — HUD, lil-gui knobs, and the `window.__MODE7__` inspector.
 - `src/app.ts` — owns the loop and exposes the inspector surface.
+- `src/savedGame.ts` — the ride, kept in `localStorage` between sessions. Off when
+  headless, or when the URL has a `seed` or `distance`. New state that should
+  outlast a reload goes in `keep()` and `takeUp()` in `app.ts`.
 - `src-tauri/` — Tauri 2 desktop shell. Loads the Vite build.
 - `scripts/` — headless Playwright runners (snapshot, introspect, perf).
 - `assets/src/` — small art originals, committed. `assets/local/` — large

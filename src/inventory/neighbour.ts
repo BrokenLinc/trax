@@ -172,18 +172,30 @@ export const RECIPES = [
   'chowRecipe',
 ] as const satisfies ItemKind[];
 
+/** What a neighbour remembers. The rest comes from the seed. */
+export interface NeighbourPast {
+  given: Array<ItemKind | 'tea'>;
+  eased: number;
+}
+
 /** Somebody who lives by the road, and what has passed between them and the rider. */
 export class Neighbour {
   /** What the rider has given them, which they can be seen with. */
-  readonly given = new Set<ItemKind | 'tea'>();
+  readonly given: Set<ItemKind | 'tea'>;
   private readonly troubles: Trouble[] = Object.keys(GRUMBLES) as Trouble[];
-  private eased = 0;
+  private eased: number;
   /** One at a time: the next can wait until the rider comes back. */
   private helped = false;
   /** Which of a few looks they have. */
   readonly look: number;
 
-  constructor(seed: string, place: string) {
+  constructor(
+    seed: string,
+    place: string,
+    { given, eased }: NeighbourPast = { given: [], eased: 0 },
+  ) {
+    this.given = new Set(given);
+    this.eased = eased;
     const rng = createRng(deriveSeed(seed, `neighbour:${place}`));
     this.look = Math.floor(rng() * 3);
     for (let i = this.troubles.length - 1; i > 0; i--) {
@@ -194,6 +206,10 @@ export class Neighbour {
       ];
     }
     this.troubles.length = TROUBLES_EACH;
+  }
+
+  past(): NeighbourPast {
+    return { given: [...this.given], eased: this.eased };
   }
 
   /** What is on their mind, if anything. */

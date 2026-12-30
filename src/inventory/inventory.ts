@@ -12,6 +12,7 @@ import { DICED, ITEMS, JOINED, MADE, TEACHES, isPlace, type ItemKind } from './i
 import { GEAR_ITEMS, SLOTS, type GridSpec, type PlaceSlot, type SlotId } from './storage.ts';
 import type { Interest, Priced } from './trade.ts';
 import {
+  SUBSTANCES,
   churn,
   mix,
   parts,
@@ -125,6 +126,15 @@ export interface Loot {
   fill: Fill | null;
   /** See `InventoryItem.fits`. */
   fits?: string;
+}
+
+/** Everything an inventory knows, as plain data. */
+export interface SavedInventory {
+  items: InventoryItem[];
+  nextId: number;
+  cents: number;
+  parted: ItemKind[];
+  cameFrom: Array<[id: number, from: Readonly<Placement>]>;
 }
 
 /** An item along with what it holds. */
@@ -301,6 +311,50 @@ export class Inventory {
 
   constructor(private readonly memory: OpenMemory = ALWAYS_OPEN) {
     this.add('jacket');
+  }
+
+  save(): SavedInventory {
+    return {
+      items: [...this.items.values()],
+      nextId: this.nextId,
+      cents: this.cents,
+      parted: [...this.parted],
+      cameFrom: [...this.cameFrom],
+    };
+  }
+
+  /**
+   * Take up a saved one, back on the bike with nothing underfoot. The game may
+   * have changed since: what no longer exists is left out, and what no longer
+   * fits where it was goes in the first free place.
+   */
+  restore({ items, nextId, cents, parted, cameFrom }: SavedInventory): void {
+    this.items.clear();
+    this.before = null;
+    for (const item of items) {
+      if (!(item.kind in ITEMS)) continue;
+      const known = parts(item.fill).every(([id]) => id in SUBSTANCES);
+      this.items.set(item.id, known ? item : { ...item, fill: null });
+    }
+    this.nextId = Math.max(nextId, ...items.map(({ id }) => id + 1));
+    this.setMoney(cents);
+    this.parted.clear();
+    for (const kind of parted) this.parted.add(kind);
+    this.cameFrom.clear();
+    for (const [id, from] of cameFrom) if (this.items.has(id)) this.cameFrom.set(id, from);
+    this.clearCounter();
+    for (const slot of ['counter', 'shelf', 'floor'] as const) this.leave(slot);
+    for (const item of [...this.items.values()]) {
+      const { at, id, kind } = item;
+      if (!at) continue;
+      if (!isSlot(at) && !this.items.has(at.bag)) this.items.delete(id);
+      else if (this.list().includes(item) && !isBag(kind) && !ITEMS[kind].fixed) {
+        // Taken out while it looks, or it would be in its own way.
+        this.items.delete(id);
+        const to = this.canPlace(kind, at) ? at : this.findRoom(kind);
+        if (to) this.items.set(id, { ...item, at: to });
+      }
+    }
   }
 
   get money(): number {
@@ -1103,6 +1157,15 @@ export class Inventory {
     };
     this.items.set(item.id, item);
     return item;
+  }
+
+  /** Put one in the first free place, with something else in it than it comes with. */
+  give(kind: ItemKind, fill?: Fill): InventoryItem | null {
+    const item = this.add(kind);
+    if (!item || !fill) return item;
+    const filled = { ...item, fill };
+    this.items.set(item.id, filled);
+    return filled;
   }
 
   private remember(): void {

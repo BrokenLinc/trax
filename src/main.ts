@@ -1,10 +1,12 @@
 import { bootstrap } from './app.ts';
+import { loadGame } from './savedGame.ts';
 
 /**
  * URL params:
  *   ?seed=<string>      world seed (default "mode7")
  *   ?distance=<number>  initial distance along the road (default 0)
  *   ?headless=1         disable rAF; advance only via window.__MODE7__.tick()
+ *   With a seed or a distance the ride starts just there, and is not saved.
  *   ?noTopdown=1        skip inset top-down pass (debug chase-only viewport).
  *   ?noDebug=1          hide axes, centre line, and aim marker.
  *
@@ -17,6 +19,7 @@ function readParams(): {
   headless: boolean;
   skipTopdown: boolean;
   hideDebug: boolean;
+  keeps: boolean;
 } {
   const url = new URL(window.location.href);
   const seed = url.searchParams.get('seed') ?? 'mode7';
@@ -31,6 +34,7 @@ function readParams(): {
     headless,
     skipTopdown,
     hideDebug,
+    keeps: !headless && !url.searchParams.has('seed') && distanceRaw === null,
   };
 }
 
@@ -40,6 +44,7 @@ if (!container) {
 }
 
 const params = readParams();
+const saved = params.keeps ? loadGame() : null;
 bootstrap({
   container,
   seed: params.seed,
@@ -47,4 +52,6 @@ bootstrap({
   headless: params.headless,
   skipTopdown: params.skipTopdown,
   hideDebug: params.hideDebug,
+  saved,
+  keeps: params.keeps,
 });
