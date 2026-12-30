@@ -1,24 +1,10 @@
-/** Seconds for a breath, and the shares of it spent going in, held, and going out. */
-const BREATH_SEC = 4.6;
-const IN = 0.36;
-const HELD = 0.08;
-const OUT = 0.44;
+import { TEMPERS, breathAt, stanceAt, type Temper } from './tempers.ts';
 
-/** How much taller and wider a full breath makes somebody, as shares of their picture. */
-const RISE = 0.028;
-const SWELL = 0.05;
-/** Room round the picture for them to grow into. */
+/** How much taller and wider an ordinary breath makes somebody, as shares of their picture. */
+export const RISE = 0.028;
+export const SWELL = 0.05;
+/** Room round the picture for them to grow and sway into. */
 export const ROOM = 0.04;
-
-const ease = (t: number): number => t * t * (3 - 2 * t);
-
-/** How full their lungs are, 0 to 1. In is quicker than out, and then nothing for a moment. */
-export function breathAt(seconds: number): number {
-  const at = (((seconds / BREATH_SEC) % 1) + 1) % 1;
-  if (at < IN) return ease(at / IN);
-  if (at < IN + HELD) return 1;
-  return at < IN + HELD + OUT ? 1 - ease((at - IN - HELD) / OUT) : 0;
-}
 
 const VERTEX = `
 attribute vec2 corner;
@@ -30,39 +16,48 @@ void main() {
 
 /**
  * Measured up from the counter: the ribs widen, all above them is lifted, and
- * the head goes up whole with a slight lean of its own. Nothing moves at the
- * counter, or it would slide along it.
+ * the chest goes to one side while the head goes to the other. From the chin up
+ * all of it moves as one, or faces would wobble. Nothing moves at the counter,
+ * or it would slide along it.
  */
 const FRAGMENT = `
 precision highp float;
 varying vec2 at;
 uniform sampler2D picture;
 uniform float breath;
-uniform float lean;
+uniform vec3 stance;
 void main() {
   vec2 p = vec2((at.x - 0.5) * ${(1 + ROOM * 2).toFixed(3)}, at.y * ${(1 + ROOM).toFixed(3)});
-  p.y -= ${RISE} * breath * smoothstep(0.0, 0.5, p.y);
+  p.y -= (${RISE} * breath + stance.z) * smoothstep(0.0, 0.5, p.y);
   float ribs = smoothstep(0.0, 0.25, p.y) * (1.0 - smoothstep(0.25, 0.6, p.y));
+  float chest = smoothstep(0.0, 0.3, p.y);
+  float head = smoothstep(0.28, 0.52, p.y);
+  p.x -= mix(stance.x * chest, stance.y, head);
   p.x /= 1.0 + ${SWELL} * breath * ribs;
-  p.x -= lean * smoothstep(0.3, 1.0, p.y);
   p.x += 0.5;
   bool off = p.x < 0.0 || p.x > 1.0 || p.y > 1.0;
   gl_FragColor = off ? vec4(0.0) : texture2D(picture, vec2(p.x, 1.0 - p.y));
 }`;
-const LEAN = 0.004;
+
+interface Uniforms {
+  breath: WebGLUniformLocation;
+  stance: WebGLUniformLocation;
+}
 
 /** Slow enough to miss every other frame of the screen. */
 const FRAME_MS = 1000 / 30;
 
 /**
- * Makes whoever stands in `el` breathe, by bending their picture. It is drawn
- * at the screen's own pixels, so theirs slide rather than jump.
+ * Makes whoever stands in `el` breathe and shift about, by bending their
+ * picture. It is drawn at the screen's own pixels, so theirs slide rather than
+ * jump.
  */
 export class Breathing {
   private readonly canvas = document.createElement('canvas');
   private readonly calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   private readonly gl = this.canvas.getContext('webgl', { premultipliedAlpha: true });
-  private readonly uniforms: { breath: WebGLUniformLocation; lean: WebGLUniformLocation } | null;
+  private readonly uniforms: Uniforms | null;
+  private manner = TEMPERS.calm;
   private frame = 0;
   private drawnMs = -Infinity;
 
@@ -71,7 +66,8 @@ export class Breathing {
   }
 
   /** Stand a picture up, in place of whoever was there. */
-  show(picture: HTMLCanvasElement): void {
+  show(picture: HTMLCanvasElement, temper: Temper): void {
+    this.manner = TEMPERS[temper];
     const { gl, canvas } = this;
     const [w, h] = [parseFloat(picture.style.width), parseFloat(picture.style.height)];
     if (!gl || !this.uniforms || gl.isContextLost() || this.calm.matches || !w || !h) {
@@ -99,11 +95,12 @@ export class Breathing {
     this.frame = requestAnimationFrame(this.draw);
     if (nowMs - this.drawnMs < FRAME_MS - 1) return;
     this.drawnMs = nowMs;
-    const { gl, uniforms } = this;
+    const { gl, uniforms, manner } = this;
     if (!gl || !uniforms) return;
     const seconds = nowMs / 1000;
-    gl.uniform1f(uniforms.breath, breathAt(seconds));
-    gl.uniform1f(uniforms.lean, LEAN * Math.sin(seconds * 0.7));
+    const { chest, head, lift } = stanceAt(seconds, manner);
+    gl.uniform1f(uniforms.breath, manner.depth * breathAt(seconds, manner.breath));
+    gl.uniform3f(uniforms.stance, chest, head, lift);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   };
 
@@ -113,9 +110,7 @@ export class Breathing {
   }
 }
 
-function setUp(
-  gl: WebGLRenderingContext,
-): { breath: WebGLUniformLocation; lean: WebGLUniformLocation } | null {
+function setUp(gl: WebGLRenderingContext): Uniforms | null {
   const program = gl.createProgram();
   for (const [type, source] of [
     [gl.VERTEX_SHADER, VERTEX],
@@ -144,9 +139,9 @@ function setUp(
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
-  const [breath, lean] = [
+  const [breath, stance] = [
     gl.getUniformLocation(program, 'breath'),
-    gl.getUniformLocation(program, 'lean'),
+    gl.getUniformLocation(program, 'stance'),
   ];
-  return breath && lean ? { breath, lean } : null;
+  return breath && stance ? { breath, stance } : null;
 }

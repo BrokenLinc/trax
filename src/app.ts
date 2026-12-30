@@ -91,7 +91,7 @@ import { DEFAULT_FUEL, FuelMeter, type FuelParams } from './player/fuel.ts';
 import { dressPointer, hidePointer } from './ui/cursor.ts';
 import { FuelDial } from './ui/fuelDial.ts';
 import { MoneyGauge } from './ui/moneyGauge.ts';
-import { HELLOS, keeperAt } from './ui/keepers.ts';
+import { CODGERS, keeperAt } from './ui/keepers.ts';
 import { LOCKED, REEKS, SMELLS_GOOD, scenesAt, type SceneKind } from './ui/scenes.ts';
 import type { Home } from './ui/sceneArt.ts';
 import { SpeedDial } from './ui/speedDial.ts';
@@ -1229,7 +1229,7 @@ export class App {
       this.doorsteps.set(key, door);
     }
     this.answered = true;
-    const greeting = `${HELLOS[door.neighbour.look] ?? ''} ${door.neighbour.greet()}`;
+    const greeting = `${CODGERS[door.neighbour.look]?.hello ?? ''} ${door.neighbour.greet()}`;
     door.seen = new Set(this.inventory.underfoot().map(asSeen));
     this.inventoryScreen.setPorch(true);
     this.showScene();

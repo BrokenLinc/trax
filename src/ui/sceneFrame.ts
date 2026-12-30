@@ -2,7 +2,7 @@ import { isShop } from '../inventory/trade.ts';
 import type { PoiKind } from '../world/pointsOfInterest.ts';
 import { Breathing, ROOM } from './breathing.ts';
 import { FRAME, bezel } from './frame.ts';
-import { KEEPERS, type Keeper } from './keepers.ts';
+import { CODGERS, KEEPERS, type Keeper } from './keepers.ts';
 import {
   PAINTED_PX,
   SCENE_PX,
@@ -310,9 +310,10 @@ export class SceneFrame {
       return;
     }
     this.stood = key;
+    const temper = (who ? CODGERS[who.look] : this.minder)?.temper ?? 'calm';
     const standIn = (): void => {
-      if (who) this.breathing.show(standUp(paintNeighbour(who), w, h));
-      else if (isShop(place)) this.breathing.show(standUp(paintKeeper(place), w, h));
+      if (who) this.breathing.show(standUp(paintNeighbour(who), w, h), temper);
+      else if (isShop(place)) this.breathing.show(standUp(paintKeeper(place), w, h), temper);
     };
     if (!url) {
       standIn();
@@ -320,7 +321,7 @@ export class SceneFrame {
     }
     loadPainted(url)
       .then((img) => {
-        if (this.stood === key) this.breathing.show(standPainted(img, w, h));
+        if (this.stood === key) this.breathing.show(standPainted(img, w, h), temper);
       })
       .catch((error: unknown) => {
         console.warn(`[scene] ${url} would not load, so its stand-in is up`, error);

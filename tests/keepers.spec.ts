@@ -2,7 +2,7 @@ import { existsSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import { LOOKS } from '../src/inventory/neighbour.ts';
-import { CAST, HELLOS, KEEPERS, keeperAt } from '../src/ui/keepers.ts';
+import { CAST, CODGERS, KEEPERS, keeperAt } from '../src/ui/keepers.ts';
 
 const picture = (name: string): boolean => existsSync(`public/sprites/scenes/${name}.png`);
 
@@ -42,7 +42,7 @@ describe('the people who mind the shops', () => {
 
 describe('the people who answer doors', () => {
   it('are painted with whatever they have been given', () => {
-    expect(HELLOS).toHaveLength(LOOKS);
+    expect(CODGERS).toHaveLength(LOOKS);
     for (let n = 0; n < LOOKS; n++) {
       for (const has of ['', '-blanket', '-pipe', '-blanket-pipe']) {
         expect(picture(`codger-${n}${has}`), `${n}${has}`).toBe(true);
