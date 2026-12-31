@@ -185,6 +185,11 @@ export function hasPumps(design: PoiKind): boolean {
   return design === 'garage';
 }
 
+/** Places with a hose round the side, for whoever has bought something. */
+export function hasHose(design: PoiKind): boolean {
+  return design === 'produce' || design === 'bait';
+}
+
 /** Places with nobody left in them: no light, no sign, and things to be found. */
 export function isAbandoned(design: PoiKind): boolean {
   return design === 'ruin' || isWreck(design);

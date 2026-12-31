@@ -268,6 +268,24 @@ const COOKED: ReadonlySet<string> = new Set([
   ...Object.values(WHOLE).flatMap(({ way, into }) => (way === 'heat' ? [into] : [])),
 ]);
 
+/** How much of the way to what comes next something has got, 0 to 1. */
+function shareOf(
+  next: { what: Progress['what']; takes: number },
+  progress: Progress | undefined,
+): number {
+  return progress?.what === next.what ? Math.min(1, progress.for / next.takes) : 0;
+}
+
+/** The same for what time does, 0 to 1. Null when it does nothing. */
+export function keepingOf(
+  kind: ItemKind,
+  fill: Fill | null,
+  progress: Progress | undefined,
+): number | null {
+  const next = nextFor(kind, fill, 'keep');
+  return next && shareOf(next, progress);
+}
+
 /** Null when heat does nothing to it. */
 export function cookingOf(
   kind: ItemKind,
@@ -276,7 +294,7 @@ export function cookingOf(
 ): Cooking | null {
   const next = nextFor(kind, fill, 'heat');
   if (!next) return null;
-  const share = progress?.what === next.what ? Math.min(1, progress.for / next.takes) : 0;
+  const share = shareOf(next, progress);
   if (next.what !== 'char' && next.what !== 'burntLump') return { look: 'cooking', share };
   if (share > SMOKE) return { look: 'burning', share };
   const cooked = COOKED.has(kind) || parts(fill).some(([id]) => id !== 'water' && COOKED.has(id));

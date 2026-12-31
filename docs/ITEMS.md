@@ -18,8 +18,11 @@ checks that everything can be had, and that everything has a use.
 
 ## The engine
 
-Built. The seat is 12 by 5 squares, with a long thin bedroll on it, and under it
-is the engine, 12 by 5, open to anything metal.
+Built. The seat is 12 by 5 squares, for a bedroll, a wool blanket rolled up to fit,
+or a tool roll, and under it is the engine, 12 by 5, open to anything metal.
+
+The tool roll lies open on the seat, with 12 by 5 squares inside for tools and
+nothing else. Packed in a bag it still works, in a window of its own.
 
 - Cooking goes by the clock, not by miles, so it can be done while stopped
   somewhere. Most things take under a minute.
@@ -32,6 +35,22 @@ is the engine, 12 by 5, open to anything metal.
 - It goes on cooking with the bags open, even when the road waits. Jars do not:
   they go by the day.
 - Too much water or vinegar never stops a recipe: what is over is left over.
+
+## Water
+
+Built. Free from a hose round the side of the produce stand and the bait shop. It
+is padlocked until the rider buys something there, and stays open after. It runs
+like the pump, but in on top of whatever is in a thing already: flour, tea leaves
+or beans. Never into the tank.
+
+There is a tap out back of every shack too, never locked, whether or not anybody
+is home.
+
+## Odd shapes
+
+Things take up the squares their pictures do, so an egg goes beside the neck of a
+jug. `pnpm item-art` works that out from the finished pictures and writes it to
+`src/inventory/shapes.ts`, so new items get it without being told.
 
 ## Keeping
 
@@ -258,6 +277,7 @@ something should wait on an hour, since a bedroll takes a while to come by.
 | Can opener        | Houses, wrecks, diner, junk shop                                          | Opens cans                                                              |
 | Pliers            | Houses, wrecks, garage, junk shop                                         | Take things apart                                                       |
 | Teaspoon          | Start, houses, wrecks, diner                                              | Scoops. Makes bone wind chime                                           |
+| Shot glass        | Houses, wrecks, diner, junk shop                                          | Scoops and measures 60 ml, between a teaspoon and a teacup              |
 | Teacup            | Houses, wrecks, diner, junk shop                                          | A cup of tea, for a cold codger                                         |
 | Flashlight        | Houses, wrecks, back rooms, bait shop, garage                             | Finds what is hidden in the dark; gift. Makes copper wire, scrap of tin |
 | Battery           | Houses, wrecks, bait shop, garage                                         | Goes in the flashlight                                                  |
@@ -274,8 +294,8 @@ something should wait on an hour, since a bedroll takes a while to come by.
 | Sandbag           | Houses, wrecks                                                            | Holds sand                                                              |
 | Glue              | Houses, garage                                                            | Holds glue                                                              |
 | Cheesecloth       | Houses, back rooms, produce stand                                         | Strains                                                                 |
-| Tool roll         | Wrecks, back rooms, garage                                                | Holds tools, so they take one space and not six                         |
-| Wool blanket      | Houses, wrecks, back rooms, junk shop                                     | Gift for a cold codger                                                  |
+| Tool roll         | Wrecks, back rooms, garage                                                | On the seat or in a bag, room for tools and nothing else                |
+| Wool blanket      | Houses, wrecks, back rooms, junk shop                                     | Rolled up on the seat, or a gift for a cold codger                      |
 | Denim jacket      | Start                                                                     | Pockets                                                                 |
 | Backpack          | Wrecks, back rooms, junk shop                                             | Room                                                                    |
 | Saddlebag         | Garage                                                                    | Room, and shakes what is in it                                          |

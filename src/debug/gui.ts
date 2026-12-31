@@ -238,6 +238,8 @@ export function buildGui(opts: {
   const gearLabels: Record<GearPiece, string> = {
     backpack: 'backpack',
     bedroll: 'bedroll + cup',
+    blanket: 'rolled blanket',
+    toolRoll: 'tool roll',
     saddlebagLeft: 'left saddlebag',
     saddlebagRight: 'right saddlebag',
   };

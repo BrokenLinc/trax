@@ -27,8 +27,12 @@ import {
   BACK_NOTE,
   GREETINGS,
   HANDED_BACK,
+  HOSE_LOCKED_NOTE,
+  HOSE_NOTE,
+  HOSE_UNLOCKED,
   PUMP_NOTE,
-  SCENE_NAMES,
+  SPIGOT_NOTE,
+  sceneName,
   scenesAt,
   type SceneKind,
 } from './scenes.ts';
@@ -57,27 +61,9 @@ export interface SceneView {
   keeper?: number;
   /** A house with somebody living in it. */
   home?: Home;
+  /** Whether the hose has a padlock on it. */
+  locked?: boolean;
 }
-
-/** On a 16 by 16 grid. */
-const ICONS: Readonly<Record<SceneKind, string>> = {
-  counter: `
-    <path fill="#c9a56a" d="M4 1h8v4h-8z"/><path fill="#3a5a3a" d="M5 2h6v2h-6z"/>
-    <path fill="#a8743c" d="M2 6h12v5h-12z"/><path fill="#ffe9bf" d="M4 7h2v1h-2zM7 7h2v1h-2zM10 7h2v1h-2zM4 9h2v1h-2zM7 9h2v1h-2zM10 9h2v1h-2z"/>
-    <path fill="#6b4526" d="M1 11h14v4h-14z"/><path fill="#ffd98a" d="M7 12h2v1h-2z"/>`,
-  pump: `
-    <path fill="#fff3bd" d="M4 0h4v3h-4z"/><path fill="#c8402a" d="M2 3h8v11h-8z"/>
-    <path fill="#efe2c0" d="M3 5h6v3h-6z"/><path fill="#1d1a17" d="M4 6h4v1h-4z"/>
-    <path fill="#8b8378" d="M1 14h10v2h-10z"/>
-    <path fill="#a99a80" d="M10 9h2v1h-2zM12 5h1v5h-1zM11 4h1v2h-1zM13 9h1v4h-1z"/>`,
-  search: `
-    <path fill="#a99a80" d="M5 1h5v1h-5zM3 3h1v5h-1zM11 3h1v5h-1zM5 9h5v1h-5zM4 2h1v1h-1zM10 2h1v1h-1zM4 8h1v1h-1z"/>
-    <path fill="#c9a56a" d="M10 9h2v2h2v2h1v2h-2v-1h-2v-2h-1z"/>`,
-  back: `
-    <path fill="#4a3a2a" d="M3 1h10v14h-10z"/><path fill="#2c231b" d="M5 3h6v4h-6z"/>
-    <path fill="#a99a80" d="M6 8h1v-1h2v1h1v2h-1v-2h-2v2h-1z"/><path fill="#d9b26a" d="M5 10h6v4h-6z"/><path fill="#2c231b" d="M7 11h2v2h-2z"/>`,
-  porch: `<path fill="#6b3b28" d="M4 1h8v14h-8z"/><path fill="#ffd98a" d="M10 8h1v2h-1z"/>`,
-};
 
 export const SCENE_STYLE = `
   .mode7-scene {
@@ -136,23 +122,26 @@ export const SCENE_STYLE = `
     border: 6px solid transparent;
     border-bottom-color: #8a6a3f;
   }
-  .mode7-inventory .mode7-tab {
+  .mode7-inventory .mode7-way {
     position: absolute;
-    top: calc(50% - 44px);
-    width: 56px;
-    height: 76px;
+    top: calc(50% - 60px);
+    width: 64px;
+    height: 104px;
     padding: 0;
     background: #2a2018;
     ${bezel()}
     cursor: inherit;
   }
-  .mode7-inventory .mode7-tab:first-of-type { right: calc(100% + ${RIM - 2}px); }
-  .mode7-inventory .mode7-tab:last-of-type { left: calc(100% + ${RIM - 2}px); }
-  .mode7-inventory .mode7-tab svg { width: 40px; height: 40px; opacity: 0.6; }
-  .mode7-inventory .mode7-tab:hover svg { opacity: 1; }
-  .mode7-inventory .mode7-tab[aria-selected='true'] { background: #6b4a26; }
-  .mode7-inventory .mode7-tab[aria-selected='true'] svg { opacity: 1; }
-  .mode7-tabs[hidden] { display: none; }
+  .mode7-inventory .mode7-way.is-left { right: calc(100% + ${RIM - 2}px); }
+  .mode7-inventory .mode7-way.is-right { left: calc(100% + ${RIM - 2}px); }
+  .mode7-inventory .mode7-way:hover { background: #6b4a26; }
+  .mode7-way img { position: absolute; image-rendering: pixelated; pointer-events: none; }
+  .mode7-way img:first-child { left: 0; right: 0; top: 6px; margin: auto; }
+  .mode7-way img:last-child { bottom: -6px; left: 6px; transition: translate 0.12s steps(3); }
+  .mode7-way.is-left img:last-child { left: auto; right: 6px; scale: -1 1; }
+  .mode7-way.is-right:hover img:last-child { translate: 6px; }
+  .mode7-way.is-left:hover img:last-child { translate: -6px; }
+  .mode7-ways[hidden] { display: none; }
   @media (prefers-reduced-motion: reduce) { .mode7-scene { animation: none; } }
 `;
 
@@ -171,7 +160,7 @@ export class SceneFrame {
   private readonly breathing = new Breathing(this.keeper);
   private readonly front = document.createElement('div');
   private readonly says = document.createElement('p');
-  private readonly tabs = document.createElement('div');
+  private readonly ways = document.createElement('nav');
   private view: SceneView | null = null;
   /** What the backdrop was last painted for. */
   private painted = '';
@@ -186,15 +175,14 @@ export class SceneFrame {
     this.front.className = 'mode7-front';
     this.says.className = 'mode7-says';
     this.says.setAttribute('aria-live', 'polite');
-    this.tabs.className = 'mode7-tabs';
-    this.tabs.setAttribute('role', 'tablist');
+    this.ways.className = 'mode7-ways';
     this.left.className = this.right.className = 'mode7-focal';
     this.left.append(this.keeper, this.front, this.says);
     this.middle.className = 'mode7-middle';
     const parts = document.createElement('div');
     parts.className = 'mode7-parts';
     parts.append(this.left, this.middle, this.right);
-    this.el.append(this.backdrop, parts, this.tabs);
+    this.el.append(this.backdrop, parts, this.ways);
     preloadPainted();
   }
 
@@ -206,7 +194,7 @@ export class SceneFrame {
     const { place, name, scene, home } = view;
     this.el.setAttribute('aria-label', name);
     const shop = scene === 'counter' && isShop(place) ? place : null;
-    const who = home?.who ?? null;
+    const who = (scene === 'porch' && home?.who) || null;
     this.keeper.hidden = !shop && !who;
     this.front.hidden = !shop && scene !== 'porch';
     if (!this.front.hidden) {
@@ -219,9 +207,11 @@ export class SceneFrame {
       );
     }
     if (scene === 'pump') this.say(PUMP_NOTE);
+    else if (scene === 'hose' && !isShop(place)) this.say(SPIGOT_NOTE);
+    else if (scene === 'hose') this.say(view.locked ? HOSE_LOCKED_NOTE : HOSE_NOTE);
     else if (scene === 'back') this.say(BACK_NOTE);
     else this.say(isShop(place) ? (this.minder?.greeting ?? '') : GREETINGS[place]);
-    this.showTabs(scenesAt(place), scene);
+    this.showWays(place, scene);
     this.painted = this.stood = '';
     if (!arrived) this.paint();
   }
@@ -231,9 +221,10 @@ export class SceneFrame {
     return place && isShop(place) ? (KEEPERS[place][keeper] ?? null) : null;
   }
 
-  /** Have a deal acknowledged. `kept` is whether some of it was handed back. */
-  thank(kept: boolean): void {
-    this.say([this.minder?.thanks ?? '', ...(kept ? [HANDED_BACK] : [])].join(' '));
+  /** Have a deal acknowledged: whether some of it was handed back, and if the hose is now the rider's to use. */
+  thank(kept: boolean, unlocked: boolean): void {
+    const more = [...(kept ? [HANDED_BACK] : []), ...(unlocked ? [HOSE_UNLOCKED] : [])];
+    this.say([this.minder?.thanks ?? '', ...more].join(' '));
   }
 
   /** Put words in the shopkeeper's mouth, or on the wall where there is none. */
@@ -297,8 +288,8 @@ export class SceneFrame {
   private paintPerson(): void {
     const { view, keeper } = this;
     if (!view || keeper.hidden) return;
-    const { place, home } = view;
-    const who = home?.who ?? null;
+    const { place, scene, home } = view;
+    const who = (scene === 'porch' && home?.who) || null;
     const tall = this.el.clientHeight - FRONT_H + LEAN - PAD;
     // Short enough that a full breath still fits.
     const [w, h] = [this.left.clientWidth, Math.floor(tall / (1 + ROOM))];
@@ -360,24 +351,32 @@ export class SceneFrame {
       });
   }
 
-  private showTabs(scenes: readonly SceneKind[], at: SceneKind): void {
-    this.tabs.hidden = scenes.length < 2;
-    this.tabs.replaceChildren(
-      ...scenes.map((scene) => {
-        const tab = document.createElement('button');
-        tab.type = 'button';
-        tab.className = 'mode7-tab';
-        tab.setAttribute('role', 'tab');
-        tab.setAttribute('aria-selected', String(scene === at));
-        tab.setAttribute('aria-label', SCENE_NAMES[scene]);
-        tab.innerHTML = `<svg viewBox="0 0 16 16" shape-rendering="crispEdges">${ICONS[scene]}</svg>`;
-        tab.addEventListener('click', () => {
-          if (scene !== at) this.onGo(scene);
-        });
-        return tab;
-      }),
-    );
+  /** Point the way to the scenes next door, and to nowhere the rider already is. */
+  private showWays(place: PoiKind, at: SceneKind): void {
+    const scenes = scenesAt(place);
+    const here = scenes.indexOf(at);
+    const ways = (['left', 'right'] as const).flatMap((side) => {
+      const to = scenes[here + (side === 'left' ? -1 : 1)];
+      if (!to) return [];
+      const way = document.createElement('button');
+      way.type = 'button';
+      way.className = `mode7-way is-${side}`;
+      way.setAttribute('aria-label', sceneName(place, to));
+      way.append(picture(`way-${to}`), picture('way-arrow'));
+      way.addEventListener('click', () => this.onGo(to));
+      return [way];
+    });
+    this.ways.hidden = ways.length === 0;
+    this.ways.replaceChildren(...ways);
   }
+}
+
+function picture(name: string): HTMLImageElement {
+  const img = document.createElement('img');
+  img.src = `/sprites/scenes/${name}.png`;
+  img.alt = '';
+  img.draggable = false;
+  return img;
 }
 
 /** A picture repeated along the length of whatever it is put in. */

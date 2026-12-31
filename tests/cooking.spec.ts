@@ -287,3 +287,53 @@ describe('dead ends', () => {
     }
   });
 });
+
+describe('telling how far along something is', () => {
+  const holding = (kind: ItemKind, fill: Fill | null) => {
+    const inv = new Inventory();
+    inv.add('backpack');
+    inv.arrive('floor');
+    return { inv, id: inv.setDown({ kind, fill })?.id ?? -1 };
+  };
+
+  it('starts at nothing, fills as the day goes by, and is gone once it is done', () => {
+    const { inv, id } = holding('glassJar', { kernels: 120 });
+    expect(inv.keepingOf(id)).toBe(0);
+    inv.age(0.25);
+    expect(inv.keepingOf(id)).toBeCloseTo(0.25);
+    inv.age(0.8);
+    expect(inv.get(id)?.fill).toEqual({ driedKernels: 80 });
+    expect(inv.keepingOf(id)).toBeNull();
+  });
+
+  it('starts over for what comes after, as cider does on its way to vinegar', () => {
+    const { inv, id } = holding('glassJar', { apple: 100, water: 100 });
+    inv.age(1.01);
+    expect(inv.get(id)?.fill).toEqual({ cider: 200 });
+    expect(inv.keepingOf(id)).toBe(0);
+    inv.age(1);
+    expect(inv.keepingOf(id)).toBeCloseTo(0.5);
+  });
+
+  it('says nothing of what time leaves alone', () => {
+    const { inv, id } = holding('glassJar', { water: 100 });
+    expect(inv.keepingOf(id)).toBeNull();
+  });
+});
+
+describe('a shot glass', () => {
+  it('dips 60 ml out of something bigger, and gives it all up again', () => {
+    const inv = new Inventory();
+    inv.add('backpack');
+    inv.arrive('floor');
+    const sack = inv.setDown({ kind: 'flourSack', fill: { flour: 500 } })?.id ?? -1;
+    const glass = inv.add('shotGlass')?.id ?? -1;
+    const jar = inv.add('glassJar')?.id ?? -1;
+    inv.use(glass, sack);
+    expect(inv.get(glass)?.fill).toEqual({ flour: 60 });
+    expect(inv.get(sack)?.fill).toEqual({ flour: 440 });
+    inv.use(glass, jar);
+    expect(inv.get(glass)?.fill).toBeNull();
+    expect(inv.get(jar)?.fill).toEqual({ flour: 60 });
+  });
+});

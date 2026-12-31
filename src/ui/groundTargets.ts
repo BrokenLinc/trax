@@ -8,19 +8,6 @@ const LABELS: Readonly<Record<GroundUse, string>> = {
   discard: 'Throw away',
 };
 
-/** On a 16 by 16 grid, one path a colour. */
-const ICONS: Readonly<Record<GroundUse, string>> = {
-  empty: `
-    <path fill="#8a6a3f" d="M2 1h5v1h1v1h1v1h1v3h-1v1h-1v1h-1v-1h-1v-1h-1v-1h-1v-1h-1v-1h-1v-1h-1v-2h1z"/>
-    <path fill="#c9a56a" d="M3 2h3v1h1v1h1v2h-1v-1h-1v-1h-1v-1h-2z"/>
-    <path fill="#6cb4dc" d="M10 6h1v2h1v3h-1v-2h-1zM5 13h9v1h-9zM3 14h12v1h-12z"/>
-    <path fill="#b9e2f5" d="M11 11h1v1h-1zM7 13h4v1h-4z"/>`,
-  discard: `
-    <path fill="#8a6a3f" d="M6 1h4v1h3v2h-10v-2h3z"/>
-    <path fill="#c9a56a" d="M4 5h8v10h-8z"/>
-    <path fill="#5b4326" d="M5 6h1v8h-1zM7 6h2v8h-2zM10 6h1v8h-1z"/>`,
-};
-
 export const GROUND_STYLE = `
   /* The dirt under the bags, between the money and the fuel, down to the very edge of the window. */
   .mode7-ground {
@@ -45,7 +32,7 @@ export const GROUND_STYLE = `
   }
   .mode7-ground > div[hidden] { display: none; }
   .mode7-ground > div.is-over { border-color: #f0d08a; filter: brightness(1.45); }
-  .mode7-ground svg { width: 64px; height: 64px; }
+  .mode7-ground img { height: 72px; image-rendering: pixelated; pointer-events: none; }
 `;
 
 /** Two stretches of ground under the bags, there only while something is in hand. */
@@ -60,7 +47,12 @@ export class GroundTargets {
       spot.dataset['ground'] = use;
       spot.setAttribute('role', 'img');
       spot.setAttribute('aria-label', LABELS[use]);
-      spot.innerHTML = `<svg viewBox="0 0 16 16" shape-rendering="crispEdges">${ICONS[use]}</svg>`;
+      const picture = new Image();
+      // From `pnpm scene-art`.
+      picture.src = `/sprites/scenes/ground-${use}.png`;
+      picture.alt = '';
+      picture.draggable = false;
+      spot.append(picture);
       this.el.appendChild(spot);
       return [use, spot] as const;
     });

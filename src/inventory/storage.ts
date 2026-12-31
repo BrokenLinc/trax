@@ -56,4 +56,6 @@ export const GEAR_ITEMS: Readonly<Record<GearPiece, { kind: ItemKind; slot: Slot
   saddlebagLeft: { kind: 'saddlebag', slot: 'saddlebagLeft' },
   saddlebagRight: { kind: 'saddlebag', slot: 'saddlebagRight' },
   bedroll: { kind: 'bedroll', slot: 'seat' },
+  blanket: { kind: 'blanket', slot: 'seat' },
+  toolRoll: { kind: 'toolRoll', slot: 'seat' },
 };

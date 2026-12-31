@@ -26,6 +26,7 @@ describe('rider gear', () => {
 
   it('draws the bedroll over the backpack', () => {
     const all = gearLayers({
+      ...NO_GEAR,
       backpack: true,
       bedroll: true,
       saddlebagLeft: true,

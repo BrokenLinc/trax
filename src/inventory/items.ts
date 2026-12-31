@@ -1,3 +1,4 @@
+import { SHAPES } from './shapes.ts';
 import type { GridSpec, SlotId } from './storage.ts';
 import type { Fill, SubstanceId } from './substances.ts';
 
@@ -50,7 +51,8 @@ export interface ItemSpec {
   h: number;
   /**
    * The squares it really covers, a row to a string, `#` for each. Others can
-   * tuck into the rest. Left out when it covers them all.
+   * tuck into the rest. Left out when it covers them all. Measured off its
+   * picture by `pnpm item-art`, never written by hand.
    */
   shape?: readonly string[];
   /** Where it can be worn or strapped on, the first choice first. */
@@ -62,6 +64,10 @@ export interface ItemSpec {
    * wherever it is carried.
    */
   accepts?: ItemType;
+  /** Things lie any way they fit in its room, not one to a grid. */
+  loose?: boolean;
+  /** Its size rolled up in its slot, where it has a picture of its own. */
+  rolled?: { w: number; h: number };
   /** How much it holds of anything that pours, in millilitres. */
   capacityMl?: number;
   /** Sprite pixels from the top to where its insides start, under the neck or lid. */
@@ -109,12 +115,6 @@ function places(count: number, across: number, w: number, h: number): GridSpec[]
     h,
   }));
 }
-
-/** A hubcap with a broom handle up from the middle of it. */
-const STICK = [
-  ...Array.from({ length: 7 }, () => '.##.'),
-  ...Array.from({ length: 4 }, () => '####'),
-];
 
 const ITEM_SPECS = {
   wallet: {
@@ -175,6 +175,16 @@ const ITEM_SPECS = {
     use: 'scoop',
     metal: true,
   },
+  shotGlass: {
+    name: 'Shot glass',
+    price: 1.25,
+    type: 'container',
+    w: 2,
+    h: 2,
+    capacityMl: 60,
+    insideTop: 7,
+    use: 'scoop',
+  },
   teacup: {
     name: 'Teacup',
     price: 3.5,
@@ -202,8 +212,6 @@ const ITEM_SPECS = {
     type: 'container',
     w: 6,
     h: 8,
-    // Its shoulders slope away from the neck.
-    shape: ['..##..', '.####.', '######', '######', '######', '######', '######', '######'],
     capacityMl: 1000,
     insideTop: 34,
     // Not quite full, so there is room to stir something in.
@@ -308,8 +316,27 @@ const ITEM_SPECS = {
     capacityMl: 200,
     use: 'strain',
   },
-  toolRoll: { name: 'Tool roll', price: 44.5, type: 'tool', w: 11, h: 5 },
-  blanket: { name: 'Wool blanket', price: 19.95, type: 'bedding', w: 12, h: 8 },
+  toolRoll: {
+    name: 'Tool roll',
+    price: 44.5,
+    type: 'holder',
+    w: 11,
+    h: 5,
+    slots: ['seat'],
+    accepts: 'tool',
+    loose: true,
+    // All of the seat, unrolled.
+    grids: [{ x: 0, y: 0, w: 12, h: 5 }],
+  },
+  blanket: {
+    name: 'Wool blanket',
+    price: 19.95,
+    type: 'bedding',
+    w: 12,
+    h: 8,
+    slots: ['seat'],
+    rolled: { w: 12, h: 5 },
+  },
   jacket: {
     name: 'Denim jacket',
     type: 'clothing',
@@ -505,7 +532,7 @@ const ITEM_SPECS = {
     name: 'Sugar bag',
     price: 0.4,
     type: 'container',
-    w: 4,
+    w: 3,
     h: 5,
     capacityMl: 800,
     insideTop: 20,
@@ -560,7 +587,6 @@ const ITEM_SPECS = {
     type: 'handmade',
     w: 4,
     h: 11,
-    shape: STICK,
     price: 11,
   },
   banjo: {
@@ -568,7 +594,6 @@ const ITEM_SPECS = {
     type: 'instrument',
     w: 4,
     h: 11,
-    shape: STICK,
     price: 38,
     sounds: 'banjo',
   },
@@ -613,9 +638,14 @@ const ITEM_SPECS = {
 
 export type ItemKind = keyof typeof ITEM_SPECS;
 
-export const ITEMS: Readonly<Record<ItemKind, ItemSpec>> = ITEM_SPECS;
-
 export const ITEM_KINDS = Object.keys(ITEM_SPECS) as ItemKind[];
+
+export const ITEMS = Object.fromEntries(
+  ITEM_KINDS.map((kind) => {
+    const shape = SHAPES[kind];
+    return [kind, { ...ITEM_SPECS[kind], ...(shape && { shape }) }];
+  }),
+) as unknown as Readonly<Record<ItemKind, ItemSpec>>;
 
 export interface Making {
   by: ToolUse;
@@ -961,6 +991,11 @@ export const RENAMED: Readonly<Record<string, ItemKind>> = {
 /** From `pnpm item-art`. `bare` is the money clip with nothing in it, or a lantern with no candle. */
 export function itemUrl(kind: ItemKind, bare = false): string {
   return `/sprites/items/${kind}${bare ? 'Bare' : ''}.png`;
+}
+
+/** How it looks strapped on, for what has a `rolled` size. */
+export function rolledUrl(kind: ItemKind): string {
+  return `/sprites/items/${kind}Rolled.png`;
 }
 
 /** Clear pixels kept between an item and the edge of its squares. Slim ones can spare less. */

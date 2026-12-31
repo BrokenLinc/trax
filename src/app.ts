@@ -57,6 +57,7 @@ import { getForestTuning } from './render/forestField.ts';
 import {
   buildingsInRange,
   getBuildingSpawn,
+  hasHose,
   hasPumps,
   isAbandoned,
   isWreck,
@@ -86,13 +87,14 @@ import {
   type PullIn,
   type PullInCueParams,
 } from './player/pullIn.ts';
+import { WaterTap } from './inventory/waterTap.ts';
 import { FuelPump, pumpPricePerL } from './inventory/fuelPump.ts';
 import { DEFAULT_FUEL, FuelMeter, type FuelParams } from './player/fuel.ts';
 import { dressPointer, hidePointer } from './ui/cursor.ts';
 import { FuelDial } from './ui/fuelDial.ts';
 import { MoneyGauge } from './ui/moneyGauge.ts';
 import { CODGERS, keeperAt } from './ui/keepers.ts';
-import { LOCKED, REEKS, SMELLS_GOOD, scenesAt, type SceneKind } from './ui/scenes.ts';
+import { LOCKED, REEKS, SMELLS_GOOD, SPIGOT_SIGN, scenesAt, type SceneKind } from './ui/scenes.ts';
 import type { Home } from './ui/sceneArt.ts';
 import { SpeedDial } from './ui/speedDial.ts';
 import { PullInHud } from './ui/pullInHud.ts';
@@ -164,6 +166,8 @@ interface Visit {
   progress: number;
   /** Riding keys down on the last step: only a new press cancels. */
   held: RidingKeys;
+  /** Somebody has come to the door since the bike stopped, and stays there. */
+  met?: true;
 }
 
 interface RidingKeys {
@@ -213,6 +217,8 @@ interface Shop {
   counter: number;
   /** Cents left to spend. */
   till: number;
+  /** The rider has bought something here, so the hose is theirs to use. */
+  customer?: boolean;
 }
 
 const KEY_WORDS =
@@ -442,7 +448,7 @@ export class App {
       go: (scene) => this.enterScene(scene),
       pumpNoise: (noise) => this.pumpSound?.play(noise, this.fuelParams.pumpVolume),
       pouring: (capacityMl, share) =>
-        this.pumpSound?.pour(capacityMl, share, this.fuelParams.pumpVolume),
+        this.pumpSound?.pour(capacityMl, share, this.fuelParams.pumpVolume, this.pump !== null),
     });
     dressPointer(this.container);
     this.speedDial = new SpeedDial(this.container);
@@ -1157,10 +1163,12 @@ export class App {
     this.stepOutside();
     this.part = scene;
     if (scene === 'pump') this.enterPump();
+    else if (scene === 'hose') this.enterHose();
     else if (scene === 'counter') this.enterShop();
     else if (scene === 'search' || scene === 'back') this.enterSearch();
     else this.inventoryScreen.setPorch(false);
     this.showScene();
+    if (scene === 'porch' && this.visit.met) this.openDoor();
     if (scene === 'counter' && this.inventory.reeks()) {
       this.inventoryScreen.tell(this.visit.poi.kind === 'taxidermy' ? SMELLS_GOOD : REEKS);
     }
@@ -1173,7 +1181,8 @@ export class App {
     const { kind, name } = visit.poi;
     const { skyTop, skyLow, lamps } = sampleDayNight(this.day.timeOfDay);
     const light = { skyTop: cssColor(skyTop), skyLow: cssColor(skyLow), lamps };
-    const home = this.homeOf(visit);
+    // Out back there is no door to have come to, and no window.
+    const home = scene === 'porch' ? this.homeOf(visit) : null;
     const keeper = keeperAt(this.world.getSeed(), visit.poi.id);
     this.inventoryScreen.setScene({
       place: kind,
@@ -1182,6 +1191,7 @@ export class App {
       light,
       keeper,
       ...(home && { home }),
+      locked: !this.shopOf(visit)?.customer,
     });
   }
 
@@ -1216,6 +1226,14 @@ export class App {
       this.inventoryScreen.tell(NOBODY);
       return;
     }
+    visit.met = true;
+    this.openDoor();
+  }
+
+  /** Have whoever lives here stand at the door, with whatever is on the step. */
+  private openDoor(): void {
+    const { visit } = this;
+    if (!visit) return;
     const seed = this.world.getSeed();
     const key = `${seed}|${visit.poi.id}`;
     let door = this.doorsteps.get(key);
@@ -1398,11 +1416,14 @@ export class App {
     if (!shop) return;
     const { total } = this.inventoryScreen.currentBill();
     if (-total > shop.till) return;
+    const buying = this.inventory.staged().bought.length > 0;
     const done = this.inventory.settle(total);
     if (done) shop.till += total;
+    const unlocks = done && buying && !shop.customer && hasHose(shop.kind);
+    if (done && buying) shop.customer = true;
     this.showShop(shop);
     this.wearInventory();
-    this.inventoryScreen.showDeal(done);
+    this.inventoryScreen.showDeal(done, unlocks);
   }
 
   /** Turn up the next thing hidden here. */
@@ -1423,16 +1444,23 @@ export class App {
     const shop = this.shopOf(this.visit);
     if (!shop || !hasPumps(shop.kind)) return;
     this.pump = new FuelPump(pumpPricePerL(markupAt(shop.kind)));
-    this.inventoryScreen.setPump(this.pump);
+    this.inventoryScreen.setOutlet(this.pump);
+  }
+
+  private enterHose(): void {
+    const shop = this.shopOf(this.visit);
+    this.inventoryScreen.setOutlet(
+      shop ? new WaterTap(!shop.customer) : new WaterTap(false, SPIGOT_SIGN),
+    );
   }
 
   /** Hang up, with the garage richer by what was pumped. */
   private leavePump(): void {
+    this.inventoryScreen.setOutlet(null);
     if (!this.pump) return;
     const shop = this.shopOf(this.visit);
     if (shop) shop.till += this.pump.paid;
     this.pump = null;
-    this.inventoryScreen.setPump(null);
   }
 
   private fuelLevel(): number {
@@ -1571,7 +1599,7 @@ export class App {
     came.push(...this.inventory.age(this.keptFor));
     this.keptFor = 0;
     this.smoking = this.inventory.isBurning();
-    this.inventoryScreen.showCooking();
+    this.inventoryScreen.showProgress();
     if (came.some(({ what }) => what === 'tornCan')) this.cueSound?.burst();
     if (!changed && came.length === 0) return;
     this.inventoryScreen.refresh();

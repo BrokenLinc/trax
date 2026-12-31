@@ -1,7 +1,7 @@
 import { createRng } from '../world/rng.ts';
 
 /** Everything at the pump that knocks, clicks or rings, rather than runs. */
-export type PumpNoise = 'unhook' | 'insert' | 'shutoff' | 'hang' | 'bell';
+export type PumpNoise = 'unhook' | 'insert' | 'shutoff' | 'hang' | 'bell' | 'rattle';
 
 /** One thing struck: the tones it rings with, and the scrape or tick of the contact. */
 interface Strike {
@@ -55,6 +55,16 @@ const STRIKES: Readonly<Record<PumpNoise, readonly Strike[]>> = {
       tick: [1900, 0.4],
     },
   ],
+  // A padlock tugged at on its chain.
+  rattle: [0, 0.07, 0.17].map((at, i) => ({
+    at,
+    tones: [
+      [640 - i * 45, 0.2, 0.05],
+      [1870 + i * 130, 0.13, 0.035],
+      [3150, 0.06, 0.02],
+    ],
+    tick: [2700, 0.3],
+  })),
   // Short, or one ring would cover the pitch of the pour until the next.
   bell: [
     {
@@ -68,6 +78,8 @@ const STRIKES: Readonly<Record<PumpNoise, readonly Strike[]>> = {
 };
 
 const MASTER_GAIN = 0.45;
+/** The pump's own motor, under the pour. */
+const HUM = 0.08;
 const TICK_SEC = 0.012;
 const NOISE_SEC = 2;
 const FADE_SEC = 0.04;
@@ -91,12 +103,18 @@ export function airPitchHz(capacityMl: number, share: number): number {
   return SOUND_M_PER_S / (4 * heightM * air);
 }
 
-/** The sound of the gas pump. Has its own context, so muting the engine leaves it on. */
+interface Stream {
+  air: BiquadFilterNode;
+  flow: GainNode;
+  hum: GainNode;
+}
+
+/** The sound of the gas pump, and of a tap. Has its own context, so muting the engine leaves it on. */
 export class PumpSound {
   private ctx: AudioContext | null = null;
   private noise: AudioBuffer | null = null;
   private out: GainNode | null = null;
-  private stream: { air: BiquadFilterNode; flow: GainNode } | null = null;
+  private stream: Stream | null = null;
 
   play(noise: PumpNoise, volume: number): void {
     const { ctx, out } = this.open();
@@ -122,13 +140,14 @@ export class PumpSound {
     }
   }
 
-  /** Call every frame something is being filled. */
-  pour(capacityMl: number, share: number, volume: number): void {
+  /** Call every frame something is being filled. A tap has no motor to it. */
+  pour(capacityMl: number, share: number, volume: number, motor: boolean): void {
     const { ctx, out } = this.open();
     out.gain.value = volume * MASTER_GAIN;
     this.stream ??= this.startStream(ctx, out);
     const now = ctx.currentTime;
-    const { air, flow } = this.stream;
+    const { air, flow, hum } = this.stream;
+    hum.gain.setTargetAtTime(motor ? HUM : 0, now, FADE_SEC);
     air.frequency.setTargetAtTime(airPitchHz(capacityMl, share), now, FADE_SEC);
     flow.gain.cancelScheduledValues(now);
     flow.gain.setTargetAtTime(1, now, FADE_SEC);
@@ -160,7 +179,7 @@ export class PumpSound {
   }
 
   /** Liquid ringing the air above it, its splash, and the pump's own motor under both. */
-  private startStream(ctx: AudioContext, out: GainNode): { air: BiquadFilterNode; flow: GainNode } {
+  private startStream(ctx: AudioContext, out: GainNode): Stream {
     const flow = new GainNode(ctx, { gain: 0 });
     flow.connect(out);
     const rush = new AudioBufferSourceNode(ctx, { buffer: this.noise, loop: true });
@@ -181,13 +200,14 @@ export class PumpSound {
       .connect(new GainNode(ctx, { gain: 0.09 }))
       .connect(flow);
     rush.start();
+    const hum = new GainNode(ctx, { gain: 0 });
     const motor = new OscillatorNode(ctx, { type: 'sawtooth', frequency: 98 });
     motor
       .connect(new BiquadFilterNode(ctx, { type: 'lowpass', frequency: 330, Q: 0.7 }))
-      .connect(new GainNode(ctx, { gain: 0.08 }))
+      .connect(hum)
       .connect(flow);
     motor.start();
-    return { air, flow };
+    return { air, flow, hum };
   }
 }
 

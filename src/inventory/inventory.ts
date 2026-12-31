@@ -1,6 +1,7 @@
 import { GEAR_PIECES, NO_GEAR, type GearPiece, type RiderGear } from '../render/riderGear.ts';
 import {
   cookingOf,
+  keepingOf,
   finished,
   nextFor,
   overHeat,
@@ -148,8 +149,10 @@ export type UseRefusal =
   /** Nowhere to put what it would turn into. */
   | 'noRoomFor';
 
-/** Why gasoline can't be pumped into something. */
-export type PumpRefusal = 'notContainer' | 'mixed' | 'brimful';
+/** Why a hose can't be run into something. */
+export type PumpRefusal = 'notContainer' | 'mixed' | 'brimful' | 'fuelOnly';
+/** What comes out of one. */
+export type Piped = 'gasoline' | 'water';
 
 /** Something to be found, with what is in it. */
 export interface Loot {
@@ -254,6 +257,11 @@ export function isHolder(kind: ItemKind): boolean {
 /** A bag gives room only from its slot, and can only leave it empty. */
 export function isBag(kind: ItemKind): boolean {
   return !isHolder(kind) && gridsOf(kind).length > 0;
+}
+
+/** Whether it lies open in its slot, showing what is inside: any bag, or a holder with a slot to go in. */
+export function opensOut(kind: ItemKind): boolean {
+  return isBag(kind) || (isHolder(kind) && (ITEMS[kind].slots?.length ?? 0) > 0);
 }
 
 export function isContainer(kind: ItemKind): boolean {
@@ -451,7 +459,8 @@ export class Inventory {
   gear(): RiderGear {
     const gear = { ...NO_GEAR };
     for (const piece of GEAR_PIECES) {
-      gear[piece] = this.inSlot(GEAR_ITEMS[piece].slot) !== undefined;
+      const { kind, slot } = GEAR_ITEMS[piece];
+      gear[piece] = this.inSlot(slot)?.kind === kind;
     }
     return gear;
   }
@@ -460,12 +469,11 @@ export class Inventory {
   setGear(piece: GearPiece, on: boolean): void {
     const { kind, slot } = GEAR_ITEMS[piece];
     const there = this.inSlot(slot);
-    if (on === (there !== undefined)) return;
+    if (on === (there?.kind === kind)) return;
     this.before = null;
-    if (there) {
-      this.items.set(there.id, { ...there, at: null });
-      return;
-    }
+    // The seat has room for one thing, so whatever is on it makes way.
+    if (there) this.items.set(there.id, { ...there, at: null });
+    if (!on) return;
     // Never the one from the other side of the bike.
     const owned = [...this.items.values()].filter(
       (i) => i.kind === kind && !i.forSale && !(i.at && isSlot(i.at)),
@@ -477,7 +485,7 @@ export class Inventory {
 
   setOpen(id: number, open: boolean): void {
     const item = this.items.get(id);
-    if (!item || !isBag(item.kind) || isPlace(item.kind) || isRack(item.kind)) return;
+    if (!item || !opensOut(item.kind) || isPlace(item.kind) || isRack(item.kind)) return;
     this.before = null;
     this.items.set(id, { ...item, open });
     this.memory.set(item.kind, open);
@@ -575,7 +583,7 @@ export class Inventory {
 
   /** Whether it is, or holds, something the rider never parts with. */
   private keeps(item: InventoryItem): boolean {
-    return [item, ...this.contents(item.id)].some((i) => ITEMS[i.kind].unique);
+    return this.within(item.id).some((i) => ITEMS[i.kind].unique);
   }
 
   private atShop({ at }: InventoryItem): boolean {
@@ -864,7 +872,7 @@ export class Inventory {
   discard(id: number): boolean {
     if (!this.list().some((i) => i.id === id) || !this.canDiscard(id)) return false;
     this.remember();
-    for (const gone of [...this.contents(id), ...this.list().filter((i) => i.id === id)]) {
+    for (const gone of this.within(id)) {
       this.parted.add(gone.kind);
       this.items.delete(gone.id);
     }
@@ -925,25 +933,30 @@ export class Inventory {
     this.items.set(tank.id, { ...tank, fill: gasoline > 0 ? { gasoline } : null });
   }
 
-  /** Why the pump won't run into something, or null when it will. It keeps gasoline clean. */
-  pumpRefusal(id: number): PumpRefusal | null {
+  /**
+   * Why a hose won't run into something, or null when it will. The pump keeps
+   * its gasoline clean, but water goes in on top of anything, as it does from a cup.
+   */
+  pumpRefusal(id: number, what: Piped = 'gasoline'): PumpRefusal | null {
     const item = this.list().find((i) => i.id === id);
     if (!item || item.forSale || !isContainer(item.kind) || isStrainer(item.kind)) {
       return 'notContainer';
     }
-    if (parts(item.fill).some(([what]) => what !== 'gasoline')) return 'mixed';
+    const { only } = ITEMS[item.kind];
+    if (only && only !== what) return 'fuelOnly';
+    if (what === 'gasoline' && parts(item.fill).some(([id]) => id !== what)) return 'mixed';
     return volume(item.fill) >= (ITEMS[item.kind].capacityMl ?? 0) ? 'brimful' : null;
   }
 
-  /** Pump gasoline into something. Returns the millilitres that went in. */
-  pumpInto(id: number, ml: number): number {
+  /** Run a hose into something. Returns the millilitres that went in. */
+  pumpInto(id: number, ml: number, what: Piped = 'gasoline'): number {
     const item = this.items.get(id);
-    if (!item || this.pumpRefusal(id)) return 0;
-    const gasoline = Math.min(ml, (ITEMS[item.kind].capacityMl ?? 0) - volume(item.fill));
-    if (gasoline <= 0) return 0;
+    if (!item || this.pumpRefusal(id, what)) return 0;
+    const run = Math.min(ml, (ITEMS[item.kind].capacityMl ?? 0) - volume(item.fill));
+    if (run <= 0) return 0;
     this.before = null;
-    this.items.set(id, { ...item, fill: mix(item.fill, { gasoline }) });
-    return gasoline;
+    this.items.set(id, { ...item, fill: mix(item.fill, { [what]: run }) });
+    return run;
   }
 
   /** Shake everything the rider carries. True when something came of it. */
@@ -979,6 +992,13 @@ export class Inventory {
     const on = this.onEngine().find(({ item }) => item.id === id);
     if (!on || on.hot === 0) return null;
     return cookingOf(on.item.kind, on.item.fill, on.item.heat);
+  }
+
+  /** How far time has got with something it is changing, 0 to 1. Null when it will stay as it is. */
+  keepingOf(id: number): number | null {
+    const item = this.items.get(id);
+    if (!item || item.forSale || ITEMS[item.kind].fixed) return null;
+    return keepingOf(item.kind, item.fill, item.keep);
   }
 
   /** Whether something on the engine is about to be past saving. */
@@ -1113,9 +1133,8 @@ export class Inventory {
       this.items.set(id, { ...item, fill: null });
       return;
     }
-    for (const { id: held } of this.contents(id)) this.items.delete(held);
     this.parted.add(item.kind);
-    this.items.delete(id);
+    for (const gone of this.within(id)) this.items.delete(gone.id);
   }
 
   /** Whether the rider has the key to a place on them. */
@@ -1305,7 +1324,7 @@ export class Inventory {
     if (!at || !this.canPlace(kind, at)) return null;
     if (ITEMS[kind].unique && [...this.items.values()].some((i) => i.kind === kind)) return null;
     this.before = null;
-    const open = isBag(kind) && (isRack(kind) || this.memory.get(kind));
+    const open = opensOut(kind) && (isRack(kind) || this.memory.get(kind));
     const fill = ITEMS[kind].found ?? null;
     const item: InventoryItem = {
       id: this.nextId++,
@@ -1332,11 +1351,17 @@ export class Inventory {
     this.before = new Map(this.items);
   }
 
-  /** An item with room others can go in now: a bag in its slot, or a holder in such a bag. */
+  /** Something and all it holds, down to the batteries in a flashlight in a tool roll. */
+  private within(id: number): InventoryItem[] {
+    const item = this.items.get(id);
+    return item ? [item, ...this.contents(id).flatMap((i) => this.within(i.id))] : [];
+  }
+
+  /** An item with room others can go in now: a bag in its slot, or a holder in one of those or in another holder. */
   private usable(id: number): InventoryItem | undefined {
     const item = this.items.get(id);
     if (!item?.at || !isHolder(item.kind)) return this.worn(id);
-    return isSlot(item.at) || this.worn(item.at.bag) ? item : undefined;
+    return isSlot(item.at) || this.usable(item.at.bag) ? item : undefined;
   }
 
   private worn(id: number): InventoryItem | undefined {

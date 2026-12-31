@@ -4,11 +4,19 @@
  *
  *   pnpm item-art
  */
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
+import { format, resolveConfig } from 'prettier';
 import sharp, { type Sharp } from 'sharp';
 
-import { ITEMS, ITEM_PX, WRITTEN, itemMargin, type ItemKind } from '../src/inventory/items.ts';
+import {
+  ITEMS,
+  ITEM_KINDS,
+  ITEM_PX,
+  WRITTEN,
+  itemMargin,
+  type ItemKind,
+} from '../src/inventory/items.ts';
 import { cutPicture } from './cutSheet.ts';
 
 const OUT = resolve('public/sprites/items');
@@ -140,44 +148,38 @@ const SHEETS: readonly Sheet[] = [
     items: ['apple', 'corn', 'pumpkin', 'trout', 'lure', 'sparkPlug'],
   },
 ];
-/** The bent steel strip of the money clip, end to end, in sprite pixels. */
-const CLIP_LINE = [
-  [43, 9],
-  [12, 9],
-  [7, 11],
-  [5, 16],
-  [7, 21],
-  [12, 23],
-  [32, 23],
-  [38, 20],
-  [41, 21],
-] as const;
+/** Odds and ends painted on one sheet with what the ground is for: three across, two down. */
+const ODDS = 'items-ground-raw.png';
+const oddCell = (col: number, row: number) => ({
+  x0: col / 3,
+  y0: row / 2,
+  x1: (col + 1) / 3,
+  y1: (row + 1) / 2,
+});
 
-/** The money clip with no money in it, from the side, so that the gap shows. */
-async function paintBareClip(): Promise<void> {
-  const [w, h] = [ITEMS.cash.w * ITEM_PX, ITEMS.cash.h * ITEM_PX];
-  const data = Buffer.alloc(w * h * 4);
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      let [away, side] = [Infinity, 0];
-      CLIP_LINE.slice(1).forEach(([bx, by], i) => {
-        const [ax, ay] = CLIP_LINE[i] ?? [bx, by];
-        const along =
-          ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2);
-        const t = Math.max(0, Math.min(1, along));
-        const off = Math.hypot(x - ax - t * (bx - ax), y - ay - t * (by - ay));
-        if (off < away) [away, side] = [off, y - ay - t * (by - ay)];
-      });
-      if (away > 3.4) continue;
-      // Lit from above, with a dark line round it like every other item.
-      const tone = away > 2.5 ? 6 : side < -1 ? 28 : side < 1 ? 22 : 15;
-      const steel = [tone, tone, Math.min(31, tone + 1)].map((v) => Math.round((v * 255) / 31));
-      data.set([...steel, 255], (y * w + x) * 4);
-    }
-  }
-  await sharp(data, { raw: { width: w, height: h, channels: 4 } })
+/** One of them in the middle of a picture `w` by `h` squares. */
+async function cutOdd(
+  name: string,
+  [col, row]: readonly [number, number],
+  { w, h }: { w: number; h: number },
+  tilt: number,
+): Promise<void> {
+  const [width, height, margin] = [w * ITEM_PX, h * ITEM_PX, 3];
+  const small = await cutPicture(ODDS, oddCell(col, row), width - margin * 2, height - margin * 2, {
+    tilt,
+  });
+  const background = { r: 0, g: 0, b: 0, alpha: 0 };
+  await sharp({ create: { width, height, channels: 4, background } })
+    .composite([
+      {
+        input: small.data,
+        raw: { width: small.width, height: small.height, channels: 4 },
+        left: Math.floor((width - small.width) / 2),
+        top: Math.floor((height - small.height) / 2),
+      },
+    ])
     .png()
-    .toFile(resolve(OUT, 'cashBare.png'));
+    .toFile(resolve(OUT, `${name}.png`));
 }
 
 /** Drawn at the size they are shown, each in a file of its own. */
@@ -192,6 +194,7 @@ const SINGLES: readonly ItemKind[] = [
   'boneHook',
   'tin',
   'wire',
+  'shotGlass',
 ];
 
 /** Where the lid comes off a pumpkin, in sprite pixels down, and how deep the cut looks. */
@@ -370,56 +373,44 @@ async function soakPelt(): Promise<void> {
     .toFile(sprite('wetPelt'));
 }
 
-/** Three bent nails, one over each of the squares things hang in. */
-async function bendHooks(): Promise<void> {
+/** An iron hook over each of the squares things hang in. */
+async function hangHooks(): Promise<void> {
   const { w, h } = ITEMS.hooks;
-  const [wide, tall] = [w * ITEM_PX, h * ITEM_PX];
-  const each = tall / 3;
-  const hook = (color: string, width: number): string =>
-    [0, 1, 2]
-      .map(
-        (i) =>
-          `<path transform="translate(${wide / 2} ${i * each})" d="M0 0V22C0 34 -14 34 -14 24" fill="none" stroke="${color}" stroke-width="${width}"/>`,
-      )
-      .join('');
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${wide}" height="${tall}" shape-rendering="crispEdges">${hook('#1d1511', 8)}${hook('#a9a49a', 4)}</svg>`;
-  await sharp(Buffer.from(svg)).png().toFile(sprite('hooks'));
+  const { data, width, height } = await cutPicture(ODDS, oddCell(2, 0), 40, 50);
+  await blank('hooks')
+    .composite(
+      [0, 1, 2].map((i) => ({
+        input: data,
+        raw: { width, height, channels: 4 as const },
+        left: Math.round((w * ITEM_PX - width) / 2),
+        top: (i * h * ITEM_PX) / 3,
+      })),
+    )
+    .png()
+    .toFile(sprite('hooks'));
 }
 
-/** Index cards with a drawing in pencil, by what they tell of. */
-const DOODLES: Partial<Record<ItemKind, string>> = {
-  lureRecipe:
-    '<path d="M30 9v5M27 14h6v7h-6zM30 21v3M30 24h3v-3" fill="none" stroke="#3a4a6a" stroke-width="1"/>',
-  lanternRecipe:
-    '<path d="M27 12v-3h7v3M26 12h9v12h-9zM30 17v4M29 18h3" fill="none" stroke="#3a4a6a" stroke-width="1"/>',
-  butterRecipe:
-    '<path d="M25 18l3 -4h10v6l-3 3h-10zM25 18h10v5M35 18l3 -4" fill="none" stroke="#3a4a6a" stroke-width="1"/>',
-};
-
-async function writeCards(): Promise<void> {
-  for (const [kind, doodle] of Object.entries(DOODLES)) {
-    const card = Buffer.from(
-      `<svg xmlns="http://www.w3.org/2000/svg" width="48" height="32" shape-rendering="crispEdges"><path d="M4 4h38v1h2v23h-40z" fill="#2c231b"/><path d="M5 5h36v2h2v20h-38z" fill="#e9dcb8"/><path d="M5 26h38v1h-38z" fill="#b8a67c"/><path d="M41 5v2h2z" fill="#b8a67c"/><path d="M7 9h15v1h-15z" fill="#b5452f"/><path d="M7 13h12v1h-12zM7 16h15v1h-15zM7 19h10v1h-10zM7 22h13v1h-13z" fill="#7d7258"/><path d="M12 6h3v3h-3zM33 24h4v2h-4z" fill="#d0bf92"/>${doodle}</svg>`,
-    );
-    await blank(kind as ItemKind)
-      .composite([{ input: card }])
-      .png()
-      .toFile(sprite(kind as ItemKind));
-  }
-}
+/** Written on index cards. The rest are on whatever was to hand. */
+const CARDS: ReadonlySet<ItemKind> = new Set<ItemKind>([
+  'lureRecipe',
+  'lanternRecipe',
+  'butterRecipe',
+]);
 
 /** Scraps of paper with what goes into it sketched on them. */
 async function writeScraps(): Promise<void> {
-  const paper = await cutPicture(
+  const scrap = await cutPicture(
     'items-cooked-raw.png',
     { x0: 2 / 3, y0: 0.5, x1: 1, y1: 1 },
     42,
     26,
   );
+  const card = await cutPicture(ODDS, oddCell(2, 1), 42, 26);
   const kinds = (Object.keys(WRITTEN) as ItemKind[]).filter(
-    (kind) => ITEMS[kind].type === 'recipe' && !DOODLES[kind],
+    (kind) => ITEMS[kind].type === 'recipe',
   );
   for (const kind of kinds) {
+    const paper = CARDS.has(kind) ? card : scrap;
     const from = WRITTEN[kind]?.from.slice(0, 2) ?? [];
     const sketches = await Promise.all(
       from.map(async (of, i) => {
@@ -537,7 +528,8 @@ async function cut(
 
 async function main(): Promise<void> {
   await mkdir(OUT, { recursive: true });
-  await paintBareClip();
+  await cutOdd('cashBare', [1, 1], ITEMS.cash, 0);
+  await cutOdd('blanketRolled', [0, 1], ITEMS.blanket.rolled ?? ITEMS.blanket, 14);
   const singles = SINGLES.map((kind) => ({
     src: `item-${kind}-raw.png`,
     cols: 1,
@@ -556,10 +548,68 @@ async function main(): Promise<void> {
   await wireJar();
   await tieLure();
   await soakPelt();
-  await bendHooks();
-  await writeCards();
+  await hangHooks();
   await writeScraps();
   await cutStar();
+  await measureShapes();
+}
+
+/** Share of a square a picture can stray into and still leave it for others. */
+const STRAY = 0.04;
+/** Worked on as one thing goes to another, so they keep the squares of the first. */
+const SAME_AS: Readonly<Partial<Record<ItemKind, ItemKind>>> = {
+  openPumpkin: 'pumpkin',
+  jackOLantern: 'pumpkin',
+  wetPelt: 'rawPelt',
+  tannedPelt: 'rawPelt',
+};
+
+/** Find the squares round the edge of each picture with nothing in them, for other things to use. */
+async function measureShapes(): Promise<void> {
+  const lines: string[] = [];
+  for (const kind of ITEM_KINDS) {
+    const { w, h, type, fixed, heavy } = ITEMS[kind];
+    if (type === 'place' || fixed || heavy) continue;
+    const { data, info } = await sharp(sprite(SAME_AS[kind] ?? kind))
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const drawn = new Array<number>(w * h).fill(0);
+    for (let p = 0; p < info.width * info.height; p++) {
+      if (!data[p * 4 + 3]) continue;
+      const at = Math.floor(p / info.width / ITEM_PX) * w + Math.floor((p % info.width) / ITEM_PX);
+      drawn[at] = (drawn[at] ?? 0) + 1;
+    }
+    const bare = drawn.map((n) => n < ITEM_PX * ITEM_PX * STRAY);
+    // Only from the outside in: nothing goes through the middle of a coil of wire.
+    const open = new Set<number>();
+    const look = bare.flatMap((_, i) => {
+      const [x, y] = [i % w, Math.floor(i / w)];
+      return x === 0 || y === 0 || x === w - 1 || y === h - 1 ? [i] : [];
+    });
+    for (const i of look) {
+      if (!bare[i] || open.has(i)) continue;
+      open.add(i);
+      const x = i % w;
+      look.push(...(x > 0 ? [i - 1] : []), ...(x < w - 1 ? [i + 1] : []), i - w, i + w);
+    }
+    if (open.size === 0) continue;
+    const rows = Array.from({ length: h }, (_, y) =>
+      Array.from({ length: w }, (__, x) => (open.has(y * w + x) ? '.' : '#')).join(''),
+    );
+    lines.push(`  ${kind}: [${rows.map((r) => `'${r}'`).join(', ')}],`);
+  }
+  const file = resolve('src/inventory/shapes.ts');
+  const text = [
+    '/** Written by `pnpm item-art`: the squares each picture leaves bare. Do not edit. */',
+    'export const SHAPES: Readonly<Record<string, readonly string[]>> = {',
+    ...lines,
+    '};',
+    '',
+  ].join('\n');
+  const style = await resolveConfig(file);
+  await writeFile(file, await format(text, { ...style, parser: 'typescript' }));
+  console.info(`[art] src/inventory/shapes.ts, ${lines.length} not oblong`);
 }
 
 main().catch((err: unknown) => {

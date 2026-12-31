@@ -4,8 +4,15 @@
  * one at a time. Layers come from `pnpm rider-art`.
  */
 
-/** In drawing order: the bedroll sits on the seat, in front of a backpack's hem. */
-export const GEAR_PIECES = ['backpack', 'saddlebagLeft', 'saddlebagRight', 'bedroll'] as const;
+/** In drawing order: what is on the seat, one of the last three, goes in front of a backpack's hem. */
+export const GEAR_PIECES = [
+  'backpack',
+  'saddlebagLeft',
+  'saddlebagRight',
+  'bedroll',
+  'blanket',
+  'toolRoll',
+] as const;
 
 export type GearPiece = (typeof GEAR_PIECES)[number];
 
@@ -17,6 +24,8 @@ export const NO_GEAR: Readonly<RiderGear> = {
   saddlebagLeft: false,
   saddlebagRight: false,
   bedroll: false,
+  blanket: false,
+  toolRoll: false,
 };
 
 /** Without the loose hair, which is a layer of its own so the wind can move it. */
@@ -28,6 +37,8 @@ export const GEAR_URLS: Readonly<Record<GearPiece, string>> = {
   saddlebagLeft: '/sprites/rider/saddlebag-left.png',
   saddlebagRight: '/sprites/rider/saddlebag-right.png',
   bedroll: '/sprites/rider/bedroll.png',
+  blanket: '/sprites/rider/blanket.png',
+  toolRoll: '/sprites/rider/tool-roll.png',
 };
 
 /** The pieces being carried, back to front. */

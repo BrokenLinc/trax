@@ -300,7 +300,43 @@ async function main(): Promise<void> {
     }
     await save(dest, layer.data, layer.width);
   }
+  await dyeBedroll();
 }
+
+/** The bedroll with its cup left off, dyed to be the other things that go on the seat. */
+async function dyeBedroll(): Promise<void> {
+  const { data, info } = await sharp(resolve(OUT, 'bedroll.png'))
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  for (const dest of ['blanket', 'tool-roll'] as const) {
+    const dyed = Buffer.from(data);
+    for (let p = 0; p < data.length / 4; p++) {
+      const [x, y] = [p % info.width, Math.floor(p / info.width)];
+      const at = p * 4;
+      if (x >= CUP.x && y >= CUP.y) dyed[at + 3] = 0;
+      const [r, g, b] = [data[at] ?? 0, data[at + 1] ?? 0, data[at + 2] ?? 0];
+      if (dest === 'tool-roll') {
+        dyed.set([r * 0.78, g * 0.55, b * 0.42].map(Math.round), at);
+        continue;
+      }
+      // Only the cloth, which is far lighter than the straps round it.
+      const light = (r + g + b) / 3 / 170;
+      if (light < 0.62) continue;
+      const stripe = y === 53 ? CREAM : x % 6 === 1 ? NAVY : y === 55 ? NAVY : RED;
+      dyed.set(
+        stripe.map((c) => Math.min(255, Math.round(c * light))),
+        at,
+      );
+    }
+    await save(`${dest}.png`, dyed, info.width);
+  }
+}
+/** Its top left corner, in the layer's own pixels. */
+const CUP = { x: 45, y: 63 };
+const RED = [186, 48, 38] as const;
+const CREAM = [226, 204, 164] as const;
+const NAVY = [58, 54, 84] as const;
 
 main().catch((err: unknown) => {
   console.error(err);

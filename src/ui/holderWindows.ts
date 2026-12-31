@@ -1,5 +1,5 @@
 import { gridsOf, type Inventory, type InventoryItem } from '../inventory/inventory.ts';
-import { ITEMS } from '../inventory/items.ts';
+import { ITEMS, ITEM_TYPES } from '../inventory/items.ts';
 import { bezel } from './frame.ts';
 
 /** CSS pixels: the name bar, the border round the places, and the space kept from the edges. */
@@ -203,10 +203,14 @@ export class HolderWindows {
   private fill(item: InventoryItem, { count, room }: HolderWindow): void {
     const grids = gridsOf(item.kind);
     const inside = this.inventory.contents(item.id);
-    count.textContent = `${inside.length} of ${grids.length}`;
+    const { accepts, loose } = ITEMS[item.kind];
+    const some = accepts ? ITEM_TYPES[accepts] : null;
+    count.textContent = loose
+      ? `${inside.length} ${(inside.length === 1 ? some?.name.toLowerCase() : some?.many) ?? ''}`
+      : `${inside.length} of ${grids.length}`;
     const places = grids.map(({ x, y, w, h }) => {
       const el = document.createElement('div');
-      el.className = 'mode7-place';
+      el.className = loose ? 'mode7-grid' : 'mode7-place';
       el.style.left = `calc(var(--cell) * ${x})`;
       el.style.top = `calc(var(--cell) * ${y})`;
       el.style.width = `calc(var(--cell) * ${w})`;

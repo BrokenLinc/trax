@@ -39,7 +39,7 @@ export function itemDetails(
   item: InventoryItem & Pick<Priced, 'holds'>,
   { money, shop, whereIs }: Dealings,
 ): Array<readonly [label: string, value: string]> {
-  const { type, accepts, capacityMl, only, price, name, uses } = ITEMS[item.kind];
+  const { type, accepts, loose, capacityMl, only, price, name, uses } = ITEMS[item.kind];
   if (item.kind === 'cash') return [['Money', dollars(money)]];
   const about: Array<readonly [string, string]> = [['Type', ITEM_TYPES[type].name]];
   if (item.kind === 'houseKey') {
@@ -49,7 +49,8 @@ export function itemDetails(
   if (accepts) {
     const { many } = ITEM_TYPES[accepts];
     about.push(['Storage', `${capital(many)} only`]);
-    about.push(['Size', `${gridsOf(item.kind).length} ${many}`]);
+    const grids = gridsOf(item.kind);
+    about.push(['Size', loose ? sizeOf(grids) : `${grids.length} ${many}`]);
     if (item.kind === 'flashlight') {
       const short = gridsOf(item.kind).length - (item.holds?.length ?? 0);
       about.push([

@@ -1,27 +1,34 @@
 import type { ShopKind } from '../inventory/trade.ts';
 import { isShop } from '../inventory/trade.ts';
-import { hasPumps, isAbandoned } from '../world/buildings.ts';
+import { hasHose, hasPumps, isAbandoned } from '../world/buildings.ts';
 import type { PoiKind } from '../world/pointsOfInterest.ts';
 
 /** A part of a place to stand in. */
-export type SceneKind = 'counter' | 'pump' | 'search' | 'back' | 'porch';
+export type SceneKind = 'counter' | 'pump' | 'hose' | 'search' | 'back' | 'porch';
 
 /** Every scene of a place, left to right. The first is where the rider walks in. */
 export function scenesAt(place: PoiKind): readonly SceneKind[] {
   if (place === 'roadkill') return ['search'];
   if (place === 'ruin') return ['search', 'back'];
   if (isAbandoned(place)) return ['search'];
-  if (!isShop(place)) return ['porch'];
+  // At any of them, so that it says nothing about who is home.
+  if (!isShop(place)) return ['porch', 'hose'];
+  if (hasHose(place)) return ['counter', 'hose'];
   return hasPumps(place) ? ['counter', 'pump'] : ['counter'];
 }
 
-export const SCENE_NAMES: Readonly<Record<SceneKind, string>> = {
+const SCENE_NAMES: Readonly<Record<SceneKind, string>> = {
   counter: 'The shop',
   pump: 'The pump',
+  hose: 'The hose',
   search: 'Look around',
   back: 'The back room',
   porch: 'The porch',
 };
+
+export function sceneName(place: PoiKind, scene: SceneKind): string {
+  return scene === 'hose' && !isShop(place) ? 'Out back' : SCENE_NAMES[scene];
+}
 
 /** What there is to see where nobody minds the place. What is said where somebody does is in `KEEPERS`. */
 export const GREETINGS: Readonly<Record<Exclude<PoiKind, ShopKind>, string>> = {
@@ -42,3 +49,11 @@ export const LOCKED = 'Locked. Somebody must have the key.';
 export const BACK_NOTE = 'The lock gave, and kept the key. Nobody else has been in here.';
 /** Said over the pump, where the rider is on their own. */
 export const PUMP_NOTE = 'Pay as you pump.';
+/** Said over a shop's hose, before and after the rider has bought something, and over the one behind a house. */
+export const HOSE_NOTE = 'Water. Help yourself.';
+export const SPIGOT_NOTE = 'Water, straight off the hill. Help yourself, everybody does.';
+export const SPIGOT_SIGN = 'mind the hens';
+export const HOSE_LOCKED_NOTE = 'Water. The tap is padlocked. It is for customers.';
+export const HOSE_LOCKED = 'Locked. Buy something first.';
+/** Added to a keeper's thanks the first time. */
+export const HOSE_UNLOCKED = 'I’ll unlock the hose for you. It’s round the side.';

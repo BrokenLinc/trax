@@ -1,37 +1,105 @@
 import type { PumpNoise } from '../audio/pumpSound.ts';
-import type { FuelPump } from '../inventory/fuelPump.ts';
+import { FuelPump } from '../inventory/fuelPump.ts';
 import { dollars } from '../inventory/money.ts';
+import { WaterTap } from '../inventory/waterTap.ts';
 import { Hose, type HoseEnd, type Spot } from './hose.ts';
+import { HOSE_LOCKED } from './scenes.ts';
 
-/** The pump's sprite, and the parts of it that do something, in its own pixels. */
-const PUMP = {
+/** What a hose hangs on, what is on the end of it, and where the parts of both are, each in its own pixels. */
+interface Fixture {
+  /** Its sprites, and what a screen reader calls the nozzle. */
+  stand: string;
+  nozzle: string;
+  label: string;
+  w: number;
+  h: number;
+  /** How far into the ground it goes, past the bottom of the scene's own padding. */
+  sunk: number;
+  /** Room beside it for the loop of hose. */
+  reach: number;
+  /** Where the hose comes out, and which way. */
+  outlet: Spot & { toward: Spot };
+  /** Where the tip of the nozzle hangs, and how it is turned there. */
+  holster: Spot & { turn: number };
+  /** The nozzle, all from the tip of its spout, which points left. */
+  end: {
+    w: number;
+    h: number;
+    tip: Spot;
+    grip: Spot;
+    joint: Spot;
+    /** The way the hose leaves the joint. */
+    tail: Spot;
+    /** Turned this far, the spout points down into what is under it. */
+    pour: number;
+  };
+  /** The least hose there is to see. */
+  least: number;
+  ink: ReadonlyArray<readonly [color: string, half: number, shift: number]>;
+}
+
+const PUMP: Fixture = {
+  stand: '/sprites/pump/pump.png',
+  nozzle: '/sprites/pump/nozzle.png',
+  label: 'Pump nozzle',
   w: 111,
   h: 330,
-  /** Room beside it for the nozzle and the loop of hose. */
+  sunk: 0,
   reach: 76,
-  globe: { x: 26, y: 8, size: 60 },
-  money: { x: 31, y: 103, w: 49, h: 16 },
-  fuel: { x: 31, y: 125, w: 49, h: 57 },
-  /** Where the hose comes out. */
-  outlet: { x: 106, y: 212 },
-  /** Where the tip of the nozzle hangs, and how it is turned there. */
+  outlet: { x: 106, y: 212, toward: { x: 0.8, y: 0.6 } },
   holster: { x: 102, y: 122, turn: 50 },
+  end: {
+    w: 64,
+    h: 53,
+    tip: { x: 1, y: 3 },
+    grip: { x: 44, y: 22 },
+    joint: { x: 59, y: 39 },
+    tail: { x: 0.49, y: 0.87 },
+    pour: -60,
+  },
+  least: 210,
+  ink: [
+    ['#120d09', 4, 0],
+    ['#35302f', 3, 0],
+    ['#6b625c', 1, -1],
+  ],
 };
-/** The nozzle's own pixels, all from the tip of its spout, which points left. */
-const NOZZLE = {
-  w: 64,
-  h: 53,
-  tip: { x: 1, y: 3 },
-  grip: { x: 44, y: 22 },
-  joint: { x: 59, y: 39 },
-  /** The way the hose leaves the joint. */
-  tail: { x: 0.49, y: 0.87 },
-  /** Turned this far, the spout points down into what is under it. */
-  pour: -60,
+const TAP: Fixture = {
+  stand: '/sprites/pump/tap.png',
+  nozzle: '/sprites/pump/sprayer.png',
+  label: 'Hose nozzle',
+  w: 160,
+  h: 323,
+  sunk: 8,
+  reach: 50,
+  outlet: { x: 149, y: 210, toward: { x: 0, y: 1 } },
+  holster: { x: 46, y: 232, turn: 35 },
+  end: {
+    w: 52,
+    h: 45,
+    tip: { x: 1, y: 7 },
+    grip: { x: 34, y: 20 },
+    joint: { x: 37, y: 43 },
+    tail: { x: 0.2, y: 0.98 },
+    pour: -75,
+  },
+  least: 250,
+  ink: [
+    ['#141a10', 4, 0],
+    ['#3d6238', 3, 0],
+    ['#83a866', 1, -1],
+  ],
 };
+/** Where the pump's lamp and screens are on it. */
+const GLOBE = { x: 26, y: 8, size: 60 };
+const MONEY = { x: 31, y: 103, w: 49, h: 16 };
+const FUEL = { x: 31, y: 125, w: 49, h: 57 };
+/** And on the tap: the board nailed to it, and the padlock through its wheel. */
+const SIGN = { x: 8, y: 35, w: 142, h: 52, turn: -4.5 };
+const PADLOCK = { x: 103, y: 137, w: 46, h: 53 };
 
 /** The hose winds out of the pump as the nozzle is pulled away, and back in again. */
-const HOSE = { least: 210, slack: 1.12, spare: 50, windPerSec: 5 };
+const HOSE = { slack: 1.12, spare: 50, windPerSec: 5 };
 /** The nozzle on its way somewhere by itself: a spring, a little loose. */
 const SPRING = { pull: 190, drag: 19 };
 const HELD_PER_SEC = 30;
@@ -40,37 +108,29 @@ const TURN_PER_SEC = 14;
 const THERE_PX = 5;
 /** A press that moves less than this picks the nozzle up to carry. */
 const CLICK_PX = 6;
-const INK: ReadonlyArray<readonly [color: string, half: number, shift: number]> = [
-  ['#120d09', 4, 0],
-  ['#35302f', 3, 0],
-  ['#6b625c', 1, -1],
-];
 
-export const FUEL_STOP_STYLE = `
-  .mode7-fuelstop {
+export const HOSE_STOP_STYLE = `
+  .mode7-hosestop {
     position: absolute;
     left: 50%;
     bottom: 0;
     transform: translateX(-50%);
   }
-  .mode7-fuelstop[hidden] { display: none; }
+  .mode7-hosestop[hidden] { display: none; }
   .mode7-pump { position: relative; flex: none; }
   .mode7-pump > div:first-child {
     position: absolute;
     left: 0;
     bottom: 0;
-    width: ${PUMP.w}px;
-    height: ${PUMP.h}px;
-    background: url('/sprites/pump/pump.png');
     image-rendering: pixelated;
     transform-origin: 0 100%;
   }
   .mode7-pump i {
     position: absolute;
-    left: ${PUMP.globe.x - 12}px;
-    top: ${PUMP.globe.y - 12}px;
-    width: ${PUMP.globe.size + 24}px;
-    height: ${PUMP.globe.size + 24}px;
+    left: ${GLOBE.x - 12}px;
+    top: ${GLOBE.y - 12}px;
+    width: ${GLOBE.size + 24}px;
+    height: ${GLOBE.size + 24}px;
     border-radius: 50%;
     background: radial-gradient(#fff3bdcc 0 34%, #ffc94d55 46%, #ffc94d00 70%);
     opacity: 0;
@@ -87,6 +147,30 @@ export const FUEL_STOP_STYLE = `
     text-align: center;
   }
   .mode7-pump .is-running output { color: #ffc94d; }
+  .mode7-pump .mode7-sign {
+    left: ${SIGN.x}px;
+    top: ${SIGN.y}px;
+    width: ${SIGN.w}px;
+    height: ${SIGN.h}px;
+    rotate: ${SIGN.turn}deg;
+    color: #4a2f22;
+    font-size: 24px;
+    line-height: 1;
+    letter-spacing: 2px;
+  }
+  .mode7-pump .mode7-sign small { margin-top: 3px; font-size: 11px; font-weight: 700; letter-spacing: 0; }
+  .mode7-pump b {
+    position: absolute;
+    left: ${PADLOCK.x}px;
+    top: ${PADLOCK.y}px;
+    width: ${PADLOCK.w}px;
+    height: ${PADLOCK.h}px;
+    background: url('/sprites/pump/padlock.png');
+    transform-origin: 50% 0;
+  }
+  .mode7-pump [hidden] { display: none; }
+  .mode7-pump b.is-tugged { animation: mode7-tug 0.4s ease-out; }
+  @keyframes mode7-tug { 20% { rotate: 14deg; } 45% { rotate: -10deg; } 70% { rotate: 6deg; } }
   .mode7-pump small { display: block; font-size: 9px; font-weight: 400; }
   .mode7-hose { position: fixed; left: 0; top: 0; z-index: 40; pointer-events: none; image-rendering: pixelated; }
   .mode7-nozzle {
@@ -94,26 +178,30 @@ export const FUEL_STOP_STYLE = `
     left: 0;
     top: 0;
     z-index: 41;
-    width: ${NOZZLE.w}px;
-    height: ${NOZZLE.h}px;
-    background: url('/sprites/pump/nozzle.png');
     image-rendering: pixelated;
-    transform-origin: ${NOZZLE.tip.x}px ${NOZZLE.tip.y}px;
     touch-action: none;
   }
   .mode7-nozzle:hover { filter: brightness(1.3); }
   .mode7-nozzle.is-busy { pointer-events: none; }
 `;
 
-/** What the pump needs to know about the things it can be used on. */
-export interface FuelStopHost {
+/** What there is to run a hose from. */
+export type Outlet = FuelPump | WaterTap;
+
+/** The opening of a container, and how many quarter turns it lies from upright. */
+export interface Mouth extends Spot {
+  turn: number;
+}
+
+/** What a hose needs to know about the things it can be used on. */
+export interface HoseStopHost {
   /** What is under a point that could be filled, if anything. */
   itemAt: (x: number, y: number) => number | null;
   /** Why it can't be pumped into, or null when it can. */
   refusal: (id: number) => string | null;
   refuse: (id: number | null, why: string) => void;
   /** Where on screen its opening is, or null when it is out of sight. */
-  mouth: (id: number) => Spot | null;
+  mouth: (id: number) => Mouth | null;
   /** Pump for a moment. False when that was all. */
   run: (id: number, dt: number) => boolean;
   hear: (noise: PumpNoise) => void;
@@ -121,8 +209,8 @@ export interface FuelStopHost {
   changed: () => void;
 }
 
-export interface FuelStopView {
-  pump: FuelPump;
+export interface HoseStopView {
+  outlet: Outlet;
   /** Cents left to pay with. */
   money: number;
 }
@@ -135,20 +223,31 @@ type Doing =
 
 const litres = (ml: number): string => `${(ml / 1000).toFixed(1)} L`;
 
+/** The way to hold a nozzle, `pour` for something upright, so it goes straight in. The short way round. */
+function into({ turn }: Mouth, pour: number): number {
+  const held = pour + turn * 90;
+  return held > 180 ? held - 360 : held;
+}
+
 function turnedBy({ x, y }: Spot, degrees: number): Spot {
   const a = (degrees * Math.PI) / 180;
   return { x: x * Math.cos(a) - y * Math.sin(a), y: x * Math.sin(a) + y * Math.cos(a) };
 }
 
 /**
- * A gas pump beside the bags. The nozzle, on the end of its hose, goes in whatever is to be filled, and the money goes as it runs.
+ * A gas pump or a water tap beside the bags. The nozzle, on the end of its
+ * hose, goes in whatever is to be filled, and at the pump the money goes as it runs.
  */
-export class FuelStop {
+export class HoseStop {
   readonly el = document.createElement('div');
   /** Over everything else on the screen, which `el` is not. */
   readonly above: readonly HTMLElement[];
   private readonly stand = document.createElement('div');
   private readonly body = document.createElement('div');
+  private readonly globe = document.createElement('i');
+  private readonly sign = document.createElement('output');
+  private readonly whose = document.createElement('small');
+  private readonly padlock = document.createElement('b');
   private readonly moneyText = document.createElement('output');
   private readonly fuelText = document.createElement('output');
   private readonly canvas = document.createElement('canvas');
@@ -156,25 +255,27 @@ export class FuelStop {
   private readonly hose = new Hose();
   private readonly calm = window.matchMedia('(prefers-reduced-motion: reduce)');
 
-  private view: FuelStopView | null = null;
+  private fixture = PUMP;
+  private view: HoseStopView | null = null;
   private doing: Doing = { what: 'home' };
   /** On its hook, rather than on the way there. */
   private hung = true;
   private pointer: Spot = { x: 0, y: 0 };
   /** The tip of the nozzle, its speed, and how it is turned. */
-  private tip = { x: 0, y: 0, vx: 0, vy: 0, turn: PUMP.holster.turn };
-  private length = HOSE.least;
+  private tip = { x: 0, y: 0, vx: 0, vy: 0, turn: 0 };
+  private length = 0;
   private scale = 1;
+  private room = Infinity;
   private frame = 0;
   private last = 0;
 
-  constructor(private readonly host: FuelStopHost) {
-    this.el.className = 'mode7-fuelstop';
+  constructor(private readonly host: HoseStopHost) {
+    this.el.className = 'mode7-hosestop';
     this.el.hidden = true;
     this.stand.className = 'mode7-pump';
     const screens = [
-      [this.moneyText, PUMP.money],
-      [this.fuelText, PUMP.fuel],
+      [this.moneyText, MONEY],
+      [this.fuelText, FUEL],
     ] as const;
     for (const [out, { x, y, w, h }] of screens) {
       Object.assign(out.style, {
@@ -184,7 +285,10 @@ export class FuelStop {
         height: `${h}px`,
       });
     }
-    this.body.append(document.createElement('i'), this.moneyText, this.fuelText);
+    this.sign.className = 'mode7-sign';
+    this.sign.append('WATER', this.whose);
+    this.padlock.addEventListener('animationend', () => this.padlock.classList.remove('is-tugged'));
+    this.body.append(this.globe, this.moneyText, this.fuelText, this.sign, this.padlock);
     this.stand.append(this.body);
 
     this.el.append(this.stand);
@@ -192,7 +296,6 @@ export class FuelStop {
     this.canvas.className = 'mode7-hose';
     this.nozzle.className = 'mode7-nozzle';
     this.nozzle.setAttribute('role', 'img');
-    this.nozzle.setAttribute('aria-label', 'Pump nozzle');
     this.nozzle.addEventListener('pointerdown', this.onPress);
     this.above = [this.canvas, this.nozzle];
     this.showAbove(false);
@@ -203,7 +306,7 @@ export class FuelStop {
     return this.doing.what === 'held';
   }
 
-  show(view: FuelStopView | null): void {
+  show(view: HoseStopView | null): void {
     const was = this.view;
     this.view = view;
     const off = view === null;
@@ -213,8 +316,34 @@ export class FuelStop {
       if (was) this.stop();
       return;
     }
+    if (was?.outlet !== view.outlet) this.dress(view.outlet);
     this.write(view);
     if (!was) this.start();
+  }
+
+  /** Make it the kind of thing this comes out of. */
+  private dress(outlet: Outlet): void {
+    const pump = outlet instanceof FuelPump;
+    this.fixture = pump ? PUMP : TAP;
+    const { w, h, sunk, stand, nozzle, label, end } = this.fixture;
+    this.el.style.bottom = `${-sunk}px`;
+    for (const part of [this.globe, this.moneyText, this.fuelText]) part.hidden = !pump;
+    this.sign.hidden = pump;
+    if (!pump) this.whose.textContent = outlet.sign;
+    this.padlock.hidden = pump || !outlet.locked;
+    Object.assign(this.body.style, {
+      width: `${w}px`,
+      height: `${h}px`,
+      background: `url('${stand}')`,
+    });
+    Object.assign(this.nozzle.style, {
+      width: `${end.w}px`,
+      height: `${end.h}px`,
+      background: `url('${nozzle}')`,
+      transformOrigin: `${end.tip.x}px ${end.tip.y}px`,
+    });
+    this.nozzle.setAttribute('aria-label', label);
+    this.fit(this.room);
   }
 
   /** Not with `hidden`: the page shows every canvas, whatever that says. */
@@ -222,11 +351,13 @@ export class FuelStop {
     for (const el of this.above) el.style.display = on ? '' : 'none';
   }
 
-  /** Shrink the pump to the height there is for it, CSS pixels. */
+  /** Shrink it to the height there is for it, CSS pixels. */
   fit(room: number): void {
-    this.scale = Math.min(1, Math.max(0.5, room / PUMP.h));
-    this.stand.style.width = `${(PUMP.w + PUMP.reach) * this.scale}px`;
-    this.stand.style.height = `${PUMP.h * this.scale}px`;
+    const { w, h, reach } = this.fixture;
+    this.room = room;
+    this.scale = Math.min(1, Math.max(0.5, room / h));
+    this.stand.style.width = `${(w + reach) * this.scale}px`;
+    this.stand.style.height = `${h * this.scale}px`;
     this.body.style.transform = `scale(${this.scale})`;
     if (this.view && this.doing.what === 'home') this.settle();
   }
@@ -257,9 +388,9 @@ export class FuelStop {
       this.go({ what: 'home' });
       return;
     }
-    const { pump, money } = this.view ?? {};
-    const why =
-      this.host.refusal(id) ?? (pump?.canRun(money ?? 0) ? null : 'You are out of money.');
+    const { outlet, money = 0 } = this.view ?? {};
+    const broke = outlet instanceof FuelPump && !outlet.canRun(money);
+    const why = this.host.refusal(id) ?? (broke ? 'You are out of money.' : null);
     if (!why) {
       this.go({ what: 'filling', id, seated: false });
       return;
@@ -275,6 +406,12 @@ export class FuelStop {
       this.nozzle.releasePointerCapture(e.pointerId);
     }
     this.pointer = { x: e.clientX, y: e.clientY };
+    if (this.view?.outlet instanceof WaterTap && this.view.outlet.locked) {
+      this.padlock.classList.add('is-tugged');
+      this.host.hear('rattle');
+      this.host.refuse(null, HOSE_LOCKED);
+      return;
+    }
     if (this.hung || this.doing.what === 'filling') this.host.hear('unhook');
     this.hung = false;
     this.go({
@@ -292,12 +429,13 @@ export class FuelStop {
     this.host.changed();
   }
 
-  private write({ pump }: FuelStopView): void {
+  private write({ outlet }: HoseStopView): void {
+    if (!(outlet instanceof FuelPump)) return;
     this.body.classList.toggle('is-running', this.doing.what === 'filling');
-    this.moneyText.textContent = dollars(pump.paid);
+    this.moneyText.textContent = dollars(outlet.paid);
     const each = document.createElement('small');
-    each.textContent = `${dollars(pump.pricePerL)} a litre`;
-    this.fuelText.replaceChildren(litres(pump.pumpedMl), each);
+    each.textContent = `${dollars(outlet.pricePerL)} a litre`;
+    this.fuelText.replaceChildren(litres(outlet.pumpedMl), each);
   }
 
   private start(): void {
@@ -322,47 +460,50 @@ export class FuelStop {
   /** Everything hanging still where it belongs. */
   private settle(): void {
     this.hung = true;
-    const { x, y } = this.onPump(PUMP.holster);
-    this.tip = { x, y, vx: 0, vy: 0, turn: PUMP.holster.turn };
-    this.length = HOSE.least * this.scale;
+    const { holster, least } = this.fixture;
+    this.tip = { ...this.onStand(holster), vx: 0, vy: 0, turn: holster.turn };
+    this.length = least * this.scale;
     this.hose.reset(this.outlet(), this.joint(), this.length);
   }
 
-  private onPump({ x, y }: Spot): Spot {
+  private onStand({ x, y }: Spot): Spot {
     const { left, bottom } = this.stand.getBoundingClientRect();
-    return { x: left + x * this.scale, y: bottom - (PUMP.h - y) * this.scale };
+    return { x: left + x * this.scale, y: bottom - (this.fixture.h - y) * this.scale };
   }
 
   private outlet(): HoseEnd {
-    return { ...this.onPump(PUMP.outlet), toward: { x: 0.8, y: 0.6 } };
+    const { outlet } = this.fixture;
+    return { ...this.onStand(outlet), toward: outlet.toward };
   }
 
   private joint(): HoseEnd {
-    const at = turnedBy(NOZZLE.joint, this.tip.turn);
+    const { joint, tail } = this.fixture.end;
+    const at = turnedBy(joint, this.tip.turn);
     return {
       x: this.tip.x + at.x,
       y: this.tip.y + at.y,
-      toward: turnedBy(NOZZLE.tail, this.tip.turn),
+      toward: turnedBy(tail, this.tip.turn),
     };
   }
 
   /** Where the tip should be now, and how it should be turned. */
   private goal(): Spot & { turn: number } {
     const { doing } = this;
+    const { holster, end } = this.fixture;
     if (doing.what === 'filling') {
       const mouth = this.host.mouth(doing.id);
-      if (mouth) return { ...mouth, turn: NOZZLE.pour };
+      if (mouth) return { ...mouth, turn: into(mouth, end.pour) };
       // What it was in has been put away.
       this.go({ what: 'home' });
     }
     if (doing.what === 'held') {
       const id = this.host.itemAt(this.pointer.x, this.pointer.y);
       const mouth = id !== null && !this.host.refusal(id) ? this.host.mouth(id) : null;
-      if (mouth) return { ...mouth, turn: NOZZLE.pour };
-      const grip = turnedBy(NOZZLE.grip, this.tip.turn);
+      if (mouth) return { ...mouth, turn: into(mouth, end.pour) };
+      const grip = turnedBy(end.grip, this.tip.turn);
       return { x: this.pointer.x - grip.x, y: this.pointer.y - grip.y, turn: 0 };
     }
-    return { ...this.onPump(PUMP.holster), turn: PUMP.holster.turn };
+    return { ...this.onStand(holster), turn: holster.turn };
   }
 
   private move(dt: number): void {
@@ -387,7 +528,7 @@ export class FuelStop {
 
     const [from, to] = [this.outlet(), this.joint()];
     const apart = Math.hypot(to.x - from.x, to.y - from.y);
-    const need = Math.max(HOSE.least * this.scale, apart * HOSE.slack + HOSE.spare);
+    const need = Math.max(this.fixture.least * this.scale, apart * HOSE.slack + HOSE.spare);
     // Never shorter than the way there, however fast it is pulled.
     const wound = this.length + (need - this.length) * (1 - Math.exp(-HOSE.windPerSec * dt));
     this.length = Math.max(apart * 1.04, wound);
@@ -418,8 +559,9 @@ export class FuelStop {
 
   private draw(): void {
     const { x, y, turn } = this.tip;
-    const left = Math.round(x - NOZZLE.tip.x);
-    const top = Math.round(y - NOZZLE.tip.y);
+    const { ink, end } = this.fixture;
+    const left = Math.round(x - end.tip.x);
+    const top = Math.round(y - end.tip.y);
     this.nozzle.style.transform = `translate(${left}px, ${top}px) rotate(${turn.toFixed(1)}deg)`;
 
     const { canvas } = this;
@@ -430,7 +572,7 @@ export class FuelStop {
     if (!ctx) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
     const line = smooth(this.hose.points);
-    for (const [color, half, shift] of INK) {
+    for (const [color, half, shift] of ink) {
       ctx.fillStyle = color;
       for (const p of line) {
         const [u, v] = [Math.round(p.x) + shift, Math.round(p.y) + shift];

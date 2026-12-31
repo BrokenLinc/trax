@@ -8,6 +8,7 @@ import {
   isStrainer,
   usesLeft,
   isHolder,
+  opensOut,
   isSlot,
   mirrored,
   squaresOf,
@@ -18,6 +19,7 @@ import {
   type Placement,
   type Pose,
   type PricedItem,
+  type Piped,
   type PumpRefusal,
   type Refusal,
   type UseRefusal,
@@ -33,21 +35,22 @@ import {
   isPlace,
   isRack,
   itemUrl,
+  rolledUrl,
   type ItemKind,
   type Tune,
   WRITTEN,
 } from '../inventory/items.ts';
 import { dollars, priceTag } from '../inventory/money.ts';
 import { volume } from '../inventory/substances.ts';
-import type { FuelPump } from '../inventory/fuelPump.ts';
-import { SLOTS, type SlotId, type SlotSpec } from '../inventory/storage.ts';
+import { FuelPump } from '../inventory/fuelPump.ts';
+import { SLOTS, type GridSpec, type SlotId, type SlotSpec } from '../inventory/storage.ts';
 import { billOf, interestIn, worth, type Bill, type ShopKind } from '../inventory/trade.ts';
 import { BILL_STYLE, BillOfSale } from './billOfSale.ts';
 import { contentsPicture, loadContentsArt } from './contentsPicture.ts';
 import { pouchPicture } from './pouchPicture.ts';
 import { DIAL_MARGIN, DIAL_STRIP } from './dial.ts';
 import { FRAME, bezel } from './frame.ts';
-import { FUEL_STOP_STYLE, FuelStop } from './fuelStop.ts';
+import { HOSE_STOP_STYLE, HoseStop, type Mouth, type Outlet } from './hoseStop.ts';
 import { GROUND_STYLE, GroundTargets } from './groundTargets.ts';
 import { HOLDER_STYLE, HolderWindows, type HolderBox } from './holderWindows.ts';
 import { itemDetails, type Dealings } from './itemDetails.ts';
@@ -115,15 +118,53 @@ interface InHand {
 const within = (p: Point, x: number, y: number, w: number, h: number): boolean =>
   p.x >= x && p.x < x + w && p.y >= y && p.y < y + h;
 
+/** The squares of a grid under something whose corner is at `corner`, pulled fully inside. */
+function gridSpot(
+  inventory: Inventory,
+  held: InHand,
+  corner: Point,
+  to: { bag: number; grid: number },
+  g: GridSpec,
+  room: Point,
+): DropSpot {
+  const { w, h } = footprint(held.kind, held.pose);
+  const pull = (v: number, most: number): number => Math.max(0, Math.min(most, Math.round(v)));
+  const at: GridPlace = {
+    ...to,
+    x: pull(corner.x - room.x - g.x, g.w - w),
+    y: pull(corner.y - room.y - g.y, g.h - h),
+    ...held.pose,
+  };
+  return {
+    at,
+    into: null,
+    refusal: inventory.refusal(held.kind, at, held.id),
+    // An item too big for the grid marks the whole grid instead of spilling out.
+    box: {
+      x: room.x + g.x + at.x,
+      y: room.y + g.y + at.y,
+      w: Math.min(w, g.w),
+      h: Math.min(h, g.h),
+    },
+  };
+}
+
 /** The place nearest the pointer in an open holder that is free, or why there is none. */
 function holderSpot(
   inventory: Inventory,
   held: InHand,
   pointer: Point,
+  corner: Point,
   { holder, roomX, roomY }: HolderBox,
 ): DropSpot | null {
   const kind = inventory.get(holder)?.kind;
   const grids = kind ? gridsOf(kind) : [];
+  if (kind && ITEMS[kind].loose && grids[0]) {
+    return gridSpot(inventory, held, corner, { bag: holder, grid: 0 }, grids[0], {
+      x: roomX,
+      y: roomY,
+    });
+  }
   const away = ({ x, y, w, h }: (typeof grids)[number]): number =>
     Math.hypot(pointer.x - roomX - x - w / 2, pointer.y - roomY - y - h / 2);
   const nearest = [...grids.entries()].sort(([, a], [, b]) => away(a) - away(b));
@@ -158,21 +199,40 @@ function ontoItem(
       return use && { at: null, into: bag.id, refusal: use.refusal, box };
     }
     if (!bag?.open) continue;
-    for (const { id, kind, at } of inventory.contents(bag.id)) {
-      const g = gridsOf(bag.kind)[at.grid];
-      if (!g || id === held.id) continue;
-      const box = { x: x + g.x + at.x, y: y + g.y + at.y, ...footprint(kind, at) };
-      const over = squaresOf(kind, at).some((s) => within(point, box.x + s.x, box.y + s.y, 1, 1));
-      if (!over) continue;
-      const use = inventory.using(held.id, id);
-      if (use) return { at: null, into: id, refusal: use.refusal, box };
-      if (ITEMS[kind].accepts !== ITEMS[held.kind].type) return null;
-      const free = inventory.roomIn(id, held.kind, held.id);
-      const first = { bag: id, grid: 0, x: 0, y: 0, ...UPRIGHT };
-      return { at: free ?? first, into: null, refusal: free ? null : 'full', box };
-    }
+    const lying = ontoContents(inventory, held, point, bag.id, { x, y });
+    if (lying) return lying;
   }
   return null;
+}
+
+/** The same for what lies in one bag, whose room starts at `room`. */
+function ontoContents(
+  inventory: Inventory,
+  held: InHand,
+  point: Point,
+  bag: number,
+  room: Point,
+): DropSpot | null {
+  const grids = gridsOf(inventory.get(bag)?.kind ?? held.kind);
+  for (const { id, kind, at } of inventory.contents(bag)) {
+    const g = grids[at.grid];
+    if (!g || id === held.id) continue;
+    const box = { x: room.x + g.x + at.x, y: room.y + g.y + at.y, ...footprint(kind, at) };
+    const over = squaresOf(kind, at).some((s) => within(point, box.x + s.x, box.y + s.y, 1, 1));
+    if (!over) continue;
+    const use = inventory.using(held.id, id);
+    if (use) return { at: null, into: id, refusal: use.refusal, box };
+    if (ITEMS[kind].accepts !== ITEMS[held.kind].type) return null;
+    return tucked(inventory, held, id, box);
+  }
+  return null;
+}
+
+/** Into the first free room of a closed holder. */
+function tucked(inventory: Inventory, held: InHand, id: number, box: DropSpot['box']): DropSpot {
+  const free = inventory.roomIn(id, held.kind, held.id);
+  const first = { bag: id, grid: 0, x: 0, y: 0, ...UPRIGHT };
+  return { at: free ?? first, into: null, refusal: free ? null : 'full', box };
 }
 
 /**
@@ -197,7 +257,15 @@ export function dropSpot(
   const middle = { x: midX, y: midY };
   const finger = pointer ?? middle;
   const over = holders.find((b) => within(finger, b.x, b.y, b.w, b.h));
-  if (over) return holderSpot(inventory, held, finger, over);
+  if (over) {
+    const { kind } = inventory.get(over.holder) ?? {};
+    // One lying loose in there can be worked on, as it can in a bag.
+    const lying =
+      kind && ITEMS[kind].loose
+        ? ontoContents(inventory, held, finger, over.holder, { x: over.roomX, y: over.roomY })
+        : null;
+    return lying ?? holderSpot(inventory, held, finger, { x: left, y: top }, over);
+  }
   const onto = ontoItem(inventory, held, finger, boxes) ?? ontoItem(inventory, held, middle, boxes);
   if (onto) return onto;
   for (const { slot, x, y } of boxes) {
@@ -212,7 +280,10 @@ export function dropSpot(
     const bag = inventory.inSlot(slot);
     const grids = bag ? gridsOf(bag.kind) : [];
     if (!worn.refusal || !bag || grids.length === 0 || bag.id === held.id) return worn;
-    if (!bag.open) return { ...worn, refusal: 'closed' };
+    if (!bag.open) {
+      const takes = ITEMS[bag.kind].accepts === ITEMS[held.kind].type;
+      return takes ? tucked(inventory, held, bag.id, worn.box) : { ...worn, refusal: 'closed' };
+    }
     const away = (at: number, from: number, size: number): number =>
       Math.max(from - at, 0, at - from - size);
     const distance = grids.map((g) =>
@@ -227,21 +298,7 @@ export function dropSpot(
       const onSide = { ...held, pose: turned(held.pose) };
       return dropSpot(inventory, onSide, midX - h / 2, midY - w / 2, boxes, holders, pointer);
     }
-    const pull = (v: number, most: number): number => Math.max(0, Math.min(most, Math.round(v)));
-    const at: GridPlace = {
-      bag: bag.id,
-      grid,
-      x: pull(left - x - g.x, g.w - w),
-      y: pull(top - y - g.y, g.h - h),
-      ...held.pose,
-    };
-    return {
-      at,
-      into: null,
-      refusal: inventory.refusal(held.kind, at, held.id),
-      // An item too big for the grid marks the whole grid instead of spilling out.
-      box: { x: x + g.x + at.x, y: y + g.y + at.y, w: Math.min(w, g.w), h: Math.min(h, g.h) },
-    };
+    return gridSpot(inventory, held, { x: left, y: top }, { bag: bag.id, grid }, g, { x, y });
   }
   return null;
 }
@@ -374,7 +431,8 @@ const REFUSALS: Readonly<Record<NonNullable<DropSpot['refusal']>, string>> = {
 };
 
 const PUMP_REFUSALS: Readonly<Record<PumpRefusal, string>> = {
-  notContainer: "That won't hold gasoline.",
+  notContainer: "That won't hold it.",
+  fuelOnly: 'Water in there and the bike goes nowhere.',
   mixed: 'There is something else in it. Pour that out first.',
   brimful: 'That one is already full.',
 };
@@ -570,7 +628,8 @@ function ensureStyle(): void {
     @keyframes mode7-puff { 0% { transform: translateY(6px); opacity: 0; } 25% { opacity: 0.9; } 100% { transform: translate(5px, -22px); opacity: 0; } }
     /* Fills up while it cooks. Once done it is all green, and red eats into that until it is burnt. */
     .mode7-cooking { position: absolute; left: 10%; right: 10%; bottom: 3px; height: 5px; border: 1px solid #120d09; background: #2b2118; pointer-events: none; }
-    .mode7-cooking i { display: block; width: calc(var(--share) * 100%); height: 100%; background: #f0b440; }
+    .mode7-cooking i { display: block; width: calc(var(--share) * 100%); min-width: 2px; height: 100%; background: #f0b440; }
+    .mode7-item.is-keeping .mode7-cooking i { background: #8fc7d8; }
     .mode7-item.is-done .mode7-cooking, .mode7-item.is-burning .mode7-cooking { background: #7fae5a; }
     .mode7-item.is-done .mode7-cooking i, .mode7-item.is-browning .mode7-cooking i, .mode7-item.is-burning .mode7-cooking i { background: #d8432c; }
     .mode7-item.is-made { animation: mode7-made 0.5s steps(6); }
@@ -593,6 +652,9 @@ function ensureStyle(): void {
     .mode7-drop i { position: absolute; box-sizing: border-box; background: var(--tint); border: 0 solid var(--line); }
     .mode7-item { position: absolute; box-sizing: border-box; }
     .mode7-item:hover { filter: brightness(1.15); }
+    /* Behind the picture: the squares it covers, where they are not all of them. */
+    .mode7-inventory .mode7-item.is-shaped { pointer-events: none; isolation: isolate; }
+    .mode7-solid { position: absolute; inset: 0; z-index: -1; pointer-events: auto; }
     .mode7-item img, .mode7-item canvas {
       position: absolute;
       left: 0;
@@ -604,7 +666,7 @@ function ensureStyle(): void {
     .mode7-item.is-shining > :first-child { filter: drop-shadow(0 0 5px #ffe9a0) brightness(1.15); }
     /* What the tool in hand can be used on: its own outline, in green. */
     .mode7-grid.is-usable { background-color: #7fae5a66; box-shadow: inset 0 0 0 2px #a9d67e; }
-    .mode7-item.is-usable { background: #7fae5a66; }
+    .mode7-item.is-usable:not(.is-shaped), .is-usable > .mode7-solid { background: #7fae5a66; }
     .mode7-item.is-usable > :first-child {
       filter: drop-shadow(2px 0 #a9d67e) drop-shadow(-2px 0 #a9d67e)
         drop-shadow(0 2px #a9d67e) drop-shadow(0 -2px #a9d67e);
@@ -667,7 +729,7 @@ function ensureStyle(): void {
     ${TANK_GLASS_STYLE}
     ${GROUND_STYLE}
     ${BILL_STYLE}
-    ${FUEL_STOP_STYLE}
+    ${HOSE_STOP_STYLE}
   `;
   document.head.appendChild(style);
 }
@@ -687,6 +749,21 @@ const TURNS = [
   'rotate(180deg) translate(-100%, -100%)',
   'rotate(270deg) translateX(-100%)',
 ] as const;
+
+/** Where a spot on an upright picture ends up when that lies on its side, both as shares of it. */
+function laidSpot(
+  [x, y]: readonly [number, number],
+  turn: Pose['turn'],
+): readonly [number, number] {
+  return (
+    [
+      [x, y],
+      [1 - y, x],
+      [1 - x, 1 - y],
+      [y, 1 - x],
+    ] as const
+  )[turn];
+}
 
 /** Size a picture to its item and lay it the way the item lies. */
 function laid<T extends HTMLElement>(picture: T, kind: ItemKind, { turn, flipped }: Pose): T {
@@ -747,9 +824,14 @@ function drawItem(
   el.replaceChildren(...pictures);
 }
 
-/** Cut an element down to the squares an item covers, so what shows past them can be pressed. */
-function clip(el: HTMLElement, kind: ItemKind, pose: Pose): void {
+/**
+ * Have only the squares an item covers take a press, so what is tucked into
+ * the rest can be reached. The picture, bars and price are left whole.
+ */
+function shapePress(el: HTMLElement, kind: ItemKind, pose: Pose): void {
   if (!ITEMS[kind].shape) return;
+  const solid = document.createElement('div');
+  solid.className = 'mode7-solid';
   const { w, h } = footprint(kind, pose);
   const spot = (x: number, y: number): string => `${(x / w) * 100}% ${(y / h) * 100}%`;
   // One line round every square in turn, back to the first corner between them.
@@ -761,7 +843,9 @@ function clip(el: HTMLElement, kind: ItemKind, pose: Pose): void {
     spot(x, y + 1),
     spot(x, y),
   ]);
-  el.style.clipPath = `polygon(nonzero, ${line.join(', ')})`;
+  solid.style.clipPath = `polygon(nonzero, ${line.join(', ')})`;
+  el.classList.add('is-shaped');
+  el.append(solid);
 }
 
 /** Tinted squares with a line round the outside only. */
@@ -840,8 +924,8 @@ export class InventoryScreen {
   /** Cents the deal on the counter would cost, or bring in below zero. None when it can't be made. */
   private agreed = 0;
   private placeName = '';
-  private pump: FuelPump | null = null;
-  private readonly fuelStop: FuelStop;
+  private outlet: Outlet | null = null;
+  private readonly hoseStop: HoseStop;
   private levelDrawn = 0;
   private readonly holders: HolderWindows;
   /** Kept so the pictures are loaded before the screen first opens. */
@@ -874,7 +958,7 @@ export class InventoryScreen {
       pumpNoise: (noise: PumpNoise) => void;
       /** Where a key's lock is from here, in words. */
       whereIs: (place: string) => string;
-      /** Something is being filled at the pump, called every frame of it. */
+      /** Something is being filled from a hose, called every frame of it. */
       pouring: (capacityMl: number, share: number) => void;
     },
   ) {
@@ -896,10 +980,10 @@ export class InventoryScreen {
     this.bill.el.hidden = true;
     this.scene = new SceneFrame(on.go);
     this.scene.middle.append(this.floor, this.trade);
-    this.fuelStop = new FuelStop({
+    this.hoseStop = new HoseStop({
       itemAt: (x, y) => this.vesselAt(x, y),
       refusal: (id) => {
-        const why = inventory.pumpRefusal(id);
+        const why = inventory.pumpRefusal(id, this.piped);
         return why && PUMP_REFUSALS[why];
       },
       refuse: (id, why) => {
@@ -907,7 +991,7 @@ export class InventoryScreen {
         this.warn(why);
       },
       mouth: (id) => this.mouthOf(id),
-      run: (id, dt) => this.runPump(id, dt),
+      run: (id, dt) => this.runHose(id, dt),
       hear: on.pumpNoise,
       changed: () => this.refresh(),
     });
@@ -926,9 +1010,9 @@ export class InventoryScreen {
     foot.append(this.undoButton, this.closeButton);
     this.bags.className = 'mode7-bags';
     this.bags.append(this.row);
-    this.scene.right.append(this.bill.el, this.fuelStop.el);
+    this.scene.right.append(this.bill.el, this.hoseStop.el);
     this.el.append(this.scene.el, this.bags, foot, this.glass.el, this.ground.el, this.drop);
-    this.el.append(...this.fuelStop.above);
+    this.el.append(...this.hoseStop.above);
     loadContentsArt(ITEM_KINDS);
     this.holders = new HolderWindows(this.el, inventory, (item, x, y) =>
       this.buildItem(item, x, y),
@@ -1020,7 +1104,7 @@ export class InventoryScreen {
 
   /** Go to the next part of the place. Not with something in hand. */
   stepScene(by: 1 | -1): boolean {
-    return !this.held && !this.fuelStop.inHand && this.scene.step(by);
+    return !this.held && !this.hoseStop.inHand && this.scene.step(by);
   }
 
   /** Show the floor underfoot and whether there is more to find on it. Null for no floor. */
@@ -1068,13 +1152,17 @@ export class InventoryScreen {
     for (const { id } of items) this.itemEl(id)?.classList.add('is-found');
   }
 
-  /** Move the bars along on whatever is cooking. */
-  showCooking(): void {
+  /** Move the bars along on whatever heat or time is changing. */
+  showProgress(): void {
     if (!this.open_) return;
-    for (const bar of this.row.querySelectorAll<HTMLElement>('.mode7-cooking')) {
+    for (const bar of this.el.querySelectorAll<HTMLElement>('.mode7-cooking')) {
       const id = Number(bar.closest<HTMLElement>('[data-item]')?.dataset['item'] ?? -1);
-      bar.style.setProperty('--share', String(this.inventory.cookingOf(id)?.share ?? 0));
+      bar.style.setProperty('--share', String(this.shareOf(id)));
     }
+  }
+
+  private shareOf(id: number): number {
+    return this.inventory.cookingOf(id)?.share ?? this.inventory.keepingOf(id) ?? 0;
   }
 
   /** Point out what heat or time has just made. */
@@ -1089,17 +1177,21 @@ export class InventoryScreen {
     if (shop) this.refresh();
   }
 
-  /** Stand at a pump, or walk away from it. */
-  setPump(pump: FuelPump | null): void {
-    this.pump = pump;
+  /** Stand at a pump or a tap, or walk away from it. */
+  setOutlet(outlet: Outlet | null): void {
+    this.outlet = outlet;
     this.hush();
-    if (pump) this.refresh();
-    this.showPump();
+    if (outlet) this.refresh();
+    this.showOutlet();
   }
 
-  private showPump(): void {
-    const { pump, inventory } = this;
-    this.fuelStop.show(pump && { pump, money: inventory.money });
+  private showOutlet(): void {
+    const { outlet, inventory } = this;
+    this.hoseStop.show(outlet && { outlet, money: inventory.money });
+  }
+
+  private get piped(): Piped {
+    return this.outlet instanceof FuelPump ? 'gasoline' : 'water';
   }
 
   /** The container under a point. Anywhere in its slot will do for the tank. */
@@ -1113,24 +1205,25 @@ export class InventoryScreen {
     return item && isContainer(item.kind) ? item.id : null;
   }
 
-  private mouthOf(id: number): Point | null {
+  private mouthOf(id: number): Mouth | null {
     const item = this.inventory.get(id);
     const el = this.itemEl(id);
     if (!item || !el || this.held?.id === id) return null;
     const box = el.getBoundingClientRect();
     const { turn, flipped } = poseOf(item);
     const [x, y] = MOUTHS[item.kind] ?? [0.5, 0.06];
-    // Lying down, it goes in at whatever is on top.
-    const [u, v] = turn === 0 ? [flipped ? 1 - x : x, y] : [0.5, 0.06];
-    return { x: box.left + box.width * u, y: box.top + box.height * v };
+    const [u, v] = laidSpot([flipped ? 1 - x : x, y], turn);
+    return { x: box.left + box.width * u, y: box.top + box.height * v, turn };
   }
 
-  private runPump(id: number, dt: number): boolean {
-    const { pump } = this;
-    if (!pump) return false;
-    const rung = Math.floor(pump.paid / BELL_CENTS);
-    const more = pump.run(this.inventory, id, dt);
-    if (Math.floor(pump.paid / BELL_CENTS) > rung) this.on.pumpNoise('bell');
+  private runHose(id: number, dt: number): boolean {
+    const { outlet } = this;
+    if (!outlet) return false;
+    const rings = (): number =>
+      outlet instanceof FuelPump ? Math.floor(outlet.paid / BELL_CENTS) : 0;
+    const rung = rings();
+    const more = outlet.run(this.inventory, id, dt);
+    if (rings() > rung) this.on.pumpNoise('bell');
     const now = performance.now();
     const item = this.inventory.get(id);
     const { capacityMl } = ITEMS[item?.kind ?? 'gasTank'];
@@ -1139,7 +1232,7 @@ export class InventoryScreen {
     if (more && item && el && now - this.levelDrawn > LEVEL_MS) {
       this.levelDrawn = now;
       this.draw(el, item, poseOf(item));
-      this.showPump();
+      this.showOutlet();
     }
     return more;
   }
@@ -1156,10 +1249,10 @@ export class InventoryScreen {
   }
 
   /** Say how a deal went. */
-  showDeal(done: boolean): void {
+  showDeal(done: boolean, unlocked: boolean): void {
     if (done && this.scene.attended) {
       const kept = this.inventory.handedBack().length > 0;
-      this.scene.thank(kept);
+      this.scene.thank(kept, unlocked);
     } else this.warn(done ? 'Deal.' : 'No room in your bags for all of that.');
   }
 
@@ -1204,7 +1297,7 @@ export class InventoryScreen {
   putBack(): boolean {
     // What it was telling of may be about to go.
     this.tip.classList.remove('is-on');
-    if (!this.held) return this.fuelStop.putBack() || this.holders.closeTop();
+    if (!this.held) return this.hoseStop.putBack() || this.holders.closeTop();
     this.cancelHeld();
     return true;
   }
@@ -1220,13 +1313,13 @@ export class InventoryScreen {
       const bill = this.currentBill();
       this.agreed = this.bill.show(bill, this.inventory.money, this.shop.till) ? bill.total : 0;
     }
-    if (this.pump) this.showPump();
+    if (this.outlet) this.showOutlet();
     this.undoButton.hidden = !this.inventory.canUndo();
   }
 
   destroy(): void {
     this.close();
-    this.fuelStop.show(null);
+    this.hoseStop.show(null);
     this.pictures.length = 0;
     window.removeEventListener('pointerdown', this.onTouch, true);
     window.removeEventListener('pointerup', this.onTouch, true);
@@ -1270,7 +1363,7 @@ export class InventoryScreen {
       room.appendChild(empty);
       return;
     }
-    const { w, h } = ITEMS[item.kind];
+    const { w, h } = ITEMS[item.kind].rolled ?? ITEMS[item.kind];
     const middle = [(spec.w - w) / 2, (spec.h - h) / 2] as const;
     if (!open) {
       const el = this.buildItem(item, ...middle);
@@ -1312,7 +1405,9 @@ export class InventoryScreen {
 
   /** Whether what is in hand would do something to it. */
   private canUseOn(item: InventoryItem): boolean {
-    if (this.fuelStop.inHand) return this.inventory.pumpRefusal(item.id) === null;
+    if (this.hoseStop.inHand) {
+      return this.inventory.pumpRefusal(item.id, this.piped) === null;
+    }
     const { held } = this;
     const works =
       held &&
@@ -1334,22 +1429,35 @@ export class InventoryScreen {
     el.dataset['item'] = String(item.id);
     el.setAttribute('role', 'img');
     el.setAttribute('aria-label', describe(this.inventory.priced(item), this.dealings()));
-    const { w, h } = footprint(item.kind, pose);
+    const { rolled } = ITEMS[item.kind];
+    const strapped = rolled !== undefined && item.at !== null && isSlot(item.at);
+    const { w, h } = strapped ? rolled : footprint(item.kind, pose);
     place(el, x, y, w, h);
-    clip(el, item.kind, pose);
     this.draw(el, item, pose);
+    if (strapped) {
+      const picture = new Image();
+      picture.src = rolledUrl(item.kind);
+      picture.alt = '';
+      picture.draggable = false;
+      picture.style.width = squares(w);
+      picture.style.height = squares(h);
+      el.firstElementChild?.replaceWith(picture);
+    } else shapePress(el, item.kind, pose);
     el.classList.toggle('is-lifted', this.held?.id === item.id);
     el.classList.toggle('is-shining', this.inventory.shines(item));
     el.classList.toggle('is-usable', this.canUseOn(item));
     const cooking = this.inventory.cookingOf(item.id);
+    const keeping = this.inventory.keepingOf(item.id) !== null;
     if (cooking) {
-      const { look, share } = cooking;
+      const { look } = cooking;
       el.classList.add(`is-${look}`);
       if (look === 'cooking' || look === 'burning') el.append(...puffs(w));
+    } else if (keeping) el.classList.add('is-keeping');
+    if (cooking || keeping) {
       const bar = document.createElement('div');
       bar.className = 'mode7-cooking';
       bar.append(document.createElement('i'));
-      bar.style.setProperty('--share', String(share));
+      bar.style.setProperty('--share', String(this.shareOf(item.id)));
       el.append(bar);
     }
     return el;
@@ -1388,7 +1496,7 @@ export class InventoryScreen {
     this.cell = cell;
     const above = { w: room, h: height - this.bags.offsetHeight - DIAL_STRIP - MARGIN };
     this.scene.fit(middleW(cell), middleH(cell), above, this.bags.offsetWidth);
-    this.fuelStop.fit(middleH(cell));
+    this.hoseStop.fit(middleH(cell));
     this.holders.fit();
     if (this.held) {
       this.dressHeld(this.held);
@@ -1412,7 +1520,7 @@ export class InventoryScreen {
   }
 
   private toggle(item: InventoryItem, near?: DOMRect): void {
-    if (isHolder(item.kind)) {
+    if (isHolder(item.kind) && !(opensOut(item.kind) && item.at && isSlot(item.at))) {
       const row = this.row.getBoundingClientRect();
       this.holders.toggle(item, near ?? row, row.top);
     } else {
@@ -1496,7 +1604,7 @@ export class InventoryScreen {
       else this.toggle(opens, near);
       return;
     }
-    if (this.held || this.fuelStop.inHand) return;
+    if (this.held || this.hoseStop.inHand) return;
     this.holders.press(e, e.target);
     const target = e.target.closest('[data-item]');
     if (!(target instanceof HTMLElement)) return;
@@ -1544,8 +1652,8 @@ export class InventoryScreen {
 
   private readonly onMove = (e: PointerEvent): void => {
     if (!this.open_ || this.holders.drag(e)) return;
-    this.fuelStop.onMove(e);
-    if (this.fuelStop.inHand) {
+    this.hoseStop.onMove(e);
+    if (this.hoseStop.inHand) {
       this.tip.classList.remove('is-on');
       return;
     }
@@ -1559,7 +1667,7 @@ export class InventoryScreen {
 
   private readonly onRelease = (e: PointerEvent): void => {
     this.holders.release();
-    this.fuelStop.onRelease(e);
+    this.hoseStop.onRelease(e);
     const held = this.held;
     if (!held || e.button !== 0) return;
     this.pointer = { x: e.clientX, y: e.clientY };
@@ -1634,7 +1742,7 @@ export class InventoryScreen {
 
   private readonly cancelHeld = (): void => {
     this.holders.release();
-    if (this.fuelStop.inHand) this.fuelStop.putBack();
+    if (this.hoseStop.inHand) this.hoseStop.putBack();
     if (this.held) this.letGo();
   };
 

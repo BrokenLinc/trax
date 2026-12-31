@@ -9,6 +9,7 @@ import { resolve } from 'node:path';
 import sharp from 'sharp';
 
 import { artSource } from './artSource.ts';
+import { cutPicture } from './cutSheet.ts';
 
 const OUT = resolve('public/sprites/scenes');
 
@@ -36,6 +37,8 @@ const CUTS: Record<string, Cut> = {
   'garage-counter': { w: 960, keep: { top: 0.1 } },
   // Down to the lip of the island, so the pump stands on top of it.
   'garage-pump': { w: 960, keep: { top: 0.06, bottom: 0.925 } },
+  'produce-hose': { w: 960, keep: { top: 0.06, bottom: 0.925 } },
+  'bait-hose': { w: 960, keep: { top: 0.06, bottom: 0.925 } },
   'garage-front': { w: 288, quieter: true },
   'diner-counter': { w: 960, keep: { top: 0.1 } },
   'diner-front': { w: 288, quieter: true },
@@ -48,6 +51,11 @@ const CUTS: Record<string, Cut> = {
   'taxidermy-counter': { w: 960, keep: { top: 0.1 } },
   'taxidermy-front': { w: 288 },
   'roadkill-search': { w: 960 },
+  'rustedCar-search': { w: 960 },
+  'burntCar-search': { w: 960 },
+  'ruin-search': { w: 960 },
+  'ruin-back': { w: 960 },
+  'shack-hose': { w: 960, keep: { top: 0.06, bottom: 0.97 } },
   'shack-porch': { w: 960, keep: PORCH },
   'shack-porch-open': { w: 960, keep: PORCH },
   'shack-front': { w: 288, behind: '#1b1610' },
@@ -61,6 +69,9 @@ const PEOPLE = [0, 1, 2, 3, 4].flatMap((n) => [
 for (const name of PEOPLE) CUTS[name] = { w: 224, figure: true };
 // She came with a slab of counter under her elbows.
 CUTS['junk-keeper-3'] = { w: 224, figure: true, keep: { bottom: 0.885 } };
+
+/** Share of a side that somebody can touch before they look cut off by it. */
+const CROPPED = 0.02;
 
 /** Pixels in from a clear edge that the magenta can have tinted. */
 const FRINGE = 5;
@@ -110,6 +121,18 @@ for (const [name, { w, keep, figure, quieter, behind }] of Object.entries(CUTS))
       [x0, y0, x1, y1] = [Math.min(x0, x), Math.min(y0, y), Math.max(x1, x), Math.max(y1, y)];
     }
   }
+  if (PEOPLE.includes(name)) {
+    // A stray pixel is nothing, but a sleeve that runs off the side shows as a straight cut.
+    for (const x of [0, width - 1]) {
+      const rows = Array.from(
+        { length: Math.round(floor) },
+        (_, y) => data[(y * width + x) * 4 + 3] ?? 0,
+      );
+      if (rows.filter((a) => a > 0).length > height * CROPPED) {
+        throw new Error(`${name} is cut off at the side: repaint them with room all round`);
+      }
+    }
+  }
   if (figure) {
     const clear = (x: number, y: number): boolean =>
       x >= 0 && y >= 0 && x < width && y < height && data[(y * width + x) * 4 + 3] === 0;
@@ -144,4 +167,31 @@ for (const [name, { w, keep, figure, quieter, behind }] of Object.entries(CUTS))
     .png({ palette: true, colours: 200, dither: 0 })
     .toFile(resolve(OUT, `${name}.png`));
   console.info(`[art] sprites/scenes/${name}.png ${w}x${h}, ${Math.round(size / 1024)} KB`);
+}
+
+const saved = async (
+  name: string,
+  { data, width, height }: Awaited<ReturnType<typeof cutPicture>>,
+): Promise<void> => {
+  await sharp(data, { raw: { width, height, channels: 4 } })
+    .png()
+    .toFile(resolve(OUT, `${name}.png`));
+};
+const cellOf = (i: number): Parameters<typeof cutPicture>[1] => {
+  const [col, row] = [i % 3, Math.floor(i / 3)];
+  return { x0: col / 3, y0: row / 2, x1: (col + 1) / 3, y1: (row + 1) / 2 };
+};
+
+/** Where a scene leads, for the buttons at its sides: three across, two down. */
+const WAYS = ['counter', 'pump', 'hose', 'search', 'back', 'arrow'] as const;
+for (const [i, name] of WAYS.entries()) {
+  const [w, h] = name === 'arrow' ? [52, 40] : [52, 60];
+  await saved(`way-${name}`, await cutPicture('scene-tabs-raw.png', cellOf(i), w, h));
+}
+const whole = { x0: 0, y0: 0, x1: 1, y1: 1 };
+await saved('way-porch', await cutPicture('way-porch-raw.png', whole, 52, 60));
+
+/** What the ground under the bags is for: the first two on their sheet. */
+for (const [i, name] of (['discard', 'empty'] as const).entries()) {
+  await saved(`ground-${name}`, await cutPicture('items-ground-raw.png', cellOf(i), 90, 72));
 }

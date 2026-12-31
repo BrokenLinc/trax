@@ -21,6 +21,8 @@ const CASTED = Array.from({ length: CAST }, (_, n) => n);
 const PAINTED: ReadonlySet<string> = new Set([
   'garage-counter',
   'garage-pump',
+  'produce-hose',
+  'bait-hose',
   'garage-front',
   'diner-counter',
   'diner-front',
@@ -33,6 +35,11 @@ const PAINTED: ReadonlySet<string> = new Set([
   'taxidermy-counter',
   'taxidermy-front',
   'roadkill-search',
+  'rustedCar-search',
+  'burntCar-search',
+  'ruin-search',
+  'ruin-back',
+  'shack-hose',
   'shack-porch',
   'shack-porch-open',
   'shack-front',
@@ -441,13 +448,13 @@ export function paintBackdrop(
   [canvas.width, canvas.height] = [w, h];
   const c = canvas.getContext('2d');
   if (!c) return canvas;
-  if (scene === 'pump') pumpYard(c, w, h, light);
+  if (scene === 'pump' || scene === 'hose') pumpYard(c, w, h, light);
   else if (scene === 'porch') porch(c, w, h, light, home);
   else if (scene === 'back') backRoom(c, w, h, light);
   else if (scene === 'counter') shopInside(c, w, h, LOOKS[place as ShopKind], light);
   else if (isWreck(place) || place === 'roadkill') wreckField(c, w, h, light, place === 'burntCar');
   else ruinInside(c, w, h, light);
-  if (scene === 'pump' || scene === 'porch') return canvas;
+  if (scene === 'pump' || scene === 'hose' || scene === 'porch') return canvas;
   dimMiddle(c, w, h);
   return canvas;
 }

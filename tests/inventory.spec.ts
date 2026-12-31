@@ -128,7 +128,8 @@ describe('slots', () => {
       (ITEMS[kind].slots ?? []).map((slot) => [kind, slot]),
     );
     for (const [kind, slot] of places as Array<[ItemKind, SlotId]>) {
-      const { w, h, grids = [] } = ITEMS[kind];
+      const { grids = [], rolled } = ITEMS[kind];
+      const { w, h } = rolled ?? ITEMS[kind];
       const room = SLOTS.find((s) => s.id === slot);
       const covered = new Set<string>();
       let area = 0;
@@ -231,7 +232,64 @@ describe('bags inside bags', () => {
     expect(roll?.at).toEqual({ slot: 'seat' });
     expect(gridsOf('bedroll')).toEqual([]);
     expect(inv.move(roll?.id ?? -1, at(worn(inv, 'saddlebagLeft'), 0, 0, 0))).toBe(true);
-    expect(inv.squares().used).toBe(60);
+    expect(inv.squares().used).toBe(squaresOf('bedroll', UPRIGHT).length);
+  });
+
+  it('take a rolled blanket or a tool roll on the seat, but only one of them', () => {
+    for (const kind of ['blanket', 'toolRoll'] as const) {
+      const inv = fullyPacked();
+      expect(inv.add(kind)?.at).toEqual({ slot: 'seat' });
+      expect(inv.gear()).toMatchObject({ [kind]: true, bedroll: false });
+      expect(inv.refusal('bedroll', { slot: 'seat' })).toBe('taken');
+      inv.setGear('bedroll', true);
+      expect(inv.gear()).toMatchObject({ [kind]: false, bedroll: true });
+    }
+  });
+});
+
+describe('the tool roll', () => {
+  it('takes tools and nothing else, wherever they fit, on the seat or packed away', () => {
+    const inv = fullyPacked();
+    const roll = inv.add('toolRoll')?.id ?? -1;
+    const [room] = gridsOf('toolRoll');
+    const seat = SLOTS.find((s) => s.id === 'seat');
+    expect([room?.w, room?.h]).toEqual([seat?.w, seat?.h]);
+    expect(inv.refusal('beans', at(roll, 0, 0, 0))).toBe('wrongType');
+    expect(inv.refusal('toolRoll', at(roll, 0, 0, 0))).toBe('wrongType');
+    // Tools found from now on go straight in.
+    for (const kind of ['wrench', 'pliers', 'canOpener', 'pocketKnife'] as const) {
+      expect(inv.add(kind)?.at).toMatchObject({ bag: roll });
+    }
+    expectSound(inv);
+    expect(inv.move(roll, at(worn(inv, 'saddlebagLeft'), 0, 0, 0))).toBe(true);
+    expect(inv.contents(roll)).toHaveLength(4);
+    expect(inv.add('lighter')?.at).toMatchObject({ bag: roll });
+  });
+
+  it('keeps a flashlight within reach, batteries and all, and takes them along when thrown away', () => {
+    const inv = fullyPacked();
+    const roll = inv.add('toolRoll', at(worn(inv, 'backpack'), 0, 0, 0))?.id ?? -1;
+    const lamp = inv.add('flashlight')?.id ?? -1;
+    expect(inv.get(lamp)?.at).toMatchObject({ bag: roll });
+    const cells = [inv.add('battery')?.id ?? -1, inv.add('battery')?.id ?? -1];
+    expect(inv.contents(lamp).map((i) => i.id)).toEqual(cells);
+    expect(inv.list().map((i) => i.id)).toEqual(expect.arrayContaining(cells));
+    expect(inv.hasLight()).toBe(true);
+    expect(inv.discard(roll)).toBe(true);
+    for (const id of [lamp, ...cells]) expect(inv.get(id)).toBeUndefined();
+  });
+
+  it('opens out on the seat, and is dropped into there where the pointer is', () => {
+    const inv = fullyPacked();
+    const roll = inv.add('toolRoll')?.id ?? -1;
+    const wrench = inv.add('wrench', at(worn(inv, 'backpack'), 0, 0, 0))?.id ?? -1;
+    const box = [{ slot: 'seat', x: 0, y: 0 }] as const;
+    const held = { id: wrench, kind: 'wrench', pose: turned(UPRIGHT) } as const;
+    expect(dropSpot(inv, held, 2.2, 1.9, box)?.at).toMatchObject({ bag: roll, x: 2, y: 2 });
+    // Shut, it still takes a tool, but has no particular place to show for it.
+    inv.setOpen(roll, false);
+    expect(inv.get(roll)?.open).toBe(false);
+    expect(dropSpot(inv, held, 2.2, 1.9, box)).toMatchObject({ at: { bag: roll }, refusal: null });
   });
 });
 
@@ -278,6 +336,7 @@ describe('items', () => {
       // The hooks are drawn to hang from the top edge, with room for what goes on them.
       const margin = kind === 'hooks' ? 0 : itemMargin(kind);
       let drawn = 0;
+      const strays = new Map<string, number>();
       for (let p = 0; p < info.width * info.height; p++) {
         if (!data[p * 4 + 3]) continue;
         drawn++;
@@ -286,10 +345,13 @@ describe('items', () => {
         expect(Math.min(x, y, info.width - 1 - x, info.height - 1 - y)).toBeGreaterThanOrEqual(
           margin,
         );
-        // Nothing drawn on a square that others may use.
-        const { shape } = ITEMS[kind];
-        if (shape) expect(shape[Math.floor(y / ITEM_PX)]?.[Math.floor(x / ITEM_PX)]).toBe('#');
+        const [col, row] = [Math.floor(x / ITEM_PX), Math.floor(y / ITEM_PX)];
+        if (ITEMS[kind].shape?.[row]?.[col] !== '.') continue;
+        strays.set(`${col},${row}`, (strays.get(`${col},${row}`) ?? 0) + 1);
       }
+      // Next to nothing drawn on a square that others may use: the very tip of a fin.
+      const most = Math.max(0, ...strays.values());
+      expect(most).toBeLessThan(ITEM_PX * ITEM_PX * 0.04);
       expect(drawn).toBeGreaterThan(info.width * info.height * (kind === 'hooks' ? 0.02 : 0.18));
     },
   );
@@ -335,7 +397,8 @@ describe('Inventory', () => {
       expect(inv.canPlace('wallet', at(jacket, grid, 0, 0))).toBe(false);
       expect(inv.add('wallet')?.at).toEqual(at(jacket, grid, 0, 0, true));
     }
-    expect(inv.add('blanket')).toBeNull();
+    // The seat would do for a blanket.
+    expect(inv.add('roadMap')).toBeNull();
   });
 
   it('keeps what is in a bag that is set aside', () => {
@@ -395,7 +458,8 @@ describe('holders', () => {
   it('fit every item of the type they take, in every place', () => {
     for (const holder of ITEM_KINDS) {
       const { accepts } = ITEMS[holder];
-      if (!accepts) continue;
+      // Tools come in all sizes, so a roll of them is one room and not places.
+      if (!accepts || ITEMS[holder].loose) continue;
       for (const kind of ITEM_KINDS) {
         if (ITEMS[kind].type !== accepts) continue;
         const { w, h } = ITEMS[kind];
@@ -620,6 +684,19 @@ describe('items that are not oblong', () => {
     expect(inv.move(canteen, over)).toBe(true);
     expect(inv.move(lighter, at(pack, 0, 4, 7, true))).toBe(true);
     expectSound(inv);
+  });
+
+  it('are told from their pictures, and let others into what is bare', () => {
+    // The ones a player noticed first.
+    for (const kind of ['gallonJug', 'trout', 'coonskinCap'] as const) {
+      const { w, h } = ITEMS[kind];
+      expect(squaresOf(kind, UPRIGHT).length).toBeLessThan(w * h);
+    }
+    const inv = new Inventory();
+    const pack = inv.add('backpack')?.id ?? -1;
+    inv.add('gallonJug', at(pack, 0, 0, 0));
+    expect(inv.canPlace('egg', at(pack, 0, 0, 0))).toBe(true);
+    expect(inv.canPlace('egg', at(pack, 0, 2, 0))).toBe(false);
   });
 
   it('have shapes as big as they say', () => {

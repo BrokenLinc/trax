@@ -19,7 +19,13 @@ export interface SavedGame {
   timeOfDay: number;
   headlight: boolean;
   inventory: SavedInventory;
-  shops: ByPlace<{ kind: ShopKind; shelf: number; counter: number; till: number }>;
+  shops: ByPlace<{
+    kind: ShopKind;
+    shelf: number;
+    counter: number;
+    till: number;
+    customer?: boolean;
+  }>;
   searches: ByPlace<{ floor: number; hidden: Loot[]; dark: Loot[] }>;
   doorsteps: ByPlace<{ step: number; seen: string[]; owed: Loot[]; past: NeighbourPast }>;
   locks: ByPlace<{ row: number; side: -1 | 1 }>;
